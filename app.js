@@ -1,0 +1,2407 @@
+/* =========================================================
+   조직 인사데이터 — app.js
+   - 기본 내장 데모 모드(localStorage) + Google Apps Script(Code.gs) 양방향 연동
+   - 직책 계층: 부장 → 총무/서무 → 과장 → 주교사 → 교사 → 학생들
+   - 권한: 서무(전체 관리·설정) / 과장 이상(전체 열람·관리) / 주교사(자기 학년) / 교사(자기 부서)
+   ========================================================= */
+(() => {
+'use strict';
+
+/* =========================================================
+   1. 상수 · 아이콘
+   ========================================================= */
+const ROLES = ['부장', '총무', '서무', '과장', '주교사', '교사'];
+const MANAGER_ROLES = ['부장', '총무', '서무', '과장'];
+const ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '주교사': 4, '교사': 5 };
+const ROLE_CLASS = { '부장': 'head', '총무': 'general', '서무': 'admin', '과장': 'manager', '주교사': 'lead', '교사': 'teacher' };
+
+const INTERNAL_ITEMS = [
+  { key: 'in_teacher',  label: '교사에 대한 마음',              lines: ['교사에 대한', '마음'] },
+  { key: 'in_faith',    label: '하나님에 대한 믿음',            lines: ['하나님에 대한', '믿음'] },
+  { key: 'in_bible',    label: '성경이 사실 인정',              lines: ['성경이', '사실 인정'] },
+  { key: 'in_hope',     label: '천국과 영생에 대한 소망',       lines: ['천국과 영생에', '대한 소망'] },
+  { key: 'in_discern',  label: '미혹 승리 믿음(선악분별)',      lines: ['미혹 승리 믿음', '(선악분별)'] },
+  { key: 'in_worddate', label: '말씀데이트 하고자 하는 마음',   lines: ['말씀데이트 하고자', '하는 마음'] },
+  { key: 'in_shepherd', label: '약속의 목자에 대한 마음',       lines: ['약속의 목자에', '대한 마음'] }
+];
+const EXTERNAL_ITEMS = [
+  { key: 'ex_teacher', label: '교사에 대한 마음',  lines: ['교사에 대한', '마음'] },
+  { key: 'ex_worship', label: '주일 대면 출석',    lines: ['주일', '대면 출석'] },
+  { key: 'ex_club',    label: '동아리 활동',       lines: ['동아리 활동'] },
+  { key: 'ex_event',   label: '행사 참여',         lines: ['행사 참여'] },
+  { key: 'ex_friend',  label: '천국친구',          lines: ['천국친구'] },
+  { key: 'ex_hobby',   label: '취미공유',          lines: ['취미공유'] },
+  { key: 'ex_time',    label: '시간관리',          lines: ['시간관리'] }
+];
+const ALL_ITEMS = INTERNAL_ITEMS.concat(EXTERNAL_ITEMS);
+
+const TIERS = [
+  { step: 1, title: '부장',       roles: ['부장'],         desc: '조직 총괄' },
+  { step: 2, title: '총무 · 서무', roles: ['총무', '서무'], desc: '행정 · 주 관리' },
+  { step: 3, title: '과장',       roles: ['과장'],         desc: '과장 이상 전체 관리' },
+  { step: 4, title: '주교사',     roles: ['주교사'],       desc: '학년 담당' },
+  { step: 5, title: '교사',       roles: ['교사'],         desc: '부서 담당' }
+];
+
+const STORE_KEYS = {
+  sheetUrl: 'org_hr_sheet_url_v1',
+  demoData: 'org_hr_demo_data_v1',
+  session: 'org_hr_session_v1',
+  gateSession: 'org_hr_gate_v1',          /* sessionStorage: 탭이 열려 있는 동안만 입장 통과 유지 */
+  demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
+};
+const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
+const GATE_PASSWORD_MIN = 4;
+const GATE_PASSWORD_MAX = 20;
+
+/* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
+const DEMO_SEED = {
+  grades: ['1학년', '2학년', '3학년'],
+  departments: ['사랑부', '소망부'],
+  staff: [
+    { id: 'M01', name: '박정민', role: '부장',   grade: '',       department: '',       pin: '1000', sort: 1 },
+    { id: 'M02', name: '이수진', role: '총무',   grade: '',       department: '',       pin: '1001', sort: 2 },
+    { id: 'M03', name: '김은혜', role: '서무',   grade: '',       department: '',       pin: '1002', sort: 3 },
+    { id: 'M04', name: '최민수', role: '과장',   grade: '',       department: '',       pin: '1003', sort: 4 },
+    { id: 'M05', name: '정하늘', role: '주교사', grade: '1학년',  department: '',       pin: '1004', sort: 5 },
+    { id: 'M06', name: '윤서연', role: '주교사', grade: '2학년',  department: '',       pin: '1005', sort: 6 },
+    { id: 'M07', name: '한지민', role: '교사',   grade: '',       department: '사랑부', pin: '1006', sort: 7 },
+    { id: 'M08', name: '오세훈', role: '교사',   grade: '',       department: '소망부', pin: '1007', sort: 8 }
+  ],
+  students: [
+    { id: 'S01', name: '김하은', grade: '1학년', department: '사랑부', school: '천안중학교',       birthdate: '2013-04-12', phone: '010-2345-1101', club: '찬양동아리',     photo_url: '',
+      in_teacher: 4, in_faith: 4, in_bible: 5, in_hope: 4, in_discern: 3, in_worddate: 4, in_shepherd: 4,
+      ex_teacher: 4, ex_worship: 5, ex_club: 4, ex_event: 4, ex_friend: 4, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T06:10:00.000Z' },
+    { id: 'S02', name: '박준서', grade: '1학년', department: '사랑부', school: '천안중학교',       birthdate: '2013-08-03', phone: '010-4821-2203', club: '또래상담동아리', photo_url: '',
+      in_teacher: 3, in_faith: 4, in_bible: 4, in_hope: 3, in_discern: 3, in_worddate: 3, in_shepherd: 4,
+      ex_teacher: 4, ex_worship: 4, ex_club: 3, ex_event: 3, ex_friend: 2, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T05:40:00.000Z' },
+    { id: 'S03', name: '이채원', grade: '1학년', department: '사랑부', school: '북중학교',         birthdate: '2013-11-21', phone: '010-7765-3310', club: '밴드동아리',     photo_url: '',
+      in_teacher: 4, in_faith: 4, in_bible: 4, in_hope: 5, in_discern: 3, in_worddate: 5, in_shepherd: 4,
+      ex_teacher: 5, ex_worship: 4, ex_club: 4, ex_event: 5, ex_friend: 4, ex_hobby: 4, ex_time: 3, updated_at: '2026-12-18T13:05:00.000Z' },
+    { id: 'S04', name: '최시우', grade: '2학년', department: '사랑부', school: '천안중학교',       birthdate: '2012-02-17', phone: '010-3140-5521', club: '축구동아리',     photo_url: '',
+      in_teacher: 3, in_faith: 3, in_bible: 4, in_hope: 3, in_discern: 2, in_worddate: 3, in_shepherd: 3,
+      ex_teacher: 4, ex_worship: 3, ex_club: 5, ex_event: 4, ex_friend: 4, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-18T10:20:00.000Z' },
+    { id: 'S05', name: '한예린', grade: '2학년', department: '사랑부', school: '천안여자중학교',   birthdate: '2012-09-09', phone: '010-9032-7741', club: '봉사동아리',     photo_url: '',
+      in_teacher: 5, in_faith: 5, in_bible: 4, in_hope: 5, in_discern: 4, in_worddate: 4, in_shepherd: 5,
+      ex_teacher: 5, ex_worship: 5, ex_club: 3, ex_event: 4, ex_friend: 5, ex_hobby: 4, ex_time: 4, updated_at: '2026-12-19T01:15:00.000Z' },
+    { id: 'S06', name: '강도윤', grade: '2학년', department: '소망부', school: '목천중학교',       birthdate: '2012-06-30', phone: '010-2277-8814', club: '코딩동아리',     photo_url: '',
+      in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 2, in_shepherd: 3,
+      ex_teacher: 3, ex_worship: 4, ex_club: 4, ex_event: 3, ex_friend: 3, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-17T14:30:00.000Z' }
+  ]
+};
+
+const ICONS = {
+  org: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  students: '<path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12.5V17c3 2.5 9 2.5 12 0v-4.5"/><path d="M22 10v6"/>',
+  admin: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  chevron: '<path d="m9 18 6-6-6-6"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  school: '<path d="M3 21h18M5 21V8l7-4 7 4v13"/><path d="M9 21v-5h6v5"/><path d="M9 11h.01M15 11h.01"/>',
+  cake: '<path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2 2 4 2 2-2 4-2 2 2 4 2 2-1 2-1"/><path d="M2 21h20M7 8v3M12 8v3M17 8v3M7 4h.01M12 4h.01M17 4h.01"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  club: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'
+};
+
+function icon(name, size = 18, cls = '') {
+  return `<svg class="ico ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/* =========================================================
+   2. 유틸리티
+   ========================================================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function esc(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+const escAttr = esc;
+
+function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+function fail(code, message) {
+  const err = new Error(message || '요청을 처리하지 못했습니다.');
+  err.code = code || 'error';
+  throw err;
+}
+
+function genId(prefix) {
+  return prefix + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 46656).toString(36).toUpperCase().padStart(3, '0');
+}
+
+function nowISO() { return new Date().toISOString(); }
+
+function num(v, fallback = 3) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(5, Math.max(1, Math.round(n)));
+}
+function avgInternal(s) {
+  const vals = INTERNAL_ITEMS.map(it => num(s[it.key]));
+  return vals.reduce((a, b) => a + b, 0) / INTERNAL_ITEMS.length;
+}
+function avgExternal(s) {
+  const vals = EXTERNAL_ITEMS.map(it => num(s[it.key]));
+  return vals.reduce((a, b) => a + b, 0) / EXTERNAL_ITEMS.length;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function roleClass(role) { return ROLE_CLASS[role] || 'teacher'; }
+function isManagerRole(role) { return MANAGER_ROLES.includes(role); }
+function isManagerUp(staff) { return !!staff && isManagerRole(staff.role); }
+function isAdmin(staff) { return !!staff && staff.role === '서무'; }
+function canDeleteStudents(staff) { return isManagerUp(staff); }
+
+function canViewStudent(staff, s) {
+  if (!staff || !s) return false;
+  if (isManagerUp(staff)) return true;
+  if (staff.role === '주교사') return !!staff.grade && s.grade === staff.grade;
+  if (staff.role === '교사') return !!staff.department && s.department === staff.department;
+  return false;
+}
+
+function sortStaff(a, b) {
+  return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
+}
+
+function staffScopeInfo(s) {
+  if (isManagerRole(s.role)) return { scope: '전체 학생 열람·관리', type: 'all', value: '' };
+  if (s.role === '주교사') return { scope: s.grade ? `${s.grade} 담당` : '담당 학년 미지정', type: 'grade', value: s.grade || '' };
+  if (s.role === '교사') return { scope: s.department ? `${s.department} 담당` : '담당 부서 미지정', type: 'dept', value: s.department || '' };
+  return { scope: '', type: 'none', value: '' };
+}
+
+function isStaffInViewerScope(me, staff) {
+  if (!me || !staff) return false;
+  if (staff.id === me.id) return true;
+  if (isManagerUp(me)) return true;
+  if (me.role === '주교사') return staff.role === '주교사' && staff.grade === me.grade;
+  if (me.role === '교사') return staff.role === '교사' && staff.department === me.department;
+  return false;
+}
+
+const AVATAR_GRADIENTS = [
+  ['#6366f1', '#8b5cf6'], ['#0ea5e9', '#2563eb'], ['#14b8a6', '#0d9488'], ['#f59e0b', '#ea580c'],
+  ['#ec4899', '#db2777'], ['#22c55e', '#15803d'], ['#8b5cf6', '#6d28d9'], ['#06b6d4', '#0891b2']
+];
+function avatarGradient(seed) {
+  let h = 0;
+  for (const c of String(seed || '?')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const g = AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
+  return `linear-gradient(135deg, ${g[0]}, ${g[1]})`;
+}
+function avatarHTML(name, photoUrl, size, extraClass = '') {
+  const nm = String(name || '?').trim() || '?';
+  const initial = esc(nm.slice(0, 1));
+  const style = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px`;
+  if (photoUrl) {
+    return `<span class="avatar ${extraClass}" data-name="${escAttr(nm)}" style="${style}"><img src="${escAttr(photoUrl)}" alt="${escAttr(nm)} 프로필 사진" loading="lazy"></span>`;
+  }
+  return `<span class="avatar avatar-fallback ${extraClass}" style="${style};background:${avatarGradient(nm)}">${initial}</span>`;
+}
+/* 프로필 사진 로드 실패(드라이브 권한 등) 시 이니셜 아바타로 대체 */
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img && img.tagName === 'IMG' && img.closest && img.closest('.avatar')) {
+    const wrap = img.closest('.avatar');
+    const nm = wrap.dataset.name || '?';
+    wrap.classList.add('avatar-fallback');
+    wrap.style.background = avatarGradient(nm);
+    wrap.textContent = nm.slice(0, 1);
+    img.remove();
+  }
+}, true);
+
+/* =========================================================
+   3. 상태
+   ========================================================= */
+const state = {
+  mode: 'demo',
+  token: null,
+  me: null,
+  org: { grades: [], departments: [] },
+  staff: [],
+  students: [],
+  view: 'gate',
+  gatePassed: false,
+  gateToken: null,
+  listCtx: null,
+  filters: { q: '', grade: '', dept: '' },
+  currentStudentId: null,
+  editing: false,
+  draft: null,
+  pendingPhoto: null,
+  adminTab: 'org',
+  orgEditing: null
+};
+
+/* =========================================================
+   4. 권한/검증 공용 헬퍼 (데모 스토어)
+   ========================================================= */
+function validateStudentInput(input, config) {
+  const data = {
+    name: String(input.name || '').trim(),
+    grade: String(input.grade || '').trim(),
+    department: String(input.department || '').trim(),
+    school: String(input.school || '').trim(),
+    birthdate: String(input.birthdate || '').trim(),
+    phone: String(input.phone || '').trim(),
+    club: String(input.club || '').trim()
+  };
+  if (!data.name) fail('bad_request', '이름을 입력해 주세요.');
+  if (data.name.length > 40) fail('bad_request', '이름은 40자 이하로 입력해 주세요.');
+  if (!data.grade) fail('bad_request', '학년을 선택해 주세요.');
+  if (!data.department) fail('bad_request', '부서를 선택해 주세요.');
+  if (config.grades.indexOf(data.grade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${data.grade}`);
+  if (config.departments.indexOf(data.department) < 0) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
+  if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
+  if (data.phone && data.phone.length > 30) fail('bad_request', '핸드폰번호가 너무 깁니다.');
+  for (const it of ALL_ITEMS) {
+    const v = Number(input[it.key]);
+    if (!Number.isFinite(v) || Math.floor(v) !== v || v < 1 || v > 5) fail('bad_request', '내적·외적 점수는 1~5 사이의 정수여야 합니다.');
+    data[it.key] = v;
+  }
+  return data;
+}
+
+/* =========================================================
+   5. 데모 스토어 (localStorage)
+   ========================================================= */
+const DemoStore = {
+  _data: null,
+  load() {
+    if (this._data) return this._data;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(STORE_KEYS.demoData) || 'null'); } catch (e) { d = null; }
+    if (!d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments)) {
+      d = deepClone(DEMO_SEED);
+    }
+    this._data = d;
+    return d;
+  },
+  save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
+  reset() { this._data = deepClone(DEMO_SEED); this.save(); },
+  _publicStaff(s) {
+    return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0 };
+  },
+  _meFromToken(token) {
+    if (!token || !String(token).startsWith('demo:')) fail('unauthorized', '로그인이 필요합니다.');
+    const id = String(token).slice(5);
+    const s = this.load().staff.find(x => x.id === id);
+    if (!s) fail('unauthorized', '로그인 정보를 찾을 수 없습니다. 다시 로그인해 주세요.');
+    return s;
+  },
+  _payload(me, token) {
+    const d = this.load();
+    return {
+      ok: true,
+      token,
+      me: this._publicStaff(me),
+      org: { grades: [...d.grades], departments: [...d.departments] },
+      staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
+      students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s }))
+    };
+  },
+  async ping() { return { ok: true, service: 'org-hr-api (demo)', version: '1.0.0' }; },
+  /* ---------- 웹 입구 잠금 (데모: localStorage, 기본값 1234) ---------- */
+  gatePassword() {
+    try {
+      const saved = localStorage.getItem(STORE_KEYS.demoGatePassword);
+      return saved && String(saved).trim() ? String(saved) : GATE_DEFAULT_PASSWORD;
+    } catch (e) { return GATE_DEFAULT_PASSWORD; }
+  },
+  async verifyGatePassword(password) {
+    const pw = String(password === null || password === undefined ? '' : password).trim();
+    if (!pw) fail('bad_request', '입장 비밀번호를 입력해 주세요.');
+    if (pw !== this.gatePassword()) fail('bad_gate', '입장 비밀번호가 올바르지 않습니다.');
+    return { ok: true, gateToken: 'demo-gate' };
+  },
+  async updateGatePassword(token, newPassword) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '웹 입장 비밀번호는 서무만 변경할 수 있습니다.');
+    const pw = String(newPassword === null || newPassword === undefined ? '' : newPassword).trim();
+    if (pw.length < GATE_PASSWORD_MIN || pw.length > GATE_PASSWORD_MAX) fail('bad_request', `입장 비밀번호는 ${GATE_PASSWORD_MIN}~${GATE_PASSWORD_MAX}자로 입력해 주세요.`);
+    if (pw === this.gatePassword()) fail('same_password', '현재 입장 비밀번호와 다른 새 비밀번호를 입력해 주세요.');
+    try { localStorage.setItem(STORE_KEYS.demoGatePassword, pw); } catch (e) { fail('storage', '브라우저 저장소에 입장 비밀번호를 저장하지 못했습니다.'); }
+    return { ok: true, message: '입장 비밀번호를 변경했습니다. 다음 접속부터 새 비밀번호를 사용합니다.' };
+  },
+  async login(name, pin) {
+    const d = this.load();
+    const s = d.staff.find(x => x.name === String(name || '').trim());
+    if (!s || String(s.pin) !== String(pin || '').trim()) fail('bad_credentials', '이름 또는 PIN이 올바르지 않습니다.');
+    return this._payload(s, 'demo:' + s.id);
+  },
+  async quickLogin(id) {
+    const s = this.load().staff.find(x => x.id === id);
+    if (!s) fail('not_found', '데모 계정을 찾을 수 없습니다.');
+    return this._payload(s, 'demo:' + s.id);
+  },
+  async getData(token) { const me = this._meFromToken(token); return this._payload(me, token); },
+  async saveStudent(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const id = String(input.id || '').trim();
+    const existing = id ? d.students.find(s => s.id === id) : null;
+    if (id && !existing) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (existing && !canViewStudent(me, existing)) fail('forbidden', '이 학생에 대한 접근 권한이 없습니다.');
+    const raw = { ...input };
+    if (me.role === '주교사') {
+      if (!String(raw.grade || '').trim()) raw.grade = me.grade;
+      if (String(raw.grade).trim() !== me.grade) fail('forbidden', '주교사는 자기 학년 학생만 저장할 수 있습니다.');
+    }
+    if (me.role === '교사') {
+      if (!String(raw.department || '').trim()) raw.department = me.department;
+      if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 부서 학생만 저장할 수 있습니다.');
+    }
+    const data = validateStudentInput(raw, d);
+    if (existing) {
+      Object.assign(existing, data, { updated_at: nowISO() });
+      this.save();
+      return { ok: true, student: { ...existing } };
+    }
+    const student = { id: genId('S'), photo_url: '', ...data, updated_at: nowISO() };
+    d.students.push(student);
+    this.save();
+    return { ok: true, student: { ...student } };
+  },
+  async deleteStudent(token, id) {
+    const me = this._meFromToken(token);
+    if (!canDeleteStudents(me)) fail('forbidden', '삭제는 과장 이상과 서무만 할 수 있습니다.');
+    const d = this.load();
+    const idx = d.students.findIndex(s => s.id === id);
+    if (idx < 0) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (!canViewStudent(me, d.students[idx])) fail('forbidden', '접근 권한이 없습니다.');
+    d.students.splice(idx, 1);
+    this.save();
+    return { ok: true, id };
+  },
+  async uploadPhoto(token, id, dataUrl) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const s = d.students.find(x => x.id === id);
+    if (!s) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (!canViewStudent(me, s)) fail('forbidden', '접근 권한이 없습니다.');
+    if (!/^data:image\/(jpeg|jpg|png|webp);base64,/.test(String(dataUrl || ''))) fail('bad_request', '이미지 데이터가 올바르지 않습니다.');
+    s.photo_url = dataUrl;
+    s.updated_at = nowISO();
+    this.save();
+    return { ok: true, id, photo_url: dataUrl };
+  },
+  async orgConfig(token, op, type, name, newName) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '학년·부서 관리는 서무만 할 수 있습니다.');
+    if (type !== 'grade' && type !== 'department') fail('bad_request', 'type이 올바르지 않습니다.');
+    const d = this.load();
+    const key = type === 'grade' ? 'grades' : 'departments';
+    const label = type === 'grade' ? '학년' : '부서';
+    const list = d[key];
+    const nm = String(name || '').trim();
+    const nn = String(newName || '').trim();
+    if (nm.length > 30 || nn.length > 30) fail('bad_request', '이름은 30자 이하로 입력해 주세요.');
+    if (op === 'add') {
+      if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
+      if (list.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
+      list.push(nm);
+    } else if (op === 'rename') {
+      if (!list.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+      if (!nn) fail('bad_request', '새 이름을 입력해 주세요.');
+      if (nn === nm) return this._payload(me, token);
+      if (list.includes(nn)) fail('duplicate', `'${nn}' ${label}은(는) 이미 있습니다.`);
+      list[list.indexOf(nm)] = nn;
+      d.students.forEach(s => { if ((type === 'grade' ? s.grade : s.department) === nm) { if (type === 'grade') s.grade = nn; else s.department = nn; } });
+      d.staff.forEach(m => { if ((type === 'grade' ? m.grade : m.department) === nm) { if (type === 'grade') m.grade = nn; else m.department = nn; } });
+    } else if (op === 'delete') {
+      if (!list.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+      const stCount = d.students.filter(s => (type === 'grade' ? s.grade : s.department) === nm).length;
+      const sfCount = d.staff.filter(m => (type === 'grade' ? m.grade : m.department) === nm).length;
+      if (stCount + sfCount > 0) fail('in_use', `'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
+      list.splice(list.indexOf(nm), 1);
+    } else {
+      fail('bad_request', '지원하지 않는 요청입니다.');
+    }
+    this.save();
+    return this._payload(me, token);
+  },
+  async saveStaff(token, input) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const id = String(input.id || '').trim();
+    const existing = id ? d.staff.find(s => s.id === id) : null;
+    if (id && !existing) fail('not_found', '구성원을 찾을 수 없습니다.');
+    const name = String(input.name || '').trim();
+    const role = String(input.role || '').trim();
+    let grade = String(input.grade || '').trim();
+    let department = String(input.department || '').trim();
+    const pinRaw = input.pin === null || input.pin === undefined ? '' : String(input.pin).trim();
+    if (!name) fail('bad_request', '이름을 입력해 주세요.');
+    if (name.length > 20) fail('bad_request', '이름은 20자 이하로 입력해 주세요.');
+    if (!ROLES.includes(role)) fail('bad_request', '직책이 올바르지 않습니다.');
+    if (d.staff.some(s => s.name === name && (!existing || s.id !== existing.id))) fail('duplicate', `'${name}' 이름은 이미 등록되어 있습니다.`);
+    if (role === '주교사') {
+      if (!grade) fail('bad_request', '주교사는 담당 학년을 선택해 주세요.');
+      if (!d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
+      department = '';
+    } else if (role === '교사') {
+      if (!department) fail('bad_request', '교사는 담당 부서를 선택해 주세요.');
+      if (!d.departments.includes(department)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
+      grade = '';
+    } else { grade = ''; department = ''; }
+    let pin = existing ? existing.pin : '';
+    if (pinRaw) {
+      if (!/^\d{4,8}$/.test(pinRaw)) fail('bad_request', 'PIN은 숫자 4~8자리로 입력해 주세요.');
+      pin = pinRaw;
+    } else if (!existing) {
+      fail('bad_request', 'PIN은 숫자 4~8자리로 입력해 주세요.');
+    }
+    if (existing && existing.role === '서무' && role !== '서무') {
+      if (d.staff.filter(s => s.role === '서무').length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
+    }
+    if (existing) {
+      Object.assign(existing, { name, role, grade, department, pin });
+    } else {
+      const maxSort = d.staff.reduce((m, s) => Math.max(m, Number(s.sort) || 0), 0);
+      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1 });
+    }
+    this.save();
+    const freshMe = d.staff.find(s => s.id === me.id) || me;
+    return this._payload(freshMe, token);
+  },
+  async deleteStaff(token, id) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const target = d.staff.find(s => s.id === id);
+    if (!target) fail('not_found', '구성원을 찾을 수 없습니다.');
+    if (target.id === me.id) fail('self_delete', '현재 로그인한 본인 계정은 삭제할 수 없습니다.');
+    if (target.role === '서무' && d.staff.filter(s => s.role === '서무').length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다.');
+    d.staff = d.staff.filter(s => s.id !== id);
+    this.save();
+    return this._payload(me, token);
+  }
+};
+
+/* =========================================================
+   6. 원격(Apps Script) API + 모드 전환
+   ========================================================= */
+function sheetUrl() { return (localStorage.getItem(STORE_KEYS.sheetUrl) || '').trim(); }
+function appMode() { return sheetUrl() ? 'sheet' : 'demo'; }
+
+function isValidSheetUrl(u) {
+  return /^https:\/\/script\.google\.com\/.+\/(exec|dev)(\?.*)?$/.test(String(u || '').trim());
+}
+
+async function callRemote(payload, urlOverride) {
+  const url = (urlOverride || sheetUrl() || '').trim();
+  if (!url) fail('no_url', 'Apps Script 웹 앱 URL이 설정되어 있지 않습니다.');
+  let res;
+  try {
+    /* CORS preflight를 피하려고 text/plain + JSON 문자열로 전송 (Code.gs doPost에서 파싱) */
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow'
+    });
+  } catch (e) {
+    fail('network', '구글 시트 서버에 연결하지 못했습니다. 인터넷 연결과 웹 앱 배포 설정(모든 사용자 공개)을 확인해 주세요.');
+  }
+  if (!res.ok) fail('http_' + res.status, '서버 응답 오류(' + res.status + ')가 발생했습니다.');
+  let data;
+  try { data = await res.json(); } catch (e) { fail('bad_response', '서버 응답을 해석할 수 없습니다. Apps Script 웹 앱 URL을 확인해 주세요.'); }
+  if (!data || data.ok !== true) fail((data && data.error) || 'server_error', (data && data.message) || '요청을 처리하지 못했습니다.');
+  return data;
+}
+
+const Api = {
+  async verifyGatePassword(password) {
+    if (appMode() === 'demo') return DemoStore.verifyGatePassword(password);
+    return callRemote({ action: 'verifyGatePassword', password });
+  },
+  async updateGatePassword(token, newPassword) {
+    if (appMode() === 'demo') return DemoStore.updateGatePassword(token, newPassword);
+    return callRemote({ action: 'updateGatePassword', token, newPassword });
+  },
+  async login(name, pin, gateToken) {
+    if (appMode() === 'demo') return DemoStore.login(name, pin);
+    return callRemote({ action: 'login', name, pin, gateToken: gateToken || '' });
+  },
+  async getData(token) {
+    if (appMode() === 'demo') return DemoStore.getData(token);
+    return callRemote({ action: 'getData', token });
+  },
+  async saveStudent(token, student) {
+    if (appMode() === 'demo') return DemoStore.saveStudent(token, student);
+    return callRemote({ action: 'saveStudent', token, student });
+  },
+  async deleteStudent(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteStudent(token, id);
+    return callRemote({ action: 'deleteStudent', token, id });
+  },
+  async uploadPhoto(token, id, dataUrl) {
+    if (appMode() === 'demo') return DemoStore.uploadPhoto(token, id, dataUrl);
+    return callRemote({ action: 'uploadPhoto', token, id, dataUrl });
+  },
+  async orgConfig(token, op, type, name, newName) {
+    if (appMode() === 'demo') return DemoStore.orgConfig(token, op, type, name, newName);
+    return callRemote({ action: 'orgConfig', token, op, type, name, newName });
+  },
+  async saveStaff(token, staff) {
+    if (appMode() === 'demo') return DemoStore.saveStaff(token, staff);
+    return callRemote({ action: 'saveStaff', token, staff });
+  },
+  async deleteStaff(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteStaff(token, id);
+    return callRemote({ action: 'deleteStaff', token, id });
+  },
+  async ping(url) {
+    if (!url && appMode() === 'demo') return DemoStore.ping();
+    return callRemote({ action: 'ping' }, url || sheetUrl());
+  }
+};
+
+/* 세션 */
+function saveSession(token) { try { localStorage.setItem(STORE_KEYS.session, JSON.stringify({ token })); } catch (e) {} }
+function loadSession() { try { return JSON.parse(localStorage.getItem(STORE_KEYS.session) || 'null'); } catch (e) { return null; } }
+function clearSession() { try { localStorage.removeItem(STORE_KEYS.session); } catch (e) {} }
+
+/* 입구 잠금(Gate Lock) 세션 — sessionStorage: 탭이 열려 있는 동안 새로고침해도 유지 */
+function loadGateSession() {
+  try {
+    const g = JSON.parse(sessionStorage.getItem(STORE_KEYS.gateSession) || 'null');
+    if (!g || g.passed !== true) return null;
+    if (g.mode !== appMode()) return null; /* 시트/데모 모드가 바뀌면 다시 입장 */
+    return g;
+  } catch (e) { return null; }
+}
+function saveGateSession(gateToken) {
+  try {
+    sessionStorage.setItem(STORE_KEYS.gateSession, JSON.stringify({ passed: true, mode: appMode(), gateToken: gateToken || '' }));
+  } catch (e) {}
+}
+function clearGateSession() {
+  try { sessionStorage.removeItem(STORE_KEYS.gateSession); } catch (e) {}
+  state.gatePassed = false;
+  state.gateToken = null;
+}
+function isGatePassed() { return state.gatePassed === true; }
+
+/* =========================================================
+   7. 토스트 · 모달
+   ========================================================= */
+function toast(message, type = 'info') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.setAttribute('data-testid', 'toast');
+  el.innerHTML = `${icon(type === 'success' ? 'check' : 'info', 16)}<span>${esc(message)}</span>`;
+  root.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 320);
+  }, type === 'error' ? 4200 : 2800);
+}
+
+const modalState = { open: false, onConfirm: null };
+function modalOpen(html) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+  modalState.open = true;
+  document.body.classList.add('modal-open');
+}
+function closeModal() {
+  modalState.open = false;
+  modalState.onConfirm = null;
+  const root = document.getElementById('modal-root');
+  if (root) root.innerHTML = '';
+  document.body.classList.remove('modal-open');
+}
+function confirmAction(title, message, onYes, okLabel = '삭제') {
+  modalState.onConfirm = onYes;
+  modalOpen(`
+    <div class="modal-head"><h2>${esc(title)}</h2><button class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message">${esc(message)}</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" data-action="modal-close" data-testid="confirm-cancel">취소</button>
+      <button class="btn btn-danger" data-action="confirm-yes" data-testid="confirm-yes">${esc(okLabel)}</button>
+    </div>`);
+}
+
+function handleApiError(err, fallback) {
+  if (err && err.code === 'unauthorized') {
+    clearSession();
+    showLogin();
+    toast('로그인이 만료되었습니다. 다시 로그인해 주세요.', 'error');
+    return;
+  }
+  toast((err && err.message) || fallback || '요청을 처리하지 못했습니다.', 'error');
+}
+
+/* =========================================================
+   8. 레이더 차트 (SVG)
+   ========================================================= */
+const RADAR_N = 7;
+function radarPolyPts(values, cx, cy, R) {
+  const pts = [];
+  for (let i = 0; i < RADAR_N; i++) {
+    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
+    const v = Math.max(1, Math.min(5, Number(values[i]) || 1));
+    const r = R * v / 5;
+    pts.push([cx + r * Math.cos(ang), cy + r * Math.sin(ang)]);
+  }
+  return pts;
+}
+function ptsStr(pts) { return pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '); }
+
+function radarSVG(values, variant) {
+  const W = 420, H = 336, cx = 210, cy = 164, R = 82;
+  const isIn = variant === 'internal';
+  const color = isIn ? '#4f46e5' : '#0d9488';
+  const soft = isIn ? '#eef2ff' : '#ecfdf5';
+  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
+
+  let rings = '';
+  for (let k = 1; k <= 5; k++) {
+    const ringPts = radarPolyPts([k, k, k, k, k, k, k], cx, cy, R);
+    rings += `<polygon points="${ptsStr(ringPts)}" fill="${k === 5 ? soft : 'none'}" stroke="${k === 5 ? '#cbd5e1' : '#dee5ee'}" stroke-width="${k === 5 ? 1.5 : 1}"/>`;
+  }
+  let axes = '';
+  for (let i = 0; i < RADAR_N; i++) {
+    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
+    axes += `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(ang)).toFixed(1)}" y2="${(cy + R * Math.sin(ang)).toFixed(1)}" stroke="#dee5ee" stroke-width="1"/>`;
+  }
+  let ticks = '';
+  for (let k = 1; k <= 5; k++) {
+    const y = cy - R * k / 5;
+    ticks += `<text x="${cx + 7}" y="${(y + 3).toFixed(1)}" font-size="9" fill="#94a3b8" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" class="radar-tick">${k}</text>`;
+  }
+  const dataPts = radarPolyPts(values, cx, cy, R);
+  const dots = dataPts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="#ffffff" stroke="${color}" stroke-width="2.2"/>`).join('');
+
+  let labels = '';
+  for (let i = 0; i < RADAR_N; i++) {
+    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    const lx = cx + (R + 21) * cos;
+    const ly = cy + (R + 21) * sin;
+    let anchor = 'middle';
+    if (cos > 0.25) anchor = 'start';
+    else if (cos < -0.25) anchor = 'end';
+    const lines = items[i].lines;
+    const lineH = 13.5;
+    let y0;
+    if (sin < -0.7) y0 = ly - (lines.length - 1) * lineH - 2;
+    else if (sin > 0.5) y0 = ly + 10;
+    else y0 = ly - ((lines.length - 1) * lineH) / 2 + 4;
+    const tspans = lines.map((ln, idx) => `<tspan x="${lx.toFixed(1)}" ${idx === 0 ? `y="${y0.toFixed(1)}"` : `dy="${lineH}"`}>${esc(ln)}</tspan>`).join('');
+    labels += `<text class="radar-label" text-anchor="${anchor}" font-size="11.5" font-weight="700" fill="#334155">${tspans}</text>`;
+  }
+
+  return `<svg class="radar-svg ${variant}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${isIn ? '내적 부분' : '외적 부분'} 7각형 레이더 차트" data-testid="radar-${variant}" data-points="${ptsStr(dataPts)}">
+    ${rings}${axes}${ticks}
+    <polygon class="radar-data" points="${ptsStr(dataPts)}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.6" stroke-linejoin="round"/>
+    ${dots}${labels}
+  </svg>`;
+}
+
+function miniRadarSVG(s) {
+  const W = 84, H = 84, cx = 42, cy = 42, R = 31;
+  const inVals = INTERNAL_ITEMS.map(it => num(s[it.key]));
+  const exVals = EXTERNAL_ITEMS.map(it => num(s[it.key]));
+  const rings = [1, 3, 5].map(k => `<polygon points="${ptsStr(radarPolyPts(Array(7).fill(k), cx, cy, R))}" fill="none" stroke="#e2e8f0" stroke-width="1"/>`).join('');
+  let axes = '';
+  for (let i = 0; i < 7; i++) {
+    const ang = -Math.PI / 2 + i * (2 * Math.PI / 7);
+    axes += `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(ang)).toFixed(1)}" y2="${(cy + R * Math.sin(ang)).toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`;
+  }
+  return `<svg class="mini-radar" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    ${rings}${axes}
+    <polygon points="${ptsStr(radarPolyPts(inVals, cx, cy, R))}" fill="#4f46e5" fill-opacity="0.25" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="${ptsStr(radarPolyPts(exVals, cx, cy, R))}" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="2" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+/* =========================================================
+   9. 라우팅 · 인증 흐름
+   ========================================================= */
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [pathPart, queryPart] = raw.split('?');
+  const parts = pathPart.split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+  return { parts };
+}
+function navigate(path) {
+  const target = path.startsWith('#') ? path : '#' + path;
+  if (location.hash === target) { routeFromHash(); } else { location.hash = target; }
+}
+
+function applyAuth(data) {
+  state.mode = appMode();
+  state.token = data.token || state.token;
+  state.me = data.me;
+  state.org = data.org || { grades: [], departments: [] };
+  state.staff = data.staff || [];
+  state.students = data.students || [];
+  state.view = 'org';
+  state.listCtx = null;
+  state.filters = { q: '', grade: '', dept: '' };
+  state.currentStudentId = null;
+  state.editing = false;
+  state.draft = null;
+  state.pendingPhoto = null;
+  state.adminTab = 'org';
+  state.orgEditing = null;
+}
+function applyDataPayload(data) {
+  if (data.me) state.me = data.me;
+  if (data.org) state.org = data.org;
+  if (data.staff) state.staff = data.staff;
+  if (data.students) state.students = data.students;
+  if (data.token) state.token = data.token;
+}
+
+function enterApp(data) {
+  applyAuth(data);
+  saveSession(data.token);
+  const h = location.hash;
+  if (!h || h === '#' || h === '#/login' || h === '#/org') {
+    history.replaceState(null, '', location.pathname + location.search + '#/org');
+  }
+  routeFromHash();
+}
+
+function routeFromHash() {
+  if (!isGatePassed()) { showGate(); return; } /* 게이트 통과 전에는 어떤 해시(#/admin 등)도 무시하고 게이트 화면만 */
+  if (!state.token) { showLogin(); return; }
+  const { parts } = parseHash();
+  const p0 = parts[0] || 'org';
+  if (p0 === 'org') {
+    state.view = 'org';
+    render();
+  } else if (p0 === 'students') {
+    state.view = 'list';
+    render();
+  } else if (p0 === 'student') {
+    const id = parts[1];
+    const s = state.students.find(x => x.id === id);
+    if (!s) {
+      toast('해당 학생을 찾을 수 없거나 조회 권한이 없습니다.', 'error');
+      state.view = 'list';
+      history.replaceState(null, '', location.pathname + location.search + '#/students');
+      render();
+      return;
+    }
+    state.view = 'profile';
+    state.currentStudentId = id;
+    state.editing = false;
+    state.draft = null;
+    state.pendingPhoto = null;
+    render();
+  } else if (p0 === 'new') {
+    openNewStudent();
+  } else if (p0 === 'admin') {
+    if (!isAdmin(state.me)) {
+      toast('조직 관리는 서무만 접근할 수 있습니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
+    state.view = 'admin';
+    const tab = parts[1];
+    if (['org', 'staff', 'sheet', 'security'].includes(tab)) state.adminTab = tab;
+    state.orgEditing = null;
+    render();
+  } else {
+    history.replaceState(null, '', location.pathname + location.search + '#/org');
+    state.view = 'org';
+    render();
+  }
+}
+
+/* =========================================================
+   9-1. 웹 입구 잠금 화면 (Gate Screen)
+   ========================================================= */
+function showGateError(msg) {
+  const el = document.getElementById('gate-error');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+function renderGateView() {
+  const mode = appMode();
+  return `
+  <div class="login-wrap gate-wrap" data-testid="gate-view">
+    <div class="login-card gate-card">
+      <div class="login-brand"><span class="brand-mark lg gate-mark">${icon('lock', 27)}</span></div>
+      <h1>입장 비밀번호</h1>
+      <p class="login-sub">조직 인사데이터는 조직 공통 <b>입장 비밀번호</b>를<br>먼저 확인한 뒤 로그인 화면으로 이동합니다.</p>
+      <div class="login-mode ${mode}">${mode === 'sheet' ? `${icon('link', 14)} 구글 시트 연동 모드 · Apps Script에서 입장 비밀번호를 확인합니다` : `${icon('info', 14)} 지금은 체험용 데모 모드입니다`}</div>
+      <div class="login-note">${mode === 'sheet'
+        ? '관리자가 안내한 <b>조직 공통 입장 비밀번호</b>를 입력해 주세요.'
+        : '입장 비밀번호를 통과하면 이름 + PIN 로그인 화면이 나타납니다.'}</div>
+      <form id="gate-form" class="login-form gate-form" data-testid="gate-form" novalidate>
+        <div class="field">
+          <label for="gate-input">입장 비밀번호</label>
+          <input id="gate-input" name="gatePassword" type="password" maxlength="20" placeholder="조직 공통 입장 비밀번호" autocomplete="off" autocapitalize="off" spellcheck="false" data-testid="gate-input">
+        </div>
+        <div class="login-error" id="gate-error" role="alert" hidden data-testid="gate-error"></div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block gate-submit" data-testid="gate-submit">${icon('lock', 16)} 입장하기</button>
+      </form>
+      ${mode === 'demo'
+        ? `<div class="gate-hint" data-testid="gate-hint">${icon('info', 14)}<span><b>데모 모드</b> 테스트용 초기 입장 비밀번호는 <code>1234</code>입니다. 서무가 <b>관리 → 보안 설정</b>에서 변경할 수 있어요.</span></div>`
+        : `<div class="gate-hint sheet" data-testid="gate-hint">${icon('shield', 14)}<span>입장 비밀번호는 Apps Script 스크립트 속성 <code>ORG_GATE_PASSWORD</code>에 저장되며, 서무가 <b>관리 → 보안 설정</b>에서 변경할 수 있습니다.</span></div>`}
+      <div class="login-foot">
+        <button type="button" class="link-btn" data-action="open-sheet-modal" data-testid="gate-sheet-settings">${icon('link', 13)} ${mode === 'sheet' ? '시트 연동 설정 변경 · 데모로 전환' : '시트 연동 설정'}</button>
+      </div>
+    </div>
+    <p class="login-copy">Google 스프레드시트 · Apps Script로 조직 데이터를 함께 관리합니다.</p>
+  </div>`;
+}
+
+function showGate(message) {
+  state.view = 'gate';
+  state.token = null; state.me = null;
+  state.students = []; state.staff = []; state.draft = null; state.pendingPhoto = null;
+  state.editing = false; state.listCtx = null; state.orgEditing = null;
+  state.filters = { q: '', grade: '', dept: '' };
+  state.mode = appMode();
+  closeModal();
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.innerHTML = renderGateView();
+  if (message) showGateError(message);
+  window.scrollTo(0, 0);
+}
+
+async function handleGateSubmit() {
+  const form = document.getElementById('gate-form');
+  if (!form) return;
+  const input = document.getElementById('gate-input');
+  const pw = (input && input.value ? input.value : '').trim();
+  const btn = form.querySelector('button[type="submit"]');
+  showGateError('');
+  if (!pw) { showGateError('입장 비밀번호를 입력해 주세요.'); if (input) { try { input.focus(); } catch (e) {} } return; }
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.innerHTML = '확인 중…'; }
+  try {
+    const res = await Api.verifyGatePassword(pw);
+    state.gatePassed = true;
+    state.gateToken = res.gateToken || '';
+    saveGateSession(state.gateToken);
+    showLogin(); /* 게이트 통과 후에만 로그인 화면 진입 */
+  } catch (err) {
+    showGateError((err && err.message) || '입장 비밀번호가 올바르지 않습니다.');
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('lock', 16)} 입장하기`; }
+    if (input) { try { input.focus(); input.select(); } catch (e) {} }
+  }
+}
+
+/* =========================================================
+   10. 로그인 화면
+   ========================================================= */
+function showLoginError(msg) {
+  const el = document.getElementById('login-error');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+function renderLoginView() {
+  const mode = appMode();
+  const demoButtons = [
+    { id: 'M03', role: '서무',   name: '김은혜', desc: '전체 관리 · 조직/시트 설정' },
+    { id: 'M04', role: '과장',   name: '최민수', desc: '전체 학생 열람·관리' },
+    { id: 'M05', role: '주교사', name: '정하늘', desc: '1학년 담당' },
+    { id: 'M07', role: '교사',   name: '한지민', desc: '사랑부 담당' }
+  ];
+  return `
+  <div class="login-wrap" data-testid="login-view">
+    <div class="login-card">
+      <div class="login-brand"><span class="brand-mark lg">${icon('org', 28)}</span></div>
+      <h1>조직 인사데이터</h1>
+      <p class="login-sub">우리 조직의 구성원과 학생 인사 정보를<br>한눈에 보고 함께 관리하는 공간입니다.</p>
+      <div class="login-mode ${mode}">${mode === 'sheet' ? `${icon('link', 14)} 구글 시트 연동 모드 · Apps Script 웹 앱에 연결됩니다` : `${icon('info', 14)} 지금은 체험용 데모 모드입니다`}</div>
+      <div class="login-note">${mode === 'sheet'
+        ? '구글 시트에 등록된 <b>이름</b>과 <b>PIN</b>으로 로그인하세요.'
+        : '데모 데이터로 바로 체험할 수 있어요. 실제 구글 시트와 연결하려면 아래 <b>시트 연동 설정</b>을 눌러 주세요.'}</div>
+      <form id="login-form" class="login-form" data-testid="login-form" novalidate>
+        <div class="field">
+          <label for="login-name">이름</label>
+          <input id="login-name" name="name" type="text" placeholder="예: 김은혜" autocomplete="username" data-testid="login-name">
+        </div>
+        <div class="field">
+          <label for="login-pin">PIN</label>
+          <input id="login-pin" name="pin" type="password" inputmode="numeric" maxlength="8" placeholder="4~8자리 숫자" autocomplete="current-password" data-testid="login-pin">
+        </div>
+        <div class="login-error" id="login-error" role="alert" hidden data-testid="login-error"></div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block" data-testid="login-submit">로그인</button>
+      </form>
+      ${mode === 'demo' ? `
+      <div class="login-divider"><span>데모 모드 원클릭 체험</span></div>
+      <div class="quick-logins">
+        ${demoButtons.map(b => `
+        <button type="button" class="quick-login" data-action="quick-login" data-id="${b.id}" data-testid="quick-login-${roleClass(b.role)}">
+          <span class="role-badge role-${roleClass(b.role)}">${esc(b.role)}</span>
+          <span class="quick-login-text"><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></span>
+          ${icon('chevron', 15)}
+        </button>`).join('')}
+      </div>` : ''}
+      <div class="login-foot">
+        <button type="button" class="link-btn" data-action="open-sheet-modal" data-testid="login-sheet-settings">${icon('link', 13)} ${mode === 'sheet' ? '시트 연동 설정 변경 · 데모로 전환' : '시트 연동 설정'}</button>
+      </div>
+    </div>
+    <p class="login-copy">Google 스프레드시트 · Apps Script로 조직 데이터를 함께 관리합니다.</p>
+  </div>`;
+}
+
+function showLogin() {
+  if (!isGatePassed()) { showGate(); return; } /* 게이트 통과 전에는 로그인 화면을 노출하지 않음 */
+  state.token = null; state.me = null; state.view = 'login';
+  state.students = []; state.staff = []; state.draft = null; state.pendingPhoto = null;
+  state.editing = false; state.listCtx = null; state.filters = { q: '', grade: '', dept: '' }; state.orgEditing = null;
+  state.mode = appMode();
+  closeModal();
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.innerHTML = renderLoginView();
+  window.scrollTo(0, 0);
+}
+
+async function handleLogin() {
+  const form = document.getElementById('login-form');
+  if (!form) return;
+  const nameEl = document.getElementById('login-name');
+  const pinEl = document.getElementById('login-pin');
+  const name = nameEl.value.trim();
+  const pin = pinEl.value.trim();
+  const btn = form.querySelector('button[type="submit"]');
+  showLoginError('');
+  if (!name || !pin) { showLoginError('이름과 PIN을 모두 입력해 주세요.'); return; }
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = '로그인 중…';
+  try {
+    const data = await Api.login(name, pin, state.gateToken);
+    enterApp(data);
+  } catch (err) {
+    if (err && err.code === 'gate_locked') {
+      /* 시트 모드에서 입장 토큰이 만료/무효화된 경우 → 게이트 화면으로 되돌림 */
+      clearGateSession();
+      showGate((err && err.message) || '입장 비밀번호를 다시 확인해 주세요.');
+      return;
+    }
+    showLoginError((err && err.message) || '로그인하지 못했습니다.');
+    btn.disabled = false;
+    btn.textContent = label || '로그인';
+  }
+}
+
+async function handleQuickLogin(id) {
+  if (appMode() === 'sheet') { toast('원클릭 체험은 데모 모드에서만 사용할 수 있습니다.', 'info'); return; }
+  try {
+    const data = await DemoStore.quickLogin(id);
+    enterApp(data);
+  } catch (err) {
+    handleApiError(err, '데모 로그인에 실패했습니다.');
+  }
+}
+
+function handleLogout() {
+  clearSession();
+  clearGateSession(); /* 로그아웃하면 입구도 다시 잠금 */
+  state.token = null; state.me = null;
+  history.replaceState(null, '', location.pathname + location.search + '#/login');
+  showGate();
+  toast('로그아웃되었습니다. 입구가 다시 잠겼습니다.', 'info');
+}
+
+function handleLockGate() {
+  /* 잠금 버튼: 로그인 세션과 입장 통과를 모두 해제하고 게이트 화면으로 */
+  clearSession();
+  clearGateSession();
+  state.token = null; state.me = null;
+  history.replaceState(null, '', location.pathname + location.search + '#/login');
+  showGate();
+  toast('입구를 다시 잠갔습니다. 입장 비밀번호를 입력해 주세요.', 'info');
+}
+
+/* =========================================================
+   11. 앱 셸 렌더링
+   ========================================================= */
+function render() {
+  const app = document.getElementById('app');
+  if (!app) return;
+  if (!isGatePassed()) { showGate(); return; }
+  if (!state.token || !state.me) { showLogin(); return; }
+  app.innerHTML = renderShell();
+  window.scrollTo(0, 0);
+}
+
+function renderShell() {
+  const me = state.me;
+  const mode = state.mode;
+  const navItems = [
+    { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: state.view === 'org' },
+    { id: 'students', label: '학생', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' }
+  ];
+  if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin' });
+  const viewHtml =
+    state.view === 'org' ? renderOrgView() :
+    state.view === 'list' ? renderListView() :
+    state.view === 'profile' ? renderProfileView() :
+    state.view === 'admin' ? renderAdminView() : '';
+  const scopeLabel = me.role === '주교사' ? ` · ${esc(me.grade)}` : me.role === '교사' ? ` · ${esc(me.department)}` : '';
+  return `
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/org" aria-label="조직 인사데이터 홈">
+        <span class="brand-mark">${icon('org', 19)}</span>
+        <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
+      </a>
+      <nav class="topnav" aria-label="주요 메뉴">
+        ${navItems.map(n => `<a class="topnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}">${icon(n.icon, 17)}<span>${n.label}</span></a>`).join('')}
+      </nav>
+      <div class="topbar-right">
+        <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
+        <span class="user-chip" data-testid="user-chip">
+          ${avatarHTML(me.name, '', 30)}
+          <span class="user-chip-text"><b>${esc(me.name)}</b><span class="role-badge role-${roleClass(me.role)}">${esc(me.role)}${scopeLabel}</span></span>
+        </span>
+        <button class="icon-btn" data-action="lock-gate" title="잠금 (입구 다시 잠그기)" aria-label="입구 잠금" data-testid="lock-gate">${icon('lock', 18)}</button>
+        <button class="icon-btn" data-action="logout" title="로그아웃" aria-label="로그아웃" data-testid="logout">${icon('logout', 18)}</button>
+      </div>
+    </div>
+  </header>
+  <main class="main" id="main">${viewHtml}</main>
+  <nav class="bottomnav" aria-label="하단 메뉴">
+    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.label}</span></a>`).join('')}
+  </nav>`;
+}
+
+/* =========================================================
+   12. 조직도
+   ========================================================= */
+function targetScopeCount(staff) {
+  /* state.students는 이미 권한으로 걸러진 목록 → 범위 밖 인원 수가 새어 나가지 않음 */
+  if (isManagerRole(staff.role)) return state.students.length;
+  if (staff.role === '주교사') return state.students.filter(s => s.grade === staff.grade).length;
+  if (staff.role === '교사') return state.students.filter(s => s.department === staff.department).length;
+  return 0;
+}
+
+function renderPersonCard(s) {
+  const me = state.me;
+  const inScope = isStaffInViewerScope(me, s);
+  const info = staffScopeInfo(s);
+  const count = targetScopeCount(s);
+  const isMe = s.id === me.id;
+  const showCount = inScope && info.type !== 'none';
+  return `
+  <button class="person-card ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
+    ${avatarHTML(s.name, '', 42)}
+    <span class="person-main">
+      <span class="person-name"><b>${esc(s.name)}</b><span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
+      <span class="person-scope">${esc(info.scope)}</span>
+      <span class="person-foot">
+        ${showCount ? `<span class="person-count">학생 ${count}명</span>` : ''}
+        ${!inScope ? `<span class="lock-chip">${icon('lock', 11)} 조회 범위 밖</span>` : ''}
+      </span>
+    </span>
+    ${icon('chevron', 17, 'chev')}
+  </button>`;
+}
+
+function renderOrgView() {
+  const me = state.me;
+  const visibleCount = state.students.length;
+  const tiersHtml = TIERS.map(tier => {
+    const members = state.staff.filter(s => tier.roles.includes(s.role)).sort(sortStaff);
+    return `
+    <section class="tier" data-testid="tier-${tier.step}">
+      <div class="tier-rail">
+        <span class="tier-step">${tier.step}</span>
+        <div class="tier-rail-text"><b>${tier.title}</b><small>${tier.desc}</small></div>
+      </div>
+      <div class="tier-cards">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
+    </section>`;
+  }).join('');
+
+  const studentTierScope = me.role === '주교사' ? `${esc(me.grade)} 담당` : me.role === '교사' ? `${esc(me.department)} 담당` : '전체';
+  const studentTier = `
+  <section class="tier tier-students" data-testid="tier-6">
+    <div class="tier-rail">
+      <span class="tier-step">6</span>
+      <div class="tier-rail-text"><b>학생들</b><small>${studentTierScope}</small></div>
+    </div>
+    <div class="tier-cards">
+      <button class="student-summary-card" data-action="go-students" data-testid="all-students-card">
+        <span class="summary-icon">${icon('students', 22)}</span>
+        <span class="summary-text"><b>학생 ${visibleCount}명</b><small>${isManagerUp(me) ? '전체 학생 목록 보기' : '내가 볼 수 있는 학생 목록 보기'}</small></span>
+        ${icon('chevron', 18)}
+      </button>
+    </div>
+  </section>`;
+
+  let scopeCard = '';
+  if (isManagerUp(me)) {
+    const gradeChips = state.org.grades.map(g => `<button class="scope-chip" data-action="list-grade" data-value="${escAttr(g)}" data-testid="scope-grade-${escAttr(g)}">${esc(g)} <b>${state.students.filter(s => s.grade === g).length}</b></button>`).join('');
+    const deptChips = state.org.departments.map(d => `<button class="scope-chip" data-action="list-dept" data-value="${escAttr(d)}" data-testid="scope-dept-${escAttr(d)}">${esc(d)} <b>${state.students.filter(s => s.department === d).length}</b></button>`).join('');
+    scopeCard = `
+    <section class="scope-card" data-testid="scope-card">
+      <h2>${icon('grid', 15)} 학년 · 부서별 빠른 탐색</h2>
+      <div class="scope-chips">
+        ${gradeChips}${deptChips}
+      </div>
+    </section>`;
+  }
+
+  return `
+  <div class="page" data-testid="org-view">
+    <div class="page-head">
+      <div>
+        <h1>조직도</h1>
+        <p>구성원 카드를 누르면 그 인원이 담당하는 학생 목록으로 바로 이동합니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('org', 15)} 구성원 <b>${state.staff.length}</b>명</span>
+        <span class="stat-chip">${icon('students', 15)} 내가 볼 수 있는 학생 <b>${visibleCount}</b>명</span>
+      </div>
+    </div>
+    <div class="org-chart">${tiersHtml}${studentTier}</div>
+    ${scopeCard}
+  </div>`;
+}
+
+function handleOpenStaff(staffId) {
+  const target = state.staff.find(s => s.id === staffId);
+  if (!target) return;
+  const me = state.me;
+  state.filters = { q: '', grade: '', dept: '' };
+  if (isManagerUp(me)) {
+    const info = staffScopeInfo(target);
+    if (info.type === 'all') {
+      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생' };
+    } else if (info.type === 'grade' && info.value) {
+      state.listCtx = { type: 'grade', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 주교사 담당` };
+    } else if (info.type === 'dept' && info.value) {
+      state.listCtx = { type: 'dept', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 교사 담당` };
+    } else {
+      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생' };
+    }
+    navigate('#/students');
+    return;
+  }
+  if (!isStaffInViewerScope(me, target)) {
+    toast(`${target.name} ${target.role}님의 담당 범위는 내 조회 범위 밖입니다. 내 담당 학생 목록으로 이동합니다.`, 'info');
+  }
+  state.listCtx = { type: 'mine' };
+  navigate('#/students');
+}
+
+function handleGoAllStudents() {
+  const me = state.me;
+  state.filters = { q: '', grade: '', dept: '' };
+  if (isManagerUp(me)) state.listCtx = { type: 'all', title: '전체 학생', subtitle: '전체 학년 · 부서' };
+  else state.listCtx = { type: 'mine' };
+  navigate('#/students');
+}
+
+function openListCtx(ctx) {
+  state.filters = { q: '', grade: '', dept: '' };
+  state.listCtx = ctx;
+  navigate('#/students');
+}
+
+/* =========================================================
+   13. 학생 목록
+   ========================================================= */
+function defaultListCtx() {
+  return isManagerUp(state.me) ? { type: 'all', title: '전체 학생', subtitle: '전체 학년 · 부서' } : { type: 'mine' };
+}
+
+function resolveListCtx() {
+  const me = state.me;
+  let ctx = state.listCtx || defaultListCtx();
+  if (!isManagerUp(me)) {
+    if (me.role === '주교사' && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
+    else if (me.role === '교사' && ctx.type === 'dept' && ctx.value === me.department) { /* 허용 */ }
+    else ctx = { type: 'mine' };
+  }
+  let title = ctx.title || '';
+  let subtitle = ctx.subtitle || '';
+  let filterFn = () => true;
+  if (ctx.type === 'all') {
+    title = title || '전체 학생';
+    subtitle = subtitle || '전체 학년 · 부서';
+  } else if (ctx.type === 'grade') {
+    title = title || `${ctx.value} 학생`;
+    subtitle = subtitle || '학년 담당 범위';
+    filterFn = s => s.grade === ctx.value;
+  } else if (ctx.type === 'dept') {
+    title = title || `${ctx.value} 학생`;
+    subtitle = subtitle || '부서 담당 범위';
+    filterFn = s => s.department === ctx.value;
+  } else if (ctx.type === 'mine') {
+    if (me.role === '주교사') { title = `${me.grade} 학생`; subtitle = `${me.name} 주교사 담당`; filterFn = s => s.grade === me.grade; }
+    else if (me.role === '교사') { title = `${me.department} 학생`; subtitle = `${me.name} 교사 담당`; filterFn = s => s.department === me.department; }
+    else { title = '전체 학생'; subtitle = '전체 학년 · 부서'; }
+  }
+  return { ...ctx, title, subtitle, filterFn };
+}
+
+function matchesQuery(s, q) {
+  const t = String(q || '').trim().toLowerCase();
+  if (!t) return true;
+  return [s.name, s.school, s.club, s.grade, s.department].some(v => String(v || '').toLowerCase().includes(t));
+}
+
+function filterStudents() {
+  const me = state.me;
+  const ctx = resolveListCtx();
+  const f = state.filters;
+  return state.students.filter(s =>
+    canViewStudent(me, s) && ctx.filterFn(s) &&
+    (!f.grade || s.grade === f.grade) &&
+    (!f.dept || s.department === f.dept) &&
+    matchesQuery(s, f.q)
+  );
+}
+
+function renderStudentCards(list) {
+  if (!list.length) {
+    const hasFilter = !!(state.filters.q || state.filters.grade || state.filters.dept);
+    if (hasFilter) {
+      return `<div class="empty-state" data-testid="empty-filtered">
+        <span class="empty-icon">${icon('search', 24)}</span>
+        <b>조건에 맞는 학생이 없습니다</b>
+        <p>검색어나 필터를 바꿔 다시 찾아보세요.</p>
+        <button class="btn btn-outline btn-sm" data-action="filter-reset" data-testid="filter-reset">${icon('refresh', 14)} 필터 초기화</button>
+      </div>`;
+    }
+    return `<div class="empty-state" data-testid="empty-list">
+      <span class="empty-icon">${icon('students', 24)}</span>
+      <b>아직 등록된 학생이 없습니다</b>
+      <p>오른쪽 위 <b>학생 추가</b> 버튼으로 첫 학생을 등록해 보세요.</p>
+      <button class="btn btn-primary btn-sm" data-action="add-student">${icon('plus', 15)} 학생 추가</button>
+    </div>`;
+  }
+  return list.map(s => {
+    const inAvg = avgInternal(s).toFixed(1);
+    const exAvg = avgExternal(s).toFixed(1);
+    return `
+    <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
+      <span class="student-card-top">
+        ${avatarHTML(s.name, s.photo_url, 54)}
+        <span class="student-card-id">
+          <b>${esc(s.name)}</b>
+          <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
+        </span>
+        ${icon('chevron', 18, 'chev')}
+      </span>
+      <span class="student-card-meta">
+        <span>${icon('school', 14)} ${esc(s.school || '학교 정보 없음')}</span>
+        <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
+      </span>
+      <span class="student-card-bottom">
+        ${miniRadarSVG(s)}
+        <span class="mini-stats">
+          <span class="mini-stat internal"><i></i>내적 평균 <b>${inAvg}</b></span>
+          <span class="mini-stat external"><i></i>외적 평균 <b>${exAvg}</b></span>
+          <span class="mini-scale">1~5점 평균 · 탭해서 프로필 보기</span>
+        </span>
+      </span>
+    </button>`;
+  }).join('');
+}
+
+function renderListView() {
+  const me = state.me;
+  const ctx = resolveListCtx();
+  const f = state.filters;
+  const filtered = filterStudents();
+  const baseAccessible = state.students.filter(s => canViewStudent(me, s) && ctx.filterFn(s));
+
+  const showGradeSelect = isManagerUp(me) || me.role === '교사';
+  const showDeptSelect = isManagerUp(me) || me.role === '주교사';
+  const gradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseAccessible.map(s => s.grade)));
+  const deptSource = isManagerUp(me) ? state.org.departments : Array.from(new Set(baseAccessible.map(s => s.department)));
+
+  const gradeSelect = showGradeSelect ? `
+    <select class="filter-select" id="filter-grade" aria-label="학년 필터" data-testid="filter-grade">
+      <option value="">전체 학년</option>
+      ${gradeSource.map(g => `<option value="${escAttr(g)}" ${f.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+    </select>` : '';
+  const deptSelect = showDeptSelect ? `
+    <select class="filter-select" id="filter-dept" aria-label="부서 필터" data-testid="filter-dept">
+      <option value="">전체 부서</option>
+      ${deptSource.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+    </select>` : '';
+  const fixedChip = me.role === '주교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade)} 담당</span>`
+    : me.role === '교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.department)} 담당</span>` : '';
+
+  return `
+  <div class="page" data-testid="list-view">
+    <div class="list-head">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <div class="list-head-row">
+        <div>
+          <h1 data-testid="list-title">${esc(ctx.title)}</h1>
+          <p><span data-testid="list-subtitle">${esc(ctx.subtitle)}</span> · <b id="list-count" data-testid="list-count">${filtered.length}</b>명</p>
+        </div>
+        <button class="btn btn-primary" data-action="add-student" data-testid="add-student">${icon('plus', 16)} 학생 추가</button>
+      </div>
+      <div class="filter-bar">
+        <label class="search-box">${icon('search', 16)}<input id="search-input" type="search" placeholder="이름 · 학교 · 동아리 검색" value="${escAttr(f.q)}" data-testid="search-input" autocomplete="off" aria-label="학생 검색"></label>
+        ${fixedChip}${gradeSelect}${deptSelect}
+      </div>
+    </div>
+    <div id="student-grid" class="student-grid" data-testid="student-grid">${renderStudentCards(filtered)}</div>
+  </div>`;
+}
+
+function updateListGrid() {
+  const filtered = filterStudents();
+  const grid = document.getElementById('student-grid');
+  if (grid) grid.innerHTML = renderStudentCards(filtered);
+  const cnt = document.getElementById('list-count');
+  if (cnt) cnt.textContent = filtered.length;
+}
+
+function openStudent(id) {
+  const s = state.students.find(x => x.id === id);
+  if (!s) { toast('학생 정보를 찾을 수 없습니다.', 'error'); return; }
+  state.pendingPhoto = null;
+  navigate('#/student/' + encodeURIComponent(id));
+}
+
+/* =========================================================
+   14. 프로필 카드 (보기 · 편집 · 사진)
+   ========================================================= */
+function selectOptions(list, current) {
+  const arr = list.slice();
+  if (current && !arr.includes(current)) arr.unshift(current);
+  return arr;
+}
+
+function renderChartPanel(group, data) {
+  const isIn = group === 'internal';
+  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
+  const values = items.map(it => num(data[it.key]));
+  const avg = values.reduce((a, b) => a + b, 0) / items.length;
+  return `
+  <section class="chart-panel ${group}" data-testid="chart-${group}">
+    <header class="chart-head">
+      <div class="chart-title">
+        <span class="group-badge ${group}">${isIn ? '내적 부분' : '외적 부분'}</span>
+        <h2>${isIn ? '마음의 내적 성장' : '삶의 외적 실천'}</h2>
+      </div>
+      <div class="avg-box"><small>평균</small><b data-avg="${group}">${avg.toFixed(1)}</b><span>/ 5</span></div>
+    </header>
+    <div class="chart-svg-wrap" data-chart="${group}">${radarSVG(values, group)}</div>
+    <ul class="score-list">
+      ${items.map((it, i) => `
+      <li class="score-row">
+        <span class="score-label">${esc(it.label)}</span>
+        <span class="score-bar"><i style="width:${values[i] * 20}%"></i></span>
+        <b class="score-num">${values[i]}</b>
+      </li>`).join('')}
+    </ul>
+  </section>`;
+}
+
+function renderEditChartPanel(group, draft) {
+  const isIn = group === 'internal';
+  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
+  const values = items.map(it => num(draft[it.key]));
+  const avg = values.reduce((a, b) => a + b, 0) / items.length;
+  return `
+  <section class="chart-panel ${group}" data-testid="chart-${group}">
+    <header class="chart-head">
+      <div class="chart-title">
+        <span class="group-badge ${group}">${isIn ? '내적 부분' : '외적 부분'}</span>
+        <h2>${isIn ? '마음의 내적 성장' : '삶의 외적 실천'}</h2>
+      </div>
+      <div class="avg-box"><small>평균</small><b data-avg="${group}">${avg.toFixed(1)}</b><span>/ 5</span></div>
+    </header>
+    <div class="chart-svg-wrap" data-chart="${group}">${radarSVG(values, group)}</div>
+    <ul class="score-list editable">
+      ${items.map(it => {
+        const cur = num(draft[it.key]);
+        return `
+        <li class="score-row edit">
+          <span class="score-label">${esc(it.label)}</span>
+          <div class="score-btns" role="group" aria-label="${escAttr(it.label)} 점수 (1~5점)">
+            ${[1, 2, 3, 4, 5].map(v => `<button type="button" class="score-btn ${cur === v ? 'selected' : ''}" data-action="set-score" data-key="${it.key}" data-val="${v}" aria-pressed="${cur === v}" data-testid="score-${it.key}-${v}">${v}</button>`).join('')}
+          </div>
+        </li>`;
+      }).join('')}
+    </ul>
+  </section>`;
+}
+
+function infoItem(iconName, label, value) {
+  return `<div class="info-item"><dt>${icon(iconName, 13)} ${label}</dt><dd class="${value ? '' : 'empty'}">${esc(value || '-')}</dd></div>`;
+}
+
+function renderProfileView() {
+  const me = state.me;
+  const isNew = !state.currentStudentId;
+  const student = isNew ? state.draft : state.students.find(s => s.id === state.currentStudentId);
+  if (!student) {
+    return `<div class="page"><div class="empty-state"><b>학생 정보를 찾을 수 없습니다.</b><a class="btn btn-outline btn-sm" href="#/students">목록으로</a></div></div>`;
+  }
+  const editing = state.editing;
+  const data = editing ? state.draft : student;
+  const ctx = resolveListCtx();
+  const pendingPhoto = editing ? state.pendingPhoto : null;
+  const photoUrl = pendingPhoto || data.photo_url || '';
+
+  if (editing) return renderProfileEdit(data, photoUrl, ctx);
+
+  return `
+  <div class="page profile-page" data-testid="profile-view">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/students" data-testid="back-to-list">${icon('back', 16)} ${esc(ctx.title)} 목록</a>
+      <div class="profile-actions">
+        ${canDeleteStudents(me) ? `<button class="btn btn-danger-ghost" data-action="ask-delete-student" data-testid="delete-student">${icon('trash', 15)} 삭제</button>` : ''}
+        <button class="btn btn-primary" data-action="edit-student" data-testid="edit-student">${icon('edit', 15)} 정보 수정</button>
+      </div>
+    </div>
+    <article class="profile-card" data-testid="profile-card">
+      <div class="profile-cover"></div>
+      <div class="profile-head">
+        <div class="profile-photo-wrap">${avatarHTML(student.name, student.photo_url, 112, 'profile-photo')}</div>
+        <div class="profile-title">
+          <div class="profile-name-row">
+            <h1 data-testid="profile-name">${esc(student.name)}</h1>
+            <span class="badge badge-grade">${esc(student.grade)}</span>
+            <span class="badge badge-dept">${esc(student.department)}</span>
+          </div>
+          <p class="profile-sub">${esc(student.school || '학교 정보 없음')} · ${esc(student.club || '동아리 없음')}</p>
+          <div class="profile-avg-chips">
+            <span class="avg-chip internal">내적 평균 <b>${avgInternal(student).toFixed(1)}</b><small>/ 5</small></span>
+            <span class="avg-chip external">외적 평균 <b>${avgExternal(student).toFixed(1)}</b><small>/ 5</small></span>
+          </div>
+        </div>
+      </div>
+      <dl class="profile-info-grid">
+        ${infoItem('school', '학교', student.school)}
+        ${infoItem('cake', '생년월일', student.birthdate)}
+        ${infoItem('phone', '핸드폰번호', student.phone)}
+        ${infoItem('club', '동아리', student.club)}
+      </dl>
+    </article>
+    <div class="chart-grid">
+      ${renderChartPanel('internal', student)}
+      ${renderChartPanel('external', student)}
+    </div>
+    <p class="profile-foot">마지막 수정 ${formatDateTime(student.updated_at)}</p>
+  </div>`;
+}
+
+function renderProfileEdit(draft, photoUrl, ctx) {
+  const me = state.me;
+  const isNew = !state.currentStudentId;
+  const lockedGrade = me.role === '주교사';
+  const lockedDept = me.role === '교사';
+  const grades = selectOptions(state.org.grades, draft.grade);
+  const depts = selectOptions(state.org.departments, draft.department);
+  return `
+  <div class="page profile-page" data-testid="profile-edit-view">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/students" data-action="cancel-edit" data-testid="back-to-list">${icon('back', 16)} ${esc(ctx.title)} 목록</a>
+      <div class="profile-actions"><span class="group-badge ${isNew ? 'external' : 'internal'}">${isNew ? '새 학생 등록' : '정보 수정 중'}</span></div>
+    </div>
+    <form id="student-form" class="edit-form" novalidate data-testid="student-form">
+      <div class="profile-card editing">
+        <div class="profile-cover"></div>
+        <div class="profile-head edit">
+          <div class="profile-photo-edit">
+            <div class="profile-photo-wrap" id="photo-preview">${avatarHTML(draft.name || '?', photoUrl, 104, 'profile-photo')}</div>
+            <label class="photo-upload-btn" for="photo-input">${icon('camera', 14)} 사진 ${photoUrl ? '변경' : '업로드'}</label>
+            <input type="file" id="photo-input" accept="image/*" data-testid="photo-input" hidden>
+            <small class="photo-hint">정사각형 400px JPEG로 자동 압축</small>
+          </div>
+          <div class="edit-fields">
+            <div class="field">
+              <label for="f-name">이름 <span class="req">*</span></label>
+              <input id="f-name" name="name" type="text" value="${escAttr(draft.name)}" maxlength="30" placeholder="학생 이름" autocomplete="off" data-testid="edit-name">
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="f-grade">학년 <span class="req">*</span>${lockedGrade ? ' <small>(담당 학년 고정)</small>' : ''}</label>
+                <select id="f-grade" name="grade" ${lockedGrade ? 'disabled' : ''} data-testid="edit-grade">
+                  ${grades.map(g => `<option value="${escAttr(g)}" ${draft.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-dept">부서 <span class="req">*</span>${lockedDept ? ' <small>(담당 부서 고정)</small>' : ''}</label>
+                <select id="f-dept" name="department" ${lockedDept ? 'disabled' : ''} data-testid="edit-dept">
+                  ${depts.map(d => `<option value="${escAttr(d)}" ${draft.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="edit-info-grid">
+          <div class="field"><label for="f-school">학교</label><input id="f-school" name="school" type="text" value="${escAttr(draft.school)}" placeholder="예: 천안중학교" maxlength="40" autocomplete="off" data-testid="edit-school"></div>
+          <div class="field"><label for="f-birthdate">생년월일</label><input id="f-birthdate" name="birthdate" type="date" value="${escAttr(draft.birthdate)}" data-testid="edit-birthdate"></div>
+          <div class="field"><label for="f-phone">핸드폰번호</label><input id="f-phone" name="phone" type="tel" value="${escAttr(draft.phone)}" placeholder="010-0000-0000" maxlength="20" autocomplete="off" data-testid="edit-phone"></div>
+          <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" data-testid="edit-club"></div>
+        </div>
+      </div>
+      <div class="chart-grid">
+        ${renderEditChartPanel('internal', draft)}
+        ${renderEditChartPanel('external', draft)}
+      </div>
+      <div class="edit-actions">
+        <button type="button" class="btn btn-ghost" data-action="cancel-edit" data-testid="cancel-edit">취소</button>
+        <button type="submit" class="btn btn-primary btn-lg" data-testid="save-student">${icon('check', 17)} 저장</button>
+      </div>
+    </form>
+  </div>`;
+}
+
+function openNewStudent() {
+  const me = state.me;
+  state.view = 'profile';
+  state.currentStudentId = null;
+  state.editing = true;
+  state.pendingPhoto = null;
+  const draft = {
+    id: '', name: '',
+    grade: me.role === '주교사' ? me.grade : (state.org.grades[0] || ''),
+    department: me.role === '교사' ? me.department : (state.org.departments[0] || ''),
+    school: '', birthdate: '', phone: '', club: '', photo_url: '', updated_at: ''
+  };
+  ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
+  state.draft = draft;
+  render();
+}
+
+function startNewStudent() {
+  if (location.hash === '#/new') openNewStudent();
+  else location.hash = '#/new';
+}
+
+function startEdit() {
+  const s = state.students.find(x => x.id === state.currentStudentId);
+  if (!s) return;
+  state.draft = { ...s };
+  state.editing = true;
+  state.pendingPhoto = null;
+  render();
+}
+
+function cancelEdit() {
+  state.pendingPhoto = null;
+  state.draft = null;
+  state.editing = false;
+  if (!state.currentStudentId) {
+    navigate('#/students');
+  } else {
+    render();
+  }
+}
+
+function collectDraftFromForm() {
+  const form = document.getElementById('student-form');
+  if (!form || !state.draft) return;
+  const v = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const d = state.draft;
+  d.name = v('f-name');
+  d.grade = v('f-grade');
+  d.department = v('f-dept');
+  d.school = v('f-school');
+  d.birthdate = v('f-birthdate');
+  d.phone = v('f-phone');
+  d.club = v('f-club');
+}
+
+function onScoreClick(btn) {
+  if (!state.draft) return;
+  collectDraftFromForm();
+  const key = btn.dataset.key;
+  const val = Number(btn.dataset.val);
+  if (!key || !(val >= 1 && val <= 5)) return;
+  state.draft[key] = val;
+  const group = key.startsWith('in_') ? 'internal' : 'external';
+  /* 차트 · 평균 · 버튼 상태만 부분 갱신 (입력 포커스 유지) */
+  const panel = document.querySelector(`.chart-panel.${group}`);
+  if (panel) {
+    const items = group === 'internal' ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
+    const vals = items.map(it => num(state.draft[it.key]));
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const wrap = panel.querySelector(`[data-chart="${group}"]`);
+    if (wrap) wrap.innerHTML = radarSVG(vals, group);
+    const avgEl = panel.querySelector(`[data-avg="${group}"]`);
+    if (avgEl) avgEl.textContent = avg.toFixed(1);
+    panel.querySelectorAll(`.score-btn[data-key="${key}"]`).forEach(b => {
+      const sel = Number(b.dataset.val) === val;
+      b.classList.toggle('selected', sel);
+      b.setAttribute('aria-pressed', String(sel));
+    });
+  }
+  /* 상단(프로필 편집) 이름 표시 실시간 반영 */
+  const preview = document.getElementById('photo-preview');
+  if (preview && state.pendingPhoto) preview.innerHTML = avatarHTML(state.draft.name || '?', state.pendingPhoto, 104, 'profile-photo');
+}
+
+function resizeImageFile(file, maxSide = 400, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) throw new Error('empty image');
+        const side = Math.min(w, h);
+        const outSize = Math.min(maxSide, side);
+        const sx = (w - side) / 2, sy = (h - side) / 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = outSize; canvas.height = outSize;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, outSize, outSize);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image load failed')); };
+    img.src = url;
+  });
+}
+
+async function handlePhotoSelected(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (!file.type || !file.type.startsWith('image/')) {
+    toast('이미지 파일만 선택할 수 있습니다.', 'error');
+    e.target.value = '';
+    return;
+  }
+  try {
+    const dataUrl = await resizeImageFile(file, 400, 0.85);
+    if (!state.draft) { e.target.value = ''; return; }
+    state.pendingPhoto = dataUrl;
+    const pv = document.getElementById('photo-preview');
+    if (pv) pv.innerHTML = avatarHTML(state.draft.name || '?', dataUrl, 104, 'profile-photo');
+    toast('사진이 준비되었습니다. 저장을 누르면 반영됩니다.', 'info');
+  } catch (err) {
+    toast('사진을 처리하지 못했습니다. 다른 이미지를 선택해 주세요.', 'error');
+  }
+  e.target.value = '';
+}
+
+async function handleSaveStudent(e) {
+  if (e) e.preventDefault();
+  if (!state.draft) return;
+  collectDraftFromForm();
+  const d = state.draft;
+  if (!d.name.trim()) { toast('이름을 입력해 주세요.', 'error'); focusField('f-name'); return; }
+  if (!d.grade) { toast('학년을 선택해 주세요.', 'error'); return; }
+  if (!d.department) { toast('부서를 선택해 주세요.', 'error'); return; }
+  if (d.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(d.birthdate)) { toast('생년월일 형식이 올바르지 않습니다.', 'error'); return; }
+  const saveBtn = document.querySelector('[data-testid="save-student"]');
+  if (saveBtn && saveBtn.disabled) return;
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = `${icon('refresh', 17)} 저장 중…`; }
+  try {
+    const payload = {
+      id: d.id || undefined,
+      name: d.name.trim(), grade: d.grade, department: d.department,
+      school: d.school.trim(), birthdate: d.birthdate.trim(), phone: d.phone.trim(), club: d.club.trim()
+    };
+    ALL_ITEMS.forEach(it => { payload[it.key] = Number(d[it.key]); });
+    const res = await Api.saveStudent(state.token, payload);
+    const saved = { ...res.student };
+    let photoError = null;
+    if (state.pendingPhoto) {
+      try {
+        const up = await Api.uploadPhoto(state.token, saved.id, state.pendingPhoto);
+        saved.photo_url = up.photo_url;
+        state.pendingPhoto = null;
+      } catch (err) {
+        photoError = (err && err.message) || '사진 업로드 실패';
+      }
+    }
+    const idx = state.students.findIndex(s => s.id === saved.id);
+    if (idx >= 0) state.students[idx] = saved; else state.students.push(saved);
+    const wasExisting = !!d.id;
+    state.editing = false; state.draft = null; state.pendingPhoto = null;
+    state.currentStudentId = saved.id;
+    if (photoError) toast(`학생 정보는 저장했지만 사진은 반영하지 못했습니다: ${photoError}`, 'error');
+    else toast(wasExisting ? '학생 정보를 저장했습니다.' : '새 학생을 추가했습니다.', 'success');
+    const targetHash = '#/student/' + encodeURIComponent(saved.id);
+    if (location.hash === targetHash) routeFromHash();
+    else location.hash = targetHash;
+  } catch (err) {
+    handleApiError(err, '저장하지 못했습니다.');
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.innerHTML = `${icon('check', 17)} 저장`; }
+  }
+}
+
+function focusField(id) {
+  const el = document.getElementById(id);
+  if (el) { try { el.focus(); } catch (e) {} }
+}
+
+function askDeleteStudent() {
+  const s = state.students.find(x => x.id === state.currentStudentId);
+  if (!s) return;
+  confirmAction('학생 삭제', `'${s.name}' 학생의 프로필과 내적·외적 점수 기록을 삭제할까요? 삭제한 내용은 되돌릴 수 없습니다.`, async () => {
+    try {
+      await Api.deleteStudent(state.token, s.id);
+      state.students = state.students.filter(x => x.id !== s.id);
+      toast(`'${s.name}' 학생을 삭제했습니다.`, 'success');
+      navigate('#/students');
+    } catch (err) {
+      handleApiError(err, '삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
+/* =========================================================
+   15. 서무 전용 관리
+   ========================================================= */
+function renderAdminView() {
+  const tab = state.adminTab || 'org';
+  const tabs = [
+    { id: 'org', label: '학년 · 부서 관리', icon: 'admin' },
+    { id: 'staff', label: '조직 인원 관리', icon: 'org' },
+    { id: 'sheet', label: '시트 연동', icon: 'link' },
+    { id: 'security', label: '보안 설정', icon: 'shield' }
+  ];
+  return `
+  <div class="page" data-testid="admin-view">
+    <div class="page-head">
+      <div>
+        <h1>조직 관리 <span class="admin-only-badge">${icon('shield', 13)} 서무 전용</span></h1>
+        <p>학년·부서와 조직 인원, 구글 시트 연동, 웹 입장 비밀번호를 관리합니다.</p>
+      </div>
+    </div>
+    <div class="subtabs" role="tablist" aria-label="관리 메뉴">
+      ${tabs.map(t => `<button class="subtab ${tab === t.id ? 'active' : ''}" data-action="admin-tab" data-tab="${t.id}" data-testid="admin-tab-${t.id}" role="tab" aria-selected="${tab === t.id}">${icon(t.icon, 15)} ${t.label}</button>`).join('')}
+    </div>
+    <div class="admin-body">
+      ${tab === 'org' ? renderAdminOrg() : tab === 'staff' ? renderAdminStaff() : tab === 'sheet' ? renderAdminSheet() : renderAdminSecurity()}
+    </div>
+  </div>`;
+}
+
+function configUsage(type, name) {
+  const students = state.students.filter(s => (type === 'grade' ? s.grade : s.department) === name).length;
+  const staff = state.staff.filter(m => (type === 'grade' ? m.grade : m.department) === name).length;
+  return { students, staff, inUse: students + staff > 0 };
+}
+
+function renderConfigPanel(type, label, list) {
+  const editing = state.orgEditing && state.orgEditing.type === type ? state.orgEditing : null;
+  const rows = list.map(name => {
+    const use = configUsage(type, name);
+    if (editing && editing.name === name) {
+      return `
+      <li class="config-row editing" data-testid="config-row-${type}-${escAttr(name)}">
+        <input class="text-input" id="org-rename-input" value="${escAttr(name)}" maxlength="30" aria-label="${label} 새 이름" data-testid="org-rename-input">
+        <div class="config-row-actions">
+          <button class="btn btn-sm btn-primary" data-action="org-rename-save" data-type="${type}" data-old="${escAttr(name)}" data-testid="org-rename-save">저장</button>
+          <button class="btn btn-sm btn-ghost" data-action="org-rename-cancel" data-testid="org-rename-cancel">취소</button>
+        </div>
+      </li>`;
+    }
+    return `
+    <li class="config-row" data-testid="config-row-${type}-${escAttr(name)}">
+      <div class="config-row-main">
+        <b>${esc(name)}</b>
+        <span class="config-usage">학생 ${use.students}명 · 담당 ${use.staff}명</span>
+      </div>
+      <div class="config-row-actions">
+        <button class="icon-btn sm" data-action="org-rename-start" data-type="${type}" data-name="${escAttr(name)}" title="이름 변경" aria-label="${escAttr(name)} 이름 변경" data-testid="org-rename-${type}-${escAttr(name)}">${icon('edit', 15)}</button>
+        <button class="icon-btn sm danger" data-action="org-delete" data-type="${type}" data-name="${escAttr(name)}" title="${use.inUse ? '사용 중이라 삭제 불가' : '삭제'}" aria-label="${escAttr(name)} 삭제" data-testid="org-delete-${type}-${escAttr(name)}">${icon('trash', 15)}</button>
+      </div>
+    </li>`;
+  }).join('');
+  return `
+  <section class="config-panel" data-testid="config-panel-${type}">
+    <header class="config-head"><h2>${label} <span class="count-badge">${list.length}</span></h2></header>
+    <ul class="config-list">${rows || `<li class="config-empty">등록된 ${label}가 없습니다.</li>`}</ul>
+    <form class="config-add" data-form="org-add" data-type="${type}" novalidate>
+      <input class="text-input" name="name" placeholder="새 ${label} 이름" maxlength="30" aria-label="새 ${label} 이름" data-testid="org-add-input-${type}" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm" data-testid="org-add-btn-${type}">${icon('plus', 15)} 추가</button>
+    </form>
+  </section>`;
+}
+
+function renderAdminOrg() {
+  return `
+  <div class="org-config-grid">
+    ${renderConfigPanel('grade', '학년', state.org.grades)}
+    ${renderConfigPanel('department', '부서', state.org.departments)}
+  </div>
+  <p class="admin-note">${icon('info', 14)} 학년·부서 이름을 바꾸면 소속 학생과 담당 구성원에 자동으로 반영됩니다. 학생이나 담당자가 소속된 항목은 삭제할 수 없으니 먼저 소속을 옮겨 주세요.</p>`;
+}
+
+function renderAdminStaff() {
+  const sorted = [...state.staff].sort(sortStaff);
+  return `
+  <section class="staff-admin" data-testid="staff-admin">
+    <div class="staff-admin-head">
+      <div>
+        <h2>조직 인원 <span class="count-badge">${sorted.length}</span></h2>
+        <p>부장·총무·서무·과장·주교사·교사 구성원의 직책과 담당 범위, PIN을 관리합니다.</p>
+      </div>
+      <button class="btn btn-primary btn-sm" data-action="staff-new" data-testid="staff-new">${icon('plus', 15)} 구성원 추가</button>
+    </div>
+    <ul class="staff-admin-list">
+      ${sorted.map(s => {
+        const info = staffScopeInfo(s);
+        return `
+        <li class="staff-admin-row" data-testid="staff-row-${escAttr(s.name)}">
+          ${avatarHTML(s.name, '', 40)}
+          <div class="staff-admin-main">
+            <div class="staff-admin-name">
+              <b>${esc(s.name)}</b>
+              <span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>
+              ${s.id === state.me.id ? '<span class="me-chip">나</span>' : ''}
+            </div>
+            <small>${esc(info.scope)} · PIN ${'•'.repeat(4)}</small>
+          </div>
+          <div class="staff-admin-actions">
+            <button class="icon-btn sm" data-action="staff-edit" data-id="${escAttr(s.id)}" title="수정" aria-label="${escAttr(s.name)} 수정" data-testid="staff-edit-${escAttr(s.name)}">${icon('edit', 15)}</button>
+            ${s.id === state.me.id ? '' : `<button class="icon-btn sm danger" data-action="staff-delete" data-id="${escAttr(s.id)}" title="삭제" aria-label="${escAttr(s.name)} 삭제" data-testid="staff-delete-${escAttr(s.name)}">${icon('trash', 15)}</button>`}
+          </div>
+        </li>`;
+      }).join('')}
+    </ul>
+    <p class="admin-note">${icon('info', 14)} PIN은 저장 후 다시 표시되지 않습니다. PIN을 잊었다면 '수정'에서 새 PIN으로 변경하세요. 서무는 최소 1명이 유지되어야 합니다.</p>
+  </section>`;
+}
+
+function renderAdminSheet() {
+  const mode = state.mode;
+  const url = sheetUrl();
+  return `
+  <section class="sheet-panel" data-testid="sheet-panel">
+    <div class="sheet-status-card ${mode}">
+      <div class="sheet-status-icon">${icon(mode === 'sheet' ? 'link' : 'info', 22)}</div>
+      <div>
+        <b>${mode === 'sheet' ? '구글 시트 연동 모드' : '기본 데모 모드'}</b>
+        <p>${mode === 'sheet'
+          ? 'Apps Script 웹 앱을 통해 구글 스프레드시트와 실시간으로 주고받습니다. 모든 권한 검증은 Apps Script 서버에서 다시 확인합니다.'
+          : '브라우저에 내장된 데모 데이터로 동작 중입니다. 아래에 Apps Script 웹 앱 URL을 입력하면 즉시 실제 구글 시트 연동 모드로 전환됩니다.'}</p>
+      </div>
+    </div>
+    <div class="sheet-settings">
+      <label class="field-label" for="sheet-url-input">Apps Script 웹 앱 URL</label>
+      <input id="sheet-url-input" class="text-input" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${escAttr(url)}" data-testid="sheet-url-input" autocomplete="off" spellcheck="false">
+      <div class="sheet-actions">
+        <button class="btn btn-outline" data-action="sheet-test" data-testid="sheet-test">${icon('refresh', 15)} 연결 테스트</button>
+        <button class="btn btn-primary" data-action="sheet-save" data-testid="sheet-save">${icon('check', 15)} 저장하고 시트 모드로 전환</button>
+        ${mode === 'sheet' ? `<button class="btn btn-ghost" data-action="sheet-demo" data-testid="sheet-demo">데모 모드로 되돌리기</button>` : ''}
+      </div>
+      <div id="sheet-test-result" class="sheet-result" hidden data-testid="sheet-test-result"></div>
+    </div>
+    <div class="sheet-guide">
+      <h3>${icon('info', 16)} 구글 시트 연동 준비 순서</h3>
+      <ol>
+        <li>새 Google 스프레드시트를 만들고 <b>확장 프로그램 → Apps Script</b>를 엽니다.</li>
+        <li><code>projects/org-hr/Code.gs</code> 내용을 붙여넣고 저장합니다.</li>
+        <li>함수 선택에서 <code>setupDemoSheets</code>를 실행하고 권한을 승인합니다. (<code>config_org</code>·<code>staff</code>·<code>students</code> 시트와 테스트용 샘플 데이터가 자동 생성됩니다.)</li>
+        <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 '나', 접근 권한 <b>'모든 사용자(Anyone)'</b>로 배포합니다.</li>
+        <li>발급된 <b>웹 앱 URL(…/exec)</b>을 위 입력창에 붙여넣고 <b>저장하고 시트 모드로 전환</b>을 누릅니다.</li>
+      </ol>
+      <p class="guide-note">웹앱에 접속하면 먼저 조직 공통 <b>입장 비밀번호</b>(스크립트 속성 <code>ORG_GATE_PASSWORD</code>, 기본값 <code>1234</code>)를 확인한 뒤 이름 + PIN 로그인을 합니다. 로그인과 데이터 요청 시 Apps Script 서버가 직책·담당 학년/부서를 확인해 권한 밖의 학생 데이터는 응답 JSON에서 완전히 제외하고 내려줍니다. 프로필 사진은 Google Drive의 <code>org-hr-photos</code> 폴더에 저장됩니다. 입장 비밀번호는 <b>보안 설정</b> 탭에서 서무가 바꿀 수 있습니다.</p>
+    </div>
+    <div class="danger-zone">
+      <div><b>데모 데이터 초기화</b><p>데모 모드에서 수정한 내용을 처음 샘플 데이터로 되돌립니다. 웹 입장 비밀번호는 유지됩니다. (실제 구글 시트에는 영향 없음)</p></div>
+      <button class="btn btn-danger-ghost" data-action="demo-reset" data-testid="demo-reset">${icon('refresh', 15)} 데모 초기화</button>
+    </div>
+  </section>`;
+}
+
+function renderAdminSecurity() {
+  const mode = state.mode;
+  const demoPw = DemoStore.gatePassword();
+  return `
+  <section class="security-panel" data-testid="security-panel">
+    <div class="sheet-status-card gate-status">
+      <div class="sheet-status-icon">${icon('lock', 22)}</div>
+      <div>
+        <b>웹 입구 잠금 (Gate Lock) 사용 중</b>
+        <p>웹앱에 접속하면 먼저 조직 공통 <b>입장 비밀번호</b>를 확인한 뒤 이름 + PIN 로그인 화면으로 이동합니다. 입장 통과 상태는 탭이 열려 있는 동안 새로고침해도 유지되며, 상단의 <b>잠금 버튼</b>이나 <b>로그아웃</b>으로 다시 잠글 수 있습니다.</p>
+      </div>
+    </div>
+    <div class="sheet-settings gate-settings">
+      <h2 class="gate-settings-title">${icon('shield', 16)} 웹 입장 비밀번호 변경</h2>
+      <p class="gate-settings-desc">${mode === 'sheet'
+        ? '시트 연동 모드에서는 Apps Script 스크립트 속성 <code>ORG_GATE_PASSWORD</code>에 저장됩니다. 변경하면 이전에 발급된 입장 통과 토큰은 무효가 됩니다.'
+        : '데모 모드에서는 이 브라우저의 <code>localStorage</code>에 저장됩니다. 기본 입장 비밀번호는 <code>1234</code>입니다.'}</p>
+      <form class="gate-change-form" data-form="gate-password" data-testid="gate-password-form" novalidate>
+        <div class="field-row">
+          <div class="field">
+            <label for="gate-new-input">새 입장 비밀번호 <span class="req">*</span></label>
+            <input id="gate-new-input" class="text-input" name="newPassword" type="password" maxlength="20" placeholder="4~20자" autocomplete="new-password" data-testid="gate-new-input">
+          </div>
+          <div class="field">
+            <label for="gate-confirm-input">새 입장 비밀번호 확인 <span class="req">*</span></label>
+            <input id="gate-confirm-input" class="text-input" name="confirmPassword" type="password" maxlength="20" placeholder="한 번 더 입력" autocomplete="new-password" data-testid="gate-confirm-input">
+          </div>
+        </div>
+        <div class="login-error" id="gate-change-error" role="alert" hidden data-testid="gate-change-error"></div>
+        <div class="sheet-actions">
+          <button type="submit" class="btn btn-primary" data-testid="gate-change-submit">${icon('shield', 15)} 입장 비밀번호 변경</button>
+        </div>
+      </form>
+      ${mode === 'demo' ? `<div class="gate-current" data-testid="gate-current">현재 데모 입장 비밀번호: <b class="gate-current-value">${esc(demoPw)}</b></div>` : ''}
+    </div>
+    <p class="admin-note">${icon('info', 14)} 입장 비밀번호는 1차 입구 잠금입니다. 학생 데이터 접근 권한은 로그인 후 이름 + PIN과 Apps Script 서버 검증으로 별도로 제어됩니다. 입장 비밀번호는 4~20자로 정할 수 있습니다.</p>
+  </section>`;
+}
+
+function showGateChangeError(msg) {
+  const el = document.getElementById('gate-change-error');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+async function handleGatePasswordChange(form) {
+  const newEl = document.getElementById('gate-new-input');
+  const confirmEl = document.getElementById('gate-confirm-input');
+  const newPw = (newEl && newEl.value ? newEl.value : '').trim();
+  const confirmPw = (confirmEl && confirmEl.value ? confirmEl.value : '').trim();
+  showGateChangeError('');
+  if (newPw.length < GATE_PASSWORD_MIN || newPw.length > GATE_PASSWORD_MAX) {
+    showGateChangeError(`입장 비밀번호는 ${GATE_PASSWORD_MIN}~${GATE_PASSWORD_MAX}자로 입력해 주세요.`);
+    if (newEl) { try { newEl.focus(); } catch (e) {} }
+    return;
+  }
+  if (newPw !== confirmPw) {
+    showGateChangeError('새 입장 비밀번호 확인이 일치하지 않습니다.');
+    if (confirmEl) { try { confirmEl.focus(); } catch (e) {} }
+    return;
+  }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '변경 중…'; }
+  try {
+    await Api.updateGatePassword(state.token, newPw);
+    toast('입장 비밀번호를 변경했습니다. 다음 접속부터 새 비밀번호를 사용해 주세요.', 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('shield', 15)} 입장 비밀번호 변경`; }
+    if (err && ['bad_request', 'same_password', 'bad_gate'].includes(err.code)) {
+      showGateChangeError((err && err.message) || '입장 비밀번호를 변경하지 못했습니다.');
+    } else {
+      handleApiError(err, '입장 비밀번호를 변경하지 못했습니다.');
+    }
+  }
+}
+
+/* ---------- 학년 · 부서 CRUD ---------- */
+async function handleOrgAdd(form) {
+  const type = form.dataset.type;
+  const input = form.querySelector('input[name="name"]');
+  const name = (input.value || '').trim();
+  const label = type === 'grade' ? '학년' : '부서';
+  if (!name) { toast(`${label} 이름을 입력해 주세요.`, 'error'); input.focus(); return; }
+  if (name.length > 30) { toast('이름은 30자 이하로 입력해 주세요.', 'error'); return; }
+  try {
+    const data = await Api.orgConfig(state.token, 'add', type, name);
+    applyDataPayload(data);
+    toast(`'${name}' ${label}을(를) 추가했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, `${label}을(를) 추가하지 못했습니다.`);
+  }
+}
+
+async function handleOrgRename(type, oldName) {
+  const input = document.getElementById('org-rename-input');
+  const newName = input ? input.value.trim() : '';
+  const label = type === 'grade' ? '학년' : '부서';
+  if (!newName) { toast('새 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
+  if (newName === oldName) { state.orgEditing = null; render(); return; }
+  try {
+    const data = await Api.orgConfig(state.token, 'rename', type, oldName, newName);
+    applyDataPayload(data);
+    state.orgEditing = null;
+    toast(`'${oldName}' ${label}을(를) '${newName}'(으)로 변경했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, `${label} 이름을 변경하지 못했습니다.`);
+  }
+}
+
+function handleOrgDelete(type, name) {
+  const label = type === 'grade' ? '학년' : '부서';
+  const use = configUsage(type, name);
+  if (use.inUse) {
+    toast(`'${name}' ${label}에는 학생 ${use.students}명 · 담당 구성원 ${use.staff}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`, 'error');
+    return;
+  }
+  confirmAction(`${label} 삭제`, `'${name}' ${label}을(를) 삭제할까요?`, async () => {
+    try {
+      const data = await Api.orgConfig(state.token, 'delete', type, name);
+      applyDataPayload(data);
+      toast(`'${name}' ${label}을(를) 삭제했습니다.`, 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, `${label}을(를) 삭제하지 못했습니다.`);
+    }
+  }, '삭제');
+}
+
+/* ---------- 조직 인원 CRUD ---------- */
+function openStaffModal(staffId) {
+  const editing = staffId ? state.staff.find(s => s.id === staffId) : null;
+  const s = editing || { id: '', name: '', role: '교사', grade: '', department: '', pin: '' };
+  const grades = state.org.grades;
+  const depts = state.org.departments;
+  modalOpen(`
+    <div class="modal-head"><h2>${editing ? '구성원 수정' : '구성원 추가'}</h2><button class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <form class="modal-form" data-form="staff-save" data-id="${editing ? escAttr(editing.id) : ''}" data-testid="staff-form" novalidate>
+      <div class="field"><label for="m-name">이름 <span class="req">*</span></label><input id="m-name" name="name" type="text" value="${escAttr(s.name)}" maxlength="20" autocomplete="off" placeholder="예: 한지민" data-testid="staff-input-name"></div>
+      <div class="field"><label for="m-role">직책 <span class="req">*</span></label>
+        <select id="m-role" name="role" data-testid="staff-input-role">${ROLES.map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      </div>
+      <div class="field" id="staff-grade-field" ${s.role === '주교사' ? '' : 'hidden'}>
+        <label for="m-grade">담당 학년 <span class="req">*</span></label>
+        <select id="m-grade" name="grade" data-testid="staff-input-grade"><option value="">선택</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+      </div>
+      <div class="field" id="staff-dept-field" ${s.role === '교사' ? '' : 'hidden'}>
+        <label for="m-dept">담당 부서 <span class="req">*</span></label>
+        <select id="m-dept" name="department" data-testid="staff-input-dept"><option value="">선택</option>${depts.map(d => `<option value="${escAttr(d)}" ${s.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      </div>
+      <div class="field">
+        <label for="m-pin">PIN ${editing ? '<small>(변경할 때만 입력 · 비워두면 기존 PIN 유지)</small>' : '<span class="req">*</span>'}</label>
+        <input id="m-pin" name="pin" type="password" inputmode="numeric" maxlength="8" placeholder="${editing ? '새 PIN (숫자 4~8자리)' : '숫자 4~8자리'}" autocomplete="new-password" data-testid="staff-input-pin">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="staff-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="staff-save">${editing ? '저장' : '추가'}</button>
+      </div>
+    </form>`);
+  const nameEl = document.getElementById('m-name');
+  if (nameEl) { try { nameEl.focus(); } catch (e) {} }
+}
+
+async function handleStaffSave(form) {
+  const fd = new FormData(form);
+  const role = String(fd.get('role') || '');
+  const payload = {
+    id: form.dataset.id || undefined,
+    name: String(fd.get('name') || '').trim(),
+    role,
+    grade: role === '주교사' ? String(fd.get('grade') || '') : '',
+    department: role === '교사' ? String(fd.get('department') || '') : '',
+    pin: String(fd.get('pin') || '').trim()
+  };
+  if (!payload.pin) delete payload.pin;
+  if (!payload.name) { toast('이름을 입력해 주세요.', 'error'); return; }
+  if (role === '주교사' && !payload.grade) { toast('주교사는 담당 학년을 선택해 주세요.', 'error'); return; }
+  if (role === '교사' && !payload.department) { toast('교사는 담당 부서를 선택해 주세요.', 'error'); return; }
+  if (payload.pin && !/^\d{4,8}$/.test(payload.pin)) { toast('PIN은 숫자 4~8자리로 입력해 주세요.', 'error'); return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const data = await Api.saveStaff(state.token, payload);
+    applyDataPayload(data);
+    const editing = !!form.dataset.id;
+    closeModal();
+    toast(editing ? `'${payload.name}' 구성원 정보를 저장했습니다.` : `'${payload.name}' 구성원을 추가했습니다.`, 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = form.dataset.id ? '저장' : '추가'; }
+    handleApiError(err, '구성원 정보를 저장하지 못했습니다.');
+  }
+}
+
+function handleStaffDelete(id) {
+  const s = state.staff.find(x => x.id === id);
+  if (!s) return;
+  const info = staffScopeInfo(s);
+  confirmAction('구성원 삭제', `'${s.name}' ${s.role}(${info.scope}) 구성원을 삭제할까요?`, async () => {
+    try {
+      const data = await Api.deleteStaff(state.token, id);
+      applyDataPayload(data);
+      toast(`'${s.name}' 구성원을 삭제했습니다.`, 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '구성원을 삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
+/* ---------- 시트 연동 설정 ---------- */
+function showResult(el, type, msg) {
+  if (!el) return;
+  el.hidden = false;
+  el.className = `sheet-result ${type}`;
+  el.textContent = msg;
+}
+
+function sheetSettingsModalHTML() {
+  const mode = state.mode;
+  return `
+    <div class="modal-head"><h2>${icon('link', 18)} 시트 연동 설정</h2><button class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message">Google 스프레드시트에 연결된 Apps Script 웹 앱 URL(…/exec)을 입력하면 즉시 실제 구글 시트 연동 모드로 전환됩니다. 비워 두면 내장 데모 모드로 동작합니다.</p>
+    <div class="field">
+      <label for="m-sheet-url">Apps Script 웹 앱 URL</label>
+      <input id="m-sheet-url" class="text-input" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${escAttr(sheetUrl())}" autocomplete="off" spellcheck="false" data-testid="sheet-modal-url">
+    </div>
+    <div class="sheet-actions" style="margin-top:10px">
+      <button class="btn btn-outline btn-sm" data-action="sheet-test-modal" data-testid="sheet-modal-test">${icon('refresh', 14)} 연결 테스트</button>
+      <button class="btn btn-primary btn-sm" data-action="sheet-save-modal" data-testid="sheet-modal-save">${icon('check', 14)} 저장하고 시트 모드로 전환</button>
+      ${mode === 'sheet' ? `<button class="btn btn-ghost btn-sm" data-action="sheet-demo-modal" data-testid="sheet-modal-demo">데모 모드로 되돌리기</button>` : ''}
+    </div>
+    <div id="m-sheet-result" class="sheet-result" hidden style="margin-top:10px"></div>`;
+}
+function openSheetModal() {
+  modalOpen(sheetSettingsModalHTML());
+}
+
+async function handleSheetTest(fromModal) {
+  const input = document.getElementById(fromModal ? 'm-sheet-url' : 'sheet-url-input');
+  const resultEl = document.getElementById(fromModal ? 'm-sheet-result' : 'sheet-test-result');
+  const raw = (input && input.value ? input.value : '').trim();
+  const url = raw || sheetUrl();
+  if (!url) {
+    if (appMode() === 'demo') { showResult(resultEl, 'info', 'URL을 입력하지 않아도 지금은 내장 데모 모드로 바로 체험할 수 있습니다. 구글 시트와 연결하려면 웹 앱 URL을 입력해 주세요.'); return; }
+    showResult(resultEl, 'error', 'Apps Script 웹 앱 URL을 먼저 입력해 주세요.'); return;
+  }
+  if (!isValidSheetUrl(url)) {
+    showResult(resultEl, 'error', 'URL 형식이 올바르지 않습니다. https://script.google.com/macros/s/…/exec 형식인지 확인해 주세요.');
+    return;
+  }
+  showResult(resultEl, 'info', '연결을 확인하는 중…');
+  try {
+    const res = await Api.ping(url);
+    showResult(resultEl, 'success', `연결 성공! ${res.service || 'org-hr-api'} 응답을 받았습니다. 이제 저장을 눌러 시트 모드로 전환하세요.`);
+  } catch (err) {
+    showResult(resultEl, 'error', `연결 실패: ${(err && err.message) || '응답이 없습니다.'} — 배포 설정의 접근 권한이 '모든 사용자(Anyone)'인지 확인해 주세요.`);
+  }
+}
+
+function switchModeAndShowLogin(newUrl, message) {
+  if (newUrl) localStorage.setItem(STORE_KEYS.sheetUrl, newUrl);
+  else localStorage.removeItem(STORE_KEYS.sheetUrl);
+  clearSession();
+  clearGateSession(); /* 모드가 바뀌면 입장 비밀번호 검증 주체도 달라지므로 다시 잠금 */
+  closeModal();
+  history.replaceState(null, '', location.pathname + location.search);
+  showGate();
+  toast(message, 'success');
+}
+
+function handleSheetSave(fromModal) {
+  const input = document.getElementById(fromModal ? 'm-sheet-url' : 'sheet-url-input');
+  const resultEl = document.getElementById(fromModal ? 'm-sheet-result' : 'sheet-test-result');
+  const raw = (input && input.value ? input.value : '').trim();
+  if (!isValidSheetUrl(raw)) {
+    showResult(resultEl, 'error', 'URL 형식이 올바르지 않습니다. https://script.google.com/macros/s/…/exec 형식의 Apps Script 웹 앱 URL을 입력해 주세요.');
+    return;
+  }
+  switchModeAndShowLogin(raw, '구글 시트 연동 모드로 전환했습니다. 시트에 등록된 이름과 PIN으로 로그인해 주세요.');
+}
+
+function handleSheetDemo() {
+  switchModeAndShowLogin('', '데모 모드로 되돌렸습니다.');
+}
+
+function handleDemoReset() {
+  confirmAction('데모 데이터 초기화', '데모 모드에서 수정한 내용을 처음 샘플 데이터로 되돌릴까요? 되돌린 내용은 복구할 수 없습니다.', async () => {
+    DemoStore.reset();
+    if (appMode() === 'demo' && state.token) {
+      try {
+        const data = await Api.getData(state.token);
+        applyDataPayload(data);
+        toast('데모 데이터를 초기화했습니다.', 'success');
+        render();
+      } catch (err) {
+        clearSession();
+        history.replaceState(null, '', location.pathname + location.search);
+        showLogin();
+        toast('데모 데이터를 초기화했습니다. 다시 로그인해 주세요.', 'info');
+      }
+    } else {
+      toast('데모 데이터를 초기화했습니다.', 'success');
+    }
+  }, '초기화');
+}
+
+/* =========================================================
+   16. 이벤트 위임
+   ========================================================= */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest ? e.target.closest('[data-action]') : null;
+  if (el) {
+    const action = el.dataset.action;
+    switch (action) {
+      case 'quick-login': handleQuickLogin(el.dataset.id); break;
+      case 'logout': handleLogout(); break;
+      case 'lock-gate': handleLockGate(); break;
+      case 'open-sheet-modal':
+        /* 로그인 후에는 시트 연동 설정을 서무만 변경할 수 있음 (로그인 화면에서는 모드 설정을 위해 열어 줌) */
+        if (state.token && state.me && !isAdmin(state.me)) { toast('시트 연동 설정은 서무만 변경할 수 있습니다.', 'info'); break; }
+        openSheetModal();
+        break;
+      case 'modal-close': closeModal(); break;
+      case 'confirm-yes': {
+        const fn = modalState.onConfirm;
+        closeModal();
+        if (typeof fn === 'function') fn();
+        break;
+      }
+      case 'open-staff': handleOpenStaff(el.dataset.id); break;
+      case 'go-students': handleGoAllStudents(); break;
+      case 'list-grade': openListCtx({ type: 'grade', value: el.dataset.value, title: `${el.dataset.value} 학생`, subtitle: '학년별 탐색' }); break;
+      case 'list-dept': openListCtx({ type: 'dept', value: el.dataset.value, title: `${el.dataset.value} 학생`, subtitle: '부서별 탐색' }); break;
+      case 'open-student': openStudent(el.dataset.id); break;
+      case 'add-student': startNewStudent(); break;
+      case 'edit-student': startEdit(); break;
+      case 'cancel-edit': e.preventDefault(); cancelEdit(); break;
+      case 'ask-delete-student': askDeleteStudent(); break;
+      case 'set-score': onScoreClick(el); break;
+      case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; render(); break;
+      case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
+      case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
+      case 'org-rename-cancel': state.orgEditing = null; render(); break;
+      case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old); break;
+      case 'org-delete': handleOrgDelete(el.dataset.type, el.dataset.name); break;
+      case 'staff-new': openStaffModal(null); break;
+      case 'staff-edit': openStaffModal(el.dataset.id); break;
+      case 'staff-delete': handleStaffDelete(el.dataset.id); break;
+      case 'sheet-test': handleSheetTest(false); break;
+      case 'sheet-save': handleSheetSave(false); break;
+      case 'sheet-demo': handleSheetDemo(); break;
+      case 'sheet-test-modal': handleSheetTest(true); break;
+      case 'sheet-save-modal': handleSheetSave(true); break;
+      case 'sheet-demo-modal': handleSheetDemo(); break;
+      case 'demo-reset': handleDemoReset(); break;
+      default: break;
+    }
+    return;
+  }
+  if (e.target && e.target.classList && e.target.classList.contains('modal-backdrop')) closeModal();
+});
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (form.id === 'gate-form') handleGateSubmit();
+  else if (form.id === 'login-form') handleLogin();
+  else if (form.id === 'student-form') handleSaveStudent(e);
+  else if (form.dataset.form === 'org-add') handleOrgAdd(form);
+  else if (form.dataset.form === 'staff-save') handleStaffSave(form);
+  else if (form.dataset.form === 'gate-password') handleGatePasswordChange(form);
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'search-input') {
+    state.filters.q = e.target.value;
+    updateListGrid();
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t) return;
+  if (t.id === 'filter-grade') { state.filters.grade = t.value; updateListGrid(); }
+  else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
+  else if (t.id === 'photo-input') handlePhotoSelected(e);
+  else if (t.id === 'm-role') {
+    const v = t.value;
+    const gf = document.getElementById('staff-grade-field');
+    const df = document.getElementById('staff-dept-field');
+    if (gf) gf.hidden = v !== '주교사';
+    if (df) df.hidden = v !== '교사';
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalState.open) closeModal();
+  if (e.key === 'Enter' && state.orgEditing && e.target && e.target.id === 'org-rename-input') {
+    e.preventDefault();
+    handleOrgRename(state.orgEditing.type, state.orgEditing.name);
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  if (!isGatePassed()) { showGate(); return; }
+  if (state.token) routeFromHash();
+  else showLogin();
+});
+
+/* =========================================================
+   17. 부트
+   ========================================================= */
+async function boot() {
+  const app = document.getElementById('app');
+  if (app) app.innerHTML = `<div class="boot-splash"><div class="boot-spinner"></div><span>조직 인사데이터를 불러오는 중…</span></div>`;
+  state.mode = appMode();
+  /* 1) 입구 잠금: 통과 전에는 해시(#/admin 등)나 저장된 로그인 세션이 있어도 게이트 화면만 렌더링 */
+  const gate = loadGateSession();
+  if (gate) {
+    state.gatePassed = true;
+    state.gateToken = gate.gateToken || '';
+  }
+  if (!state.gatePassed) {
+    showGate();
+    return;
+  }
+  /* 2) 게이트 통과 후: 저장된 로그인 세션 복원 또는 로그인 화면 */
+  const sess = loadSession();
+  if (sess && sess.token) {
+    try {
+      const data = await Api.getData(sess.token);
+      applyAuth(data);
+      const h = location.hash;
+      if (!h || h === '#' || h === '#/login') history.replaceState(null, '', location.pathname + location.search + '#/org');
+      routeFromHash();
+      return;
+    } catch (e) {
+      clearSession();
+    }
+  }
+  showLogin();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
+
+/* 디버깅/검증용 (읽기 전용 노출) */
+window.__orgHr = { state, DemoStore, Api };
+
+})();
