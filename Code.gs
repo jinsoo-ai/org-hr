@@ -2,10 +2,12 @@
  * =========================================================
  *  조직 인사데이터 — Google Apps Script 백엔드 (Code.gs)
  * =========================================================
- *  · 구글 스프레드시트 탭 3개를 사용합니다.
+ *  · 구글 스프레드시트 탭 4개를 사용합니다.
  *      - config_org : 학년·부서 목록        [type, name, sort]
  *      - staff      : 조직 구성원(직책·PIN) [id, name, role, grade, department, pin, sort]
  *      - students   : 학생 프로필·내외적 점수
+ *      - attendance : 주일·수요예배 출결 (2026-12부터)
+ *          [id, date, service_type, student_id, student_name, grade, department, status, reason, memo, recorded_by, updated_at]
  *  · 빈 스프레드시트에서 setupDemoSheets()를 한 번 실행하면
  *    시트 탭·헤더·테스트용 샘플 데이터가 자동 생성됩니다.
  *  · 웹 앱으로 배포한 뒤 웹앱(projects/org-hr/index.html)의
@@ -29,6 +31,7 @@
 var SHEET_CONFIG = 'config_org';
 var SHEET_STAFF = 'staff';
 var SHEET_STUDENTS = 'students';
+var SHEET_ATTENDANCE = 'attendance';
 
 var CONFIG_HEADERS = ['type', 'name', 'sort'];
 var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort'];
@@ -38,11 +41,20 @@ var STUDENT_HEADERS = [
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time',
   'updated_at'
 ];
+var ATTENDANCE_HEADERS = [
+  'id', 'date', 'service_type', 'student_id', 'student_name', 'grade', 'department',
+  'status', 'reason', 'memo', 'recorded_by', 'updated_at'
+];
+var ATT_START_DATE = '2026-12-01';
+var ATT_SERVICE_TYPES = ['주일', '수요'];
+var ATT_STATUSES = ['본예배', '당일 회관 교사대체', '이외 교사 대체', '영상', '결석'];
+var ATT_MAIN_STATUS = '본예배';
+var ATT_REASONS = ['병가', '타지', '가정행사', '유약', '학업', '장결', '선입교'];
 var SCORE_KEYS = [
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
-var TEXT_COLUMNS = ['birthdate', 'phone', 'pin', 'updated_at'];
+var TEXT_COLUMNS = ['birthdate', 'phone', 'pin', 'updated_at', 'date'];
 var ROLES = ['부장', '총무', '서무', '과장', '주교사', '교사'];
 var MANAGER_ROLES = ['부장', '총무', '서무', '과장'];
 var ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '주교사': 4, '교사': 5 };
@@ -78,6 +90,39 @@ var DEMO_STUDENTS = [
   ['S06', '강도윤', '2학년', '소망부', '목천중학교',     '2012-06-30', '010-2277-8814', '코딩동아리',     '',
     3, 3, 3, 3, 2, 2, 3,  3, 4, 4, 3, 3, 2, 2, '2026-12-17T14:30:00.000Z']
 ];
+/* 2026년 12월 주일·수요예배 샘플 출결 — app.js DEMO_SEED.attendance와 동일 (사랑부 5명 + 격리 확인용 소망부 강도윤 1명) */
+var DEMO_ATTENDANCE = [
+  ['A01', '2026-12-02', '수요', 'S01', '김하은', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-02T11:30:00.000Z'],
+  ['A02', '2026-12-02', '수요', 'S02', '박준서', '1학년', '사랑부', '영상',              '학업',   '',                 '한지민', '2026-12-02T11:31:00.000Z'],
+  ['A03', '2026-12-02', '수요', 'S03', '이채원', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-02T11:32:00.000Z'],
+  ['A04', '2026-12-02', '수요', 'S04', '최시우', '2학년', '사랑부', '결석',              '병가',   '감기 몸살',        '한지민', '2026-12-02T11:33:00.000Z'],
+  ['A05', '2026-12-02', '수요', 'S05', '한예린', '2학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-02T11:34:00.000Z'],
+  ['A06', '2026-12-02', '수요', 'S06', '강도윤', '2학년', '소망부', '결석',              '타지',   '본가 방문',        '오세훈', '2026-12-02T11:35:00.000Z'],
+  ['A07', '2026-12-06', '주일', 'S01', '김하은', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-06T11:30:00.000Z'],
+  ['A08', '2026-12-06', '주일', 'S02', '박준서', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-06T11:31:00.000Z'],
+  ['A09', '2026-12-06', '주일', 'S03', '이채원', '1학년', '사랑부', '당일 회관 교사대체', '가정행사', '가족 행사 참석',     '한지민', '2026-12-06T11:32:00.000Z'],
+  ['A10', '2026-12-06', '주일', 'S04', '최시우', '2학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-06T11:33:00.000Z'],
+  ['A11', '2026-12-06', '주일', 'S05', '한예린', '2학년', '사랑부', '영상',              '유약',   '몸이 좋지 않음',   '한지민', '2026-12-06T11:34:00.000Z'],
+  ['A12', '2026-12-06', '주일', 'S06', '강도윤', '2학년', '소망부', '본예배',            '',       '',                 '오세훈', '2026-12-06T11:35:00.000Z'],
+  ['A13', '2026-12-09', '수요', 'S01', '김하은', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-09T11:30:00.000Z'],
+  ['A14', '2026-12-09', '수요', 'S02', '박준서', '1학년', '사랑부', '이외 교사 대체',    '타지',   '타 지역 방문',     '한지민', '2026-12-09T11:31:00.000Z'],
+  ['A15', '2026-12-09', '수요', 'S03', '이채원', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-09T11:32:00.000Z'],
+  ['A16', '2026-12-09', '수요', 'S04', '최시우', '2학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-09T11:33:00.000Z'],
+  ['A17', '2026-12-09', '수요', 'S05', '한예린', '2학년', '사랑부', '결석',              '장결',   '장기 결석',        '한지민', '2026-12-09T11:34:00.000Z'],
+  ['A18', '2026-12-09', '수요', 'S06', '강도윤', '2학년', '소망부', '본예배',            '',       '',                 '오세훈', '2026-12-09T11:35:00.000Z'],
+  ['A19', '2026-12-13', '주일', 'S01', '김하은', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-13T11:30:00.000Z'],
+  ['A20', '2026-12-13', '주일', 'S02', '박준서', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-13T11:31:00.000Z'],
+  ['A21', '2026-12-13', '주일', 'S03', '이채원', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-13T11:32:00.000Z'],
+  ['A22', '2026-12-13', '주일', 'S04', '최시우', '2학년', '사랑부', '당일 회관 교사대체', '선입교', '선행 입교 프로그램', '한지민', '2026-12-13T11:33:00.000Z'],
+  ['A23', '2026-12-13', '주일', 'S05', '한예린', '2학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-13T11:34:00.000Z'],
+  ['A24', '2026-12-13', '주일', 'S06', '강도윤', '2학년', '소망부', '결석',              '가정행사', '가족 행사',        '오세훈', '2026-12-13T11:35:00.000Z'],
+  ['A25', '2026-12-16', '수요', 'S01', '김하은', '1학년', '사랑부', '이외 교사 대체',    '학업',   '시험 기간',        '한지민', '2026-12-16T11:30:00.000Z'],
+  ['A26', '2026-12-16', '수요', 'S02', '박준서', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-16T11:31:00.000Z'],
+  ['A27', '2026-12-16', '수요', 'S03', '이채원', '1학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-16T11:32:00.000Z'],
+  ['A28', '2026-12-16', '수요', 'S04', '최시우', '2학년', '사랑부', '결석',              '병가',   '감기 몸살',        '한지민', '2026-12-16T11:33:00.000Z'],
+  ['A29', '2026-12-16', '수요', 'S05', '한예린', '2학년', '사랑부', '본예배',            '',       '',                 '한지민', '2026-12-16T11:34:00.000Z'],
+  ['A30', '2026-12-16', '수요', 'S06', '강도윤', '2학년', '소망부', '본예배',            '',       '',                 '오세훈', '2026-12-16T11:35:00.000Z']
+];
 
 /* =========================================================
  *  1. 스프레드시트 메뉴 · 초기 설정
@@ -94,7 +139,7 @@ function onOpen() {
 
 /**
  * 빈 구글 스프레드시트에서 한 번만 실행하세요.
- * config_org / staff / students 시트와 헤더, 테스트용 샘플 데이터를 생성합니다.
+ * config_org / staff / students / attendance 시트와 헤더, 테스트용 샘플 데이터를 생성합니다.
  * (이미 데이터가 있으면 확인 후 덮어씁니다.)
  */
 function setupDemoSheets() {
@@ -106,7 +151,7 @@ function setupDemoSheets() {
       var ui = SpreadsheetApp.getUi();
       proceed = ui.alert(
         '조직 인사데이터',
-        '이미 데이터가 있습니다. 다시 실행하면 config_org / staff / students 시트를 테스트용 샘플 데이터로 덮어씁니다. 계속할까요?',
+        '이미 데이터가 있습니다. 다시 실행하면 config_org / staff / students / attendance 시트를 테스트용 샘플 데이터로 덮어씁니다. 계속할까요?',
         ui.ButtonSet.YES_NO
       ) === ui.Button.YES;
     } catch (e) { proceed = true; }
@@ -115,19 +160,22 @@ function setupDemoSheets() {
   writeSheet_(ss, SHEET_CONFIG, CONFIG_HEADERS, buildConfigRows_());
   writeSheet_(ss, SHEET_STAFF, STAFF_HEADERS, DEMO_STAFF);
   writeSheet_(ss, SHEET_STUDENTS, STUDENT_HEADERS, DEMO_STUDENTS);
-  /* 생년월일·전화번호·PIN·수정시각 열은 텍스트 서식으로 유지 */
+  writeSheet_(ss, SHEET_ATTENDANCE, ATTENDANCE_HEADERS, DEMO_ATTENDANCE);
+  /* 생년월일·전화번호·PIN·수정시각·출결 날짜 열은 텍스트 서식으로 유지 */
   try {
     formatTextColumns_(ss.getSheetByName(SHEET_STAFF), STAFF_HEADERS, 200);
     formatTextColumns_(ss.getSheetByName(SHEET_STUDENTS), STUDENT_HEADERS, 500);
+    formatTextColumns_(ss.getSheetByName(SHEET_ATTENDANCE), ATTENDANCE_HEADERS, 2000);
   } catch (e) {}
   /* 웹 입구 잠금 비밀번호: 아직 없으면 기본값 1234를 스크립트 속성에 등록 (기존 값은 유지) */
   try {
     var gp = PropertiesService.getScriptProperties();
     if (!gp.getProperty(GATE_PASSWORD_PROP)) gp.setProperty(GATE_PASSWORD_PROP, GATE_DEFAULT_PASSWORD);
   } catch (e) {}
-  var msg = '시트 3개(config_org, staff, students)와 테스트 데이터를 준비했습니다.\n'
+  var msg = '시트 4개(config_org, staff, students, attendance)와 테스트 데이터를 준비했습니다.\n'
     + '- 서무 테스트 계정: 김은혜 / PIN 1002\n'
     + '- 교사 테스트 계정: 한지민(사랑부) / PIN 1006, 오세훈(소망부) / PIN 1007\n'
+    + '- 주일·수요예배 출결: 2026-12-02 ~ 2026-12-16 샘플 데이터\n'
     + '- 웹 입장 비밀번호: ' + getGatePassword_() + ' (스크립트 속성 ' + GATE_PASSWORD_PROP + ', 서무가 관리 → 보안 설정에서 변경 가능)\n'
     + '이제 [배포 → 새 배포 → 웹 앱]으로 배포하고 URL을 웹앱의 시트 연동 설정에 입력하세요.';
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
@@ -204,6 +252,8 @@ function doPost(e) {
       case 'orgConfig': result = apiOrgConfig_(body); break;
       case 'saveStaff': result = apiSaveStaff_(body); break;
       case 'deleteStaff': result = apiDeleteStaff_(body); break;
+      case 'getAttendance': result = apiGetAttendance_(body); break;
+      case 'saveAttendance': result = apiSaveAttendance_(body); break;
       default: return json_({ ok: false, error: 'unknown_action', message: '지원하지 않는 요청입니다: ' + action });
     }
     return json_(result);
@@ -525,6 +575,68 @@ function readStudents_() {
   return out;
 }
 
+/* ---------- 출결 읽기 ---------- */
+function readAttendanceRaw_() {
+  var ss = getSpreadsheet_();
+  var sh = ss.getSheetByName(SHEET_ATTENDANCE);
+  if (!sh) return [];   /* 출결 시트가 아직 없는 기존 스프레드시트와도 호환 */
+  var t = readObjects_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var r = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      date: cellText_(o.date),
+      service_type: String(o.service_type || '').trim(),
+      student_id: String(o.student_id || '').trim(),
+      student_name: String(o.student_name || '').trim(),
+      grade: String(o.grade || '').trim(),
+      department: String(o.department || '').trim(),
+      status: String(o.status || '').trim(),
+      reason: String(o.reason || '').trim(),
+      memo: String(o.memo || '').trim(),
+      recorded_by: String(o.recorded_by || '').trim(),
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (r.id || r.student_id || r.date) out.push(r);
+  });
+  return out;
+}
+
+function publicAttendance_(r) {
+  return {
+    id: r.id, date: r.date, service_type: r.service_type,
+    student_id: r.student_id, student_name: r.student_name, grade: r.grade, department: r.department,
+    status: r.status, reason: r.reason, memo: r.memo,
+    recorded_by: r.recorded_by, updated_at: r.updated_at
+  };
+}
+
+/* 권한 밖 학생의 출결 기록은 응답에서 완전히 제외. 학생 이름·학년·부서는 최신 students 시트 기준 */
+function visibleAttendance_(me) {
+  var students = readStudents_();
+  var byId = {};
+  students.forEach(function (s) { byId[s.id] = s; });
+  var out = [];
+  readAttendanceRaw_().forEach(function (r) {
+    var s = byId[r.student_id];
+    if (!s || !canView_(me, s)) return;
+    var c = publicAttendance_(r);
+    c.student_name = s.name; c.grade = s.grade; c.department = s.department;
+    out.push(c);
+  });
+  return out;
+}
+
+function deleteAttendanceForStudent_(studentId) {
+  var sh = getSpreadsheet_().getSheetByName(SHEET_ATTENDANCE);
+  if (!sh) return;
+  var rows = readAttendanceRaw_();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].student_id === studentId) sh.deleteRow(rows[i]._row);
+  }
+}
+
 /* ---------- 공개 형태(권한 통과 후) ---------- */
 function publicStaff_(s) {
   return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0 };
@@ -573,7 +685,8 @@ function buildData_(me, token) {
     me: publicStaff_(me),
     org: config,
     staff: staff,
-    students: students
+    students: students,
+    attendance: visibleAttendance_(me)
   };
 }
 
@@ -686,6 +799,7 @@ function apiDeleteStudent_(body) {
     if (s.id === id) {
       if (!canView_(me, s)) fail_('forbidden', '이 학생에 대한 접근 권한이 없습니다.');
       t.sheet.deleteRow(s._row);
+      deleteAttendanceForStudent_(s.id);   /* 삭제한 학생의 출결 기록 정리 */
       return { ok: true, id: id };
     }
   }
@@ -812,6 +926,21 @@ function cascadeRename_(type, oldName, newName) {
       }
     }
   }
+  /* 출결 시트의 학년·부서 스냅샷도 함께 반영 (시트가 없으면 건너뜀) */
+  try {
+    var shA = getSpreadsheet_().getSheetByName(SHEET_ATTENDANCE);
+    if (shA) {
+      var ta = readObjects_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS);
+      var colA = ta.headers.indexOf(field) + 1;
+      if (colA > 0) {
+        for (var k = 0; k < ta.rows.length; k++) {
+          if (String(ta.rows[k][field] || '').trim() === oldName) {
+            ta.sheet.getRange(ta.rows[k]._row, colA).setValue(newName);
+          }
+        }
+      }
+    }
+  } catch (e) {}
 }
 
 function apiSaveStaff_(body) {
@@ -904,6 +1033,67 @@ function apiDeleteStaff_(body) {
     if (String(t.rows[j].id || '').trim() === id) { t.sheet.deleteRow(t.rows[j]._row); break; }
   }
   return buildData_(me, body.token);
+}
+
+/* =========================================================
+ *  6-1. 출결 (주일·수요예배 · 2026-12부터)
+ *      교사는 자기 부서 학생, 주교사는 자기 학년 학생의 출결만 조회·저장 가능
+ * ========================================================= */
+function apiGetAttendance_(body) {
+  var me = verifyToken_(body.token);
+  return { ok: true, attendance: visibleAttendance_(me) };
+}
+
+function apiSaveAttendance_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.attendance || {};
+  var sid = String(input.student_id || '').trim();
+  var students = readStudents_();
+  var target = null;
+  for (var i = 0; i < students.length; i++) { if (students[i].id === sid) { target = students[i]; break; } }
+  if (!target) fail_('not_found', '학생 정보를 찾을 수 없습니다.');
+  if (!canEdit_(me, target)) fail_('forbidden', '이 학생의 출결에 대한 접근 권한이 없습니다.');
+
+  var date = String(input.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+  if (date < ATT_START_DATE) fail_('bad_request', '출결 관리는 2026년 12월부터 기록할 수 있습니다.');
+  var serviceType = String(input.service_type || '').trim();
+  if (ATT_SERVICE_TYPES.indexOf(serviceType) < 0) fail_('bad_request', '예배 구분은 주일 또는 수요만 가능합니다.');
+  var status = String(input.status || '').trim();
+  if (ATT_STATUSES.indexOf(status) < 0) fail_('bad_request', '출결 상태가 올바르지 않습니다.');
+  var reason = String(input.reason || '').trim();
+  var memo = String(input.memo || '').trim();
+  if (status === ATT_MAIN_STATUS) reason = '';   /* 본예배는 사유 없음 — 클릭 즉시 저장 */
+  else if (ATT_REASONS.indexOf(reason) < 0) fail_('bad_request', '사유를 선택해 주세요. (병가·타지·가정행사·유약·학업·장결·선입교)');
+  if (memo.length > 200) fail_('bad_request', '메모는 200자 이하로 입력해 주세요.');
+
+  var data = {
+    date: date,
+    service_type: serviceType,
+    student_id: target.id,
+    student_name: target.name,
+    grade: target.grade,
+    department: target.department,
+    status: status,
+    reason: reason,
+    memo: memo,
+    recorded_by: me.name,
+    updated_at: new Date().toISOString()
+  };
+
+  var rows = readAttendanceRaw_();
+  var existing = null;
+  for (var k = 0; k < rows.length; k++) {
+    if (rows[k].student_id === target.id && rows[k].date === date && rows[k].service_type === serviceType) { existing = rows[k]; break; }
+  }
+  if (existing) {
+    data.id = existing.id;
+    updateRowObject_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS, existing._row, data);
+  } else {
+    data.id = genId_('A');
+    appendRowObject_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS, data);
+  }
+  return { ok: true, record: publicAttendance_(data), attendance: visibleAttendance_(me) };
 }
 
 /* =========================================================

@@ -54,6 +54,20 @@ const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀�
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
+/* ---------- 출결 관리 (2026-12부터 주일·수요예배) ---------- */
+const ATT_START_DATE = '2026-12-01';
+const ATT_SERVICE_TYPES = ['주일', '수요'];
+const ATT_STATUSES = ['본예배', '당일 회관 교사대체', '이외 교사 대체', '영상', '결석'];
+const ATT_MAIN_STATUS = '본예배';
+const ATT_REASONS = ['병가', '타지', '가정행사', '유약', '학업', '장결', '선입교'];
+const ATT_STATUS_CLASS = { '본예배': 'present', '당일 회관 교사대체': 'hall', '이외 교사 대체': 'other', '영상': 'video', '결석': 'absent' };
+const ATT_PERIODS = [
+  { id: 'week', label: '주간' },
+  { id: 'month', label: '월간' },
+  { id: 'quarter', label: '분기' },
+  { id: 'year', label: '연간' }
+];
+
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
   grades: ['1학년', '2학년', '3학년'],
@@ -87,6 +101,39 @@ const DEMO_SEED = {
     { id: 'S06', name: '강도윤', grade: '2학년', department: '소망부', school: '목천중학교',       birthdate: '2012-06-30', phone: '010-2277-8814', club: '코딩동아리',     photo_url: '',
       in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 2, in_shepherd: 3,
       ex_teacher: 3, ex_worship: 4, ex_club: 4, ex_event: 3, ex_friend: 3, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-17T14:30:00.000Z' }
+  ],
+  /* 2026년 12월 주일·수요예배 샘플 출결 (사랑부 5명 + 격리 확인용 소망부 강도윤 1명) */
+  attendance: [
+    { id: 'A01', date: '2026-12-02', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:30:00.000Z' },
+    { id: 'A02', date: '2026-12-02', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '영상', reason: '학업', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:31:00.000Z' },
+    { id: 'A03', date: '2026-12-02', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:32:00.000Z' },
+    { id: 'A04', date: '2026-12-02', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '결석', reason: '병가', memo: '감기 몸살', recorded_by: '한지민', updated_at: '2026-12-02T11:33:00.000Z' },
+    { id: 'A05', date: '2026-12-02', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:34:00.000Z' },
+    { id: 'A06', date: '2026-12-02', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '결석', reason: '타지', memo: '본가 방문', recorded_by: '오세훈', updated_at: '2026-12-02T11:35:00.000Z' },
+    { id: 'A07', date: '2026-12-06', service_type: '주일', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:30:00.000Z' },
+    { id: 'A08', date: '2026-12-06', service_type: '주일', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:31:00.000Z' },
+    { id: 'A09', date: '2026-12-06', service_type: '주일', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '당일 회관 교사대체', reason: '가정행사', memo: '가족 행사 참석', recorded_by: '한지민', updated_at: '2026-12-06T11:32:00.000Z' },
+    { id: 'A10', date: '2026-12-06', service_type: '주일', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:33:00.000Z' },
+    { id: 'A11', date: '2026-12-06', service_type: '주일', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '영상', reason: '유약', memo: '몸이 좋지 않음', recorded_by: '한지민', updated_at: '2026-12-06T11:34:00.000Z' },
+    { id: 'A12', date: '2026-12-06', service_type: '주일', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-06T11:35:00.000Z' },
+    { id: 'A13', date: '2026-12-09', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:30:00.000Z' },
+    { id: 'A14', date: '2026-12-09', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '이외 교사 대체', reason: '타지', memo: '타 지역 방문', recorded_by: '한지민', updated_at: '2026-12-09T11:31:00.000Z' },
+    { id: 'A15', date: '2026-12-09', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:32:00.000Z' },
+    { id: 'A16', date: '2026-12-09', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:33:00.000Z' },
+    { id: 'A17', date: '2026-12-09', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '결석', reason: '장결', memo: '장기 결석', recorded_by: '한지민', updated_at: '2026-12-09T11:34:00.000Z' },
+    { id: 'A18', date: '2026-12-09', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-09T11:35:00.000Z' },
+    { id: 'A19', date: '2026-12-13', service_type: '주일', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:30:00.000Z' },
+    { id: 'A20', date: '2026-12-13', service_type: '주일', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:31:00.000Z' },
+    { id: 'A21', date: '2026-12-13', service_type: '주일', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:32:00.000Z' },
+    { id: 'A22', date: '2026-12-13', service_type: '주일', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '당일 회관 교사대체', reason: '선입교', memo: '선행 입교 프로그램', recorded_by: '한지민', updated_at: '2026-12-13T11:33:00.000Z' },
+    { id: 'A23', date: '2026-12-13', service_type: '주일', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:34:00.000Z' },
+    { id: 'A24', date: '2026-12-13', service_type: '주일', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '결석', reason: '가정행사', memo: '가족 행사', recorded_by: '오세훈', updated_at: '2026-12-13T11:35:00.000Z' },
+    { id: 'A25', date: '2026-12-16', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '이외 교사 대체', reason: '학업', memo: '시험 기간', recorded_by: '한지민', updated_at: '2026-12-16T11:30:00.000Z' },
+    { id: 'A26', date: '2026-12-16', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:31:00.000Z' },
+    { id: 'A27', date: '2026-12-16', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:32:00.000Z' },
+    { id: 'A28', date: '2026-12-16', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '결석', reason: '병가', memo: '감기 몸살', recorded_by: '한지민', updated_at: '2026-12-16T11:33:00.000Z' },
+    { id: 'A29', date: '2026-12-16', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:34:00.000Z' },
+    { id: 'A30', date: '2026-12-16', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-16T11:35:00.000Z' }
   ]
 };
 
@@ -113,7 +160,8 @@ const ICONS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
-  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  checkSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -244,17 +292,29 @@ const state = {
   org: { grades: [], departments: [] },
   staff: [],
   students: [],
+  attendance: [],
   view: 'gate',
   gatePassed: false,
   gateToken: null,
   listCtx: null,
   filters: { q: '', grade: '', dept: '' },
   currentStudentId: null,
+  currentStaffId: null,
+  currentDept: '',
+  currentGrade: '',
   editing: false,
   draft: null,
   pendingPhoto: null,
   adminTab: 'org',
-  orgEditing: null
+  orgEditing: null,
+  /* 출결 */
+  attDate: '',
+  attService: '수요',
+  attPeriod: 'month',
+  attProfilePeriod: {},
+  attModal: null,
+  attSaving: false,
+  attAnchor: null   /* 테스트/디버깅용 기준일 고정 (null이면 오늘 날짜 사용) */
 };
 
 /* =========================================================
@@ -287,6 +347,175 @@ function validateStudentInput(input, config) {
 }
 
 /* =========================================================
+   4-1. 출결 헬퍼 (주일·수요예배 · 2026-12부터)
+   ========================================================= */
+function pad2(n) { return String(n).padStart(2, '0'); }
+function ymdOf(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+function parseYmd(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (isNaN(d.getTime()) || d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return null;
+  return d;
+}
+function todayYmd() { return ymdOf(new Date()); }
+function attAnchorYmd() { return state.attAnchor || todayYmd(); }
+
+/* 기간 범위: 주간(월~일) · 월간(1일~말일) · 분기(1~3/4~6/7~9/10~12월) · 연간(1~12월) */
+function attPeriodRange(period, anchorYmd) {
+  const base = parseYmd(anchorYmd) || parseYmd(todayYmd());
+  const y = base.getFullYear(), m = base.getMonth();
+  let start, end;
+  if (period === 'week') {
+    const dow = (base.getDay() + 6) % 7;
+    start = ymdOf(new Date(y, m, base.getDate() - dow));
+    end = ymdOf(new Date(y, m, base.getDate() - dow + 6));
+  } else if (period === 'quarter') {
+    const q = Math.floor(m / 3) * 3;
+    start = ymdOf(new Date(y, q, 1));
+    end = ymdOf(new Date(y, q + 3, 0));
+  } else if (period === 'year') {
+    start = `${y}-01-01`;
+    end = `${y}-12-31`;
+  } else {
+    start = ymdOf(new Date(y, m, 1));
+    end = ymdOf(new Date(y, m + 1, 0));
+  }
+  return { start, end };
+}
+function attPeriodLabel(period, anchorYmd) {
+  const r = attPeriodRange(period, anchorYmd);
+  if (period === 'week') return `${r.start.slice(5).replace('-', '.')} ~ ${r.end.slice(5).replace('-', '.')}`;
+  if (period === 'quarter') return `${r.start.slice(0, 4)}년 ${Math.floor((Number(r.start.slice(5, 7)) - 1) / 3) + 1}분기`;
+  if (period === 'year') return `${r.start.slice(0, 4)}년`;
+  return `${r.start.slice(0, 4)}년 ${Number(r.start.slice(5, 7))}월`;
+}
+function attPeriodLabelOf(id) { const p = ATT_PERIODS.find(x => x.id === id); return p ? p.label : id; }
+
+/* 건수·비율 집계 — 기본 출석률 = 본예배 / 전체 기록, 5개 상태별 건수·비율, 7개 사유별 건수(계수) */
+function attStats(records) {
+  const counts = {}; ATT_STATUSES.forEach(s => { counts[s] = 0; });
+  const reasons = {}; ATT_REASONS.forEach(r => { reasons[r] = 0; });
+  let total = 0;
+  records.forEach(r => {
+    if (!ATT_STATUSES.includes(r.status)) return;
+    total += 1;
+    counts[r.status] += 1;
+    if (r.status !== ATT_MAIN_STATUS && ATT_REASONS.includes(r.reason)) reasons[r.reason] += 1;
+  });
+  const pct = {}; ATT_STATUSES.forEach(s => { pct[s] = total ? (counts[s] / total) * 100 : 0; });
+  const mainRate = total ? (counts[ATT_MAIN_STATUS] / total) * 100 : 0;
+  const reasonTotal = ATT_REASONS.reduce((a, r) => a + reasons[r], 0);
+  return { total, counts, pct, reasons, reasonTotal, mainRate };
+}
+function fmtRate(rate) {
+  if (!Number.isFinite(rate)) return '–';
+  const r = Math.round(rate * 10) / 10;
+  return (Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)) + '%';
+}
+function attPctWidth(p) { return Math.max(0, Math.min(100, Number(p) || 0)).toFixed(1) + '%'; }
+
+/* 학생 조회 — 학년·부서 집계는 기록 스냅샷이 아니라 학생의 최신 프로필 기준 */
+function studentById(id) { return state.students.find(s => s.id === id) || null; }
+function attRecordGrade(rec) { const s = studentById(rec.student_id); return s ? s.grade : rec.grade; }
+function attRecordDept(rec) { const s = studentById(rec.student_id); return s ? s.department : rec.department; }
+function attRecordsByStudent(studentId) {
+  return state.attendance.filter(r => r.student_id === studentId)
+    .sort((a, b) => (b.date + b.service_type).localeCompare(a.date + a.service_type));
+}
+function attRecordsForStudents(studentIds) {
+  const set = new Set(studentIds);
+  return state.attendance.filter(r => set.has(r.student_id));
+}
+function attFindRecord(studentId, date, serviceType) {
+  return state.attendance.find(r => r.student_id === studentId && r.date === date && r.service_type === serviceType) || null;
+}
+/* 로그인한 사람의 담당 범위 학생 */
+function attViewerScopeStudents() {
+  const me = state.me;
+  if (!me) return [];
+  return state.students.filter(s => {
+    if (!canViewStudent(me, s)) return false;
+    if (isManagerUp(me)) return true;
+    if (me.role === '주교사') return s.grade === me.grade;
+    if (me.role === '교사') return s.department === me.department;
+    return false;
+  });
+}
+/* 특정 구성원의 담당 범위 학생 (state.students는 이미 내 조회 권한으로 걸러져 있음) */
+function attStaffScopeStudents(staff) {
+  const info = staffScopeInfo(staff);
+  if (info.type === 'grade') return state.students.filter(s => s.grade === info.value);
+  if (info.type === 'dept') return state.students.filter(s => s.department === info.value);
+  if (info.type === 'all') return state.students.slice();
+  return [];
+}
+/* 2026년 12월 등 특정 연·월의 주일(일)과 수요일(수) 날짜 */
+function attServiceDates(year, month) {
+  const out = [];
+  const d = new Date(year, month - 1, 1);
+  while (d.getMonth() === month - 1) {
+    const dow = d.getDay();
+    if (dow === 0) out.push({ date: ymdOf(d), service_type: '주일' });
+    else if (dow === 3) out.push({ date: ymdOf(d), service_type: '수요' });
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+function attChipDates(anchorDate) {
+  const d = parseYmd(anchorDate) || parseYmd('2026-12-01');
+  let y = d.getFullYear(), m = d.getMonth() + 1;
+  if (ymdOf(new Date(y, m - 1, 1)) < ATT_START_DATE) { y = 2026; m = 12; }
+  return { year: y, month: m, dates: attServiceDates(y, m) };
+}
+/* 오늘 기준 가장 최근의 주일·수요예배 날짜 (기본 선택값) */
+function attDefaultSelection() {
+  const d = parseYmd(todayYmd());
+  for (let i = 0; i < 21; i++) {
+    const ymd = ymdOf(d);
+    if (ymd >= ATT_START_DATE) {
+      if (d.getDay() === 0) return { date: ymd, service_type: '주일' };
+      if (d.getDay() === 3) return { date: ymd, service_type: '수요' };
+    }
+    d.setDate(d.getDate() - 1);
+  }
+  return { date: '2026-12-02', service_type: '수요' };
+}
+
+/* 범위별 프로필 접근 권한 */
+function canViewDeptProfile(me, name) {
+  if (!me || !name) return false;
+  if (isManagerUp(me)) return state.org.departments.includes(name) || state.students.some(s => s.department === name);
+  if (me.role === '교사') return name === me.department;
+  return false;
+}
+function canViewGradeProfile(me, name) {
+  if (!me || !name) return false;
+  if (isManagerUp(me)) return state.org.grades.includes(name) || state.students.some(s => s.grade === name);
+  if (me.role === '주교사') return name === me.grade;
+  return false;
+}
+
+function validateAttendanceInput(input, students) {
+  const sid = String((input && input.student_id) || '').trim();
+  const student = (students || []).find(s => s.id === sid);
+  if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+  const date = String((input && input.date) || '').trim();
+  if (!parseYmd(date)) fail('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+  if (date < ATT_START_DATE) fail('bad_request', '출결 관리는 2026년 12월부터 기록할 수 있습니다.');
+  const service_type = String((input && input.service_type) || '').trim();
+  if (!ATT_SERVICE_TYPES.includes(service_type)) fail('bad_request', '예배 구분은 주일 또는 수요만 가능합니다.');
+  const status = String((input && input.status) || '').trim();
+  if (!ATT_STATUSES.includes(status)) fail('bad_request', '출결 상태가 올바르지 않습니다.');
+  let reason = String((input && input.reason) || '').trim();
+  const memo = String((input && input.memo) || '').trim();
+  if (status === ATT_MAIN_STATUS) reason = '';
+  else if (!ATT_REASONS.includes(reason)) fail('bad_request', '사유를 선택해 주세요. (병가·타지·가정행사·유약·학업·장결·선입교)');
+  if (memo.length > 200) fail('bad_request', '메모는 200자 이하로 입력해 주세요.');
+  return { date, service_type, status, reason, memo, student_id: student.id, student_name: student.name, grade: student.grade, department: student.department };
+}
+
+/* =========================================================
    5. 데모 스토어 (localStorage)
    ========================================================= */
 const DemoStore = {
@@ -298,6 +527,8 @@ const DemoStore = {
     if (!d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments)) {
       d = deepClone(DEMO_SEED);
     }
+    /* 기존 저장 데이터(출결 추가 전)에는 출결 샘플을 채워 넣어 마이그레이션 */
+    if (!Array.isArray(d.attendance)) d.attendance = deepClone(DEMO_SEED.attendance);
     this._data = d;
     return d;
   },
@@ -313,6 +544,17 @@ const DemoStore = {
     if (!s) fail('unauthorized', '로그인 정보를 찾을 수 없습니다. 다시 로그인해 주세요.');
     return s;
   },
+  _visibleAttendance(me, d) {
+    const byId = {};
+    d.students.forEach(s => { byId[s.id] = s; });
+    return (d.attendance || []).filter(r => {
+      const s = byId[r.student_id];
+      return !!s && canViewStudent(me, s);   /* 권한 밖 학생 출결은 응답에서 완전 제외 */
+    }).map(r => {
+      const s = byId[r.student_id];
+      return { ...r, student_name: s.name, grade: s.grade, department: s.department };
+    });
+  },
   _payload(me, token) {
     const d = this.load();
     return {
@@ -321,7 +563,8 @@ const DemoStore = {
       me: this._publicStaff(me),
       org: { grades: [...d.grades], departments: [...d.departments] },
       staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
-      students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s }))
+      students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
+      attendance: this._visibleAttendance(me, d)
     };
   },
   async ping() { return { ok: true, service: 'org-hr-api (demo)', version: '1.0.0' }; },
@@ -359,6 +602,30 @@ const DemoStore = {
     return this._payload(s, 'demo:' + s.id);
   },
   async getData(token) { const me = this._meFromToken(token); return this._payload(me, token); },
+  /* ---------- 출결 ---------- */
+  async getAttendance(token) {
+    const me = this._meFromToken(token);
+    return { ok: true, attendance: this._visibleAttendance(me, this.load()) };
+  },
+  async saveAttendance(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const sid = String((input && input.student_id) || '').trim();
+    const target = d.students.find(s => s.id === sid);
+    if (!target) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (!canViewStudent(me, target)) fail('forbidden', '이 학생의 출결에 대한 접근 권한이 없습니다.');
+    const data = validateAttendanceInput(input, d.students);
+    let rec = d.attendance.find(r => r.student_id === data.student_id && r.date === data.date && r.service_type === data.service_type);
+    const now = nowISO();
+    if (rec) {
+      Object.assign(rec, data, { recorded_by: me.name, updated_at: now });
+    } else {
+      rec = { id: genId('A'), ...data, recorded_by: me.name, updated_at: now };
+      d.attendance.push(rec);
+    }
+    this.save();
+    return { ok: true, record: { ...rec }, attendance: this._visibleAttendance(me, d) };
+  },
   async saveStudent(token, input) {
     const me = this._meFromToken(token);
     const d = this.load();
@@ -394,6 +661,7 @@ const DemoStore = {
     if (idx < 0) fail('not_found', '학생 정보를 찾을 수 없습니다.');
     if (!canViewStudent(me, d.students[idx])) fail('forbidden', '접근 권한이 없습니다.');
     d.students.splice(idx, 1);
+    d.attendance = (d.attendance || []).filter(r => r.student_id !== id);  /* 삭제한 학생의 출결 기록 정리 */
     this.save();
     return { ok: true, id };
   },
@@ -432,6 +700,7 @@ const DemoStore = {
       list[list.indexOf(nm)] = nn;
       d.students.forEach(s => { if ((type === 'grade' ? s.grade : s.department) === nm) { if (type === 'grade') s.grade = nn; else s.department = nn; } });
       d.staff.forEach(m => { if ((type === 'grade' ? m.grade : m.department) === nm) { if (type === 'grade') m.grade = nn; else m.department = nn; } });
+      (d.attendance || []).forEach(r => { if ((type === 'grade' ? r.grade : r.department) === nm) { if (type === 'grade') r.grade = nn; else r.department = nn; } });
     } else if (op === 'delete') {
       if (!list.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
       const stCount = d.students.filter(s => (type === 'grade' ? s.grade : s.department) === nm).length;
@@ -576,6 +845,14 @@ const Api = {
     if (appMode() === 'demo') return DemoStore.deleteStaff(token, id);
     return callRemote({ action: 'deleteStaff', token, id });
   },
+  async getAttendance(token) {
+    if (appMode() === 'demo') return DemoStore.getAttendance(token);
+    return callRemote({ action: 'getAttendance', token });
+  },
+  async saveAttendance(token, attendance) {
+    if (appMode() === 'demo') return DemoStore.saveAttendance(token, attendance);
+    return callRemote({ action: 'saveAttendance', token, attendance });
+  },
   async ping(url) {
     if (!url && appMode() === 'demo') return DemoStore.ping();
     return callRemote({ action: 'ping' }, url || sheetUrl());
@@ -636,6 +913,7 @@ function modalOpen(html) {
 function closeModal() {
   modalState.open = false;
   modalState.onConfirm = null;
+  state.attModal = null;
   const root = document.getElementById('modal-root');
   if (root) root.innerHTML = '';
   document.body.classList.remove('modal-open');
@@ -766,21 +1044,33 @@ function applyAuth(data) {
   state.org = data.org || { grades: [], departments: [] };
   state.staff = data.staff || [];
   state.students = data.students || [];
+  state.attendance = data.attendance || [];
   state.view = 'org';
   state.listCtx = null;
   state.filters = { q: '', grade: '', dept: '' };
   state.currentStudentId = null;
+  state.currentStaffId = null;
+  state.currentDept = '';
+  state.currentGrade = '';
   state.editing = false;
   state.draft = null;
   state.pendingPhoto = null;
   state.adminTab = 'org';
   state.orgEditing = null;
+  const att0 = attDefaultSelection();
+  state.attDate = att0.date;
+  state.attService = att0.service_type;
+  state.attPeriod = 'month';
+  state.attProfilePeriod = {};
+  state.attModal = null;
+  state.attSaving = false;
 }
 function applyDataPayload(data) {
   if (data.me) state.me = data.me;
   if (data.org) state.org = data.org;
   if (data.staff) state.staff = data.staff;
   if (data.students) state.students = data.students;
+  if (data.attendance) state.attendance = data.attendance;
   if (data.token) state.token = data.token;
 }
 
@@ -823,6 +1113,47 @@ function routeFromHash() {
     render();
   } else if (p0 === 'new') {
     openNewStudent();
+  } else if (p0 === 'attendance') {
+    if (!state.attDate) { const d0 = attDefaultSelection(); state.attDate = d0.date; state.attService = d0.service_type; }
+    state.view = 'attendance';
+    render();
+  } else if (p0 === 'staff') {
+    const id = parts[1];
+    const target = state.staff.find(x => x.id === id);
+    if (!target || !isStaffInViewerScope(state.me, target)) {
+      toast('해당 교사 프로필은 조회 범위 밖입니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
+    state.view = 'staffProfile';
+    state.currentStaffId = id;
+    render();
+  } else if (p0 === 'dept') {
+    const name = parts[1] || '';
+    if (!canViewDeptProfile(state.me, name)) {
+      toast('해당 부서 프로필은 조회 범위 밖입니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
+    state.view = 'deptProfile';
+    state.currentDept = name;
+    render();
+  } else if (p0 === 'grade') {
+    const name = parts[1] || '';
+    if (!canViewGradeProfile(state.me, name)) {
+      toast('해당 학년 프로필은 조회 범위 밖입니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
+    state.view = 'gradeProfile';
+    state.currentGrade = name;
+    render();
   } else if (p0 === 'admin') {
     if (!isAdmin(state.me)) {
       toast('조직 관리는 서무만 접근할 수 있습니다.', 'error');
@@ -887,8 +1218,9 @@ function renderGateView() {
 function showGate(message) {
   state.view = 'gate';
   state.token = null; state.me = null;
-  state.students = []; state.staff = []; state.draft = null; state.pendingPhoto = null;
+  state.students = []; state.staff = []; state.attendance = []; state.draft = null; state.pendingPhoto = null;
   state.editing = false; state.listCtx = null; state.orgEditing = null;
+  state.attModal = null; state.currentStaffId = null; state.currentDept = ''; state.currentGrade = '';
   state.filters = { q: '', grade: '', dept: '' };
   state.mode = appMode();
   closeModal();
@@ -983,8 +1315,9 @@ function renderLoginView() {
 function showLogin() {
   if (!isGatePassed()) { showGate(); return; } /* 게이트 통과 전에는 로그인 화면을 노출하지 않음 */
   state.token = null; state.me = null; state.view = 'login';
-  state.students = []; state.staff = []; state.draft = null; state.pendingPhoto = null;
+  state.students = []; state.staff = []; state.attendance = []; state.draft = null; state.pendingPhoto = null;
   state.editing = false; state.listCtx = null; state.filters = { q: '', grade: '', dept: '' }; state.orgEditing = null;
+  state.attModal = null; state.currentStaffId = null; state.currentDept = ''; state.currentGrade = '';
   state.mode = appMode();
   closeModal();
   const app = document.getElementById('app');
@@ -1068,14 +1401,19 @@ function renderShell() {
   const me = state.me;
   const mode = state.mode;
   const navItems = [
-    { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: state.view === 'org' },
-    { id: 'students', label: '학생', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' }
+    { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: ['org', 'deptProfile', 'gradeProfile', 'staffProfile'].includes(state.view) },
+    { id: 'students', label: '학생', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' },
+    { id: 'attendance', label: '출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' }
   ];
   if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin' });
   const viewHtml =
     state.view === 'org' ? renderOrgView() :
     state.view === 'list' ? renderListView() :
     state.view === 'profile' ? renderProfileView() :
+    state.view === 'attendance' ? renderAttendanceView() :
+    state.view === 'staffProfile' ? renderStaffProfileView() :
+    state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
+    state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
     state.view === 'admin' ? renderAdminView() : '';
   const scopeLabel = me.role === '주교사' ? ` · ${esc(me.grade)}` : me.role === '교사' ? ` · ${esc(me.department)}` : '';
   return `
@@ -1196,7 +1534,41 @@ function renderOrgView() {
     </div>
     <div class="org-chart">${tiersHtml}${studentTier}</div>
     ${scopeCard}
+    ${renderOrgProfileSection()}
   </div>`;
+}
+
+/* 조직도 하단 — 학년·부서 출석 프로필 진입 카드 (권한 범위 안에서만 보임) */
+function renderOrgProfileSection() {
+  const me = state.me;
+  const depts = state.org.departments.filter(d => canViewDeptProfile(me, d));
+  const grades = state.org.grades.filter(g => canViewGradeProfile(me, g));
+  if (!depts.length && !grades.length) return '';
+  const anchor = attAnchorYmd();
+  const range = attPeriodRange('month', anchor);
+  const card = (type, name) => {
+    const students = state.students.filter(s => (type === 'dept' ? s.department : s.grade) === name);
+    const st = attStats(attRecordsForStudents(students.map(s => s.id)).filter(r => r.date >= range.start && r.date <= range.end));
+    return `
+    <a class="att-scope-card" href="#/${type}/${encodeURIComponent(name)}" data-testid="${type}-profile-card-${escAttr(name)}">
+      <span class="att-scope-card-icon ${type}">${icon(type === 'dept' ? 'org' : 'students', 18)}</span>
+      <span class="att-scope-card-body">
+        <b>${esc(name)}</b>
+        <small>${type === 'dept' ? '부서' : '학년'} · 학생 ${students.length}명</small>
+      </span>
+      <span class="att-scope-card-rate"><b>${st.total ? fmtRate(st.mainRate) : '–'}</b><small>월간 본예배</small></span>
+      ${icon('chevron', 16, 'chev')}
+    </a>`;
+  };
+  return `
+  <section class="scope-card att-org-section" data-testid="org-profile-section">
+    <h2>${icon('checkSquare', 15)} 학년 · 부서 출석 프로필</h2>
+    <p class="att-org-desc">학년·부서를 누르면 주간·월간·분기·연간 출석률과 출결 분포, 사유별 계수를 확인합니다.</p>
+    <div class="att-scope-cards">
+      ${grades.map(g => card('grade', g)).join('')}
+      ${depts.map(d => card('dept', d)).join('')}
+    </div>
+  </section>`;
 }
 
 function handleOpenStaff(staffId) {
@@ -1207,21 +1579,22 @@ function handleOpenStaff(staffId) {
   if (isManagerUp(me)) {
     const info = staffScopeInfo(target);
     if (info.type === 'all') {
-      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생' };
+      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생', staffId: target.id };
     } else if (info.type === 'grade' && info.value) {
-      state.listCtx = { type: 'grade', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 주교사 담당` };
+      state.listCtx = { type: 'grade', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 주교사 담당`, staffId: target.id };
     } else if (info.type === 'dept' && info.value) {
-      state.listCtx = { type: 'dept', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 교사 담당` };
+      state.listCtx = { type: 'dept', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 교사 담당`, staffId: target.id };
     } else {
-      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생' };
+      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생', staffId: target.id };
     }
     navigate('#/students');
     return;
   }
-  if (!isStaffInViewerScope(me, target)) {
+  const inScope = isStaffInViewerScope(me, target);
+  if (!inScope) {
     toast(`${target.name} ${target.role}님의 담당 범위는 내 조회 범위 밖입니다. 내 담당 학생 목록으로 이동합니다.`, 'info');
   }
-  state.listCtx = { type: 'mine' };
+  state.listCtx = { type: 'mine', staffId: inScope ? target.id : me.id };
   navigate('#/students');
 }
 
@@ -1252,7 +1625,7 @@ function resolveListCtx() {
   if (!isManagerUp(me)) {
     if (me.role === '주교사' && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
     else if (me.role === '교사' && ctx.type === 'dept' && ctx.value === me.department) { /* 허용 */ }
-    else ctx = { type: 'mine' };
+    else ctx = { type: 'mine', staffId: ctx.staffId || me.id };
   }
   let title = ctx.title || '';
   let subtitle = ctx.subtitle || '';
@@ -1347,6 +1720,11 @@ function renderListView() {
   const f = state.filters;
   const filtered = filterStudents();
   const baseAccessible = state.students.filter(s => canViewStudent(me, s) && ctx.filterFn(s));
+  const staffCtx = ctx.staffId ? state.staff.find(s => s.id === ctx.staffId) : null;
+  const teacherBanner = staffCtx ? renderTeacherBanner(staffCtx) : '';
+  let scopeProfileLink = '';
+  if (ctx.type === 'dept' && canViewDeptProfile(me, ctx.value)) scopeProfileLink = `<a class="btn btn-outline btn-sm" href="#/dept/${encodeURIComponent(ctx.value)}" data-testid="list-scope-profile-link">${icon('checkSquare', 14)} ${esc(ctx.value)} 부서 프로필</a>`;
+  else if (ctx.type === 'grade' && canViewGradeProfile(me, ctx.value)) scopeProfileLink = `<a class="btn btn-outline btn-sm" href="#/grade/${encodeURIComponent(ctx.value)}" data-testid="list-scope-profile-link">${icon('checkSquare', 14)} ${esc(ctx.value)} 학년 프로필</a>`;
 
   const showGradeSelect = isManagerUp(me) || me.role === '교사';
   const showDeptSelect = isManagerUp(me) || me.role === '주교사';
@@ -1375,13 +1753,17 @@ function renderListView() {
           <h1 data-testid="list-title">${esc(ctx.title)}</h1>
           <p><span data-testid="list-subtitle">${esc(ctx.subtitle)}</span> · <b id="list-count" data-testid="list-count">${filtered.length}</b>명</p>
         </div>
-        <button class="btn btn-primary" data-action="add-student" data-testid="add-student">${icon('plus', 16)} 학생 추가</button>
+        <div class="list-head-actions">
+          ${scopeProfileLink}
+          <button class="btn btn-primary" data-action="add-student" data-testid="add-student">${icon('plus', 16)} 학생 추가</button>
+        </div>
       </div>
       <div class="filter-bar">
         <label class="search-box">${icon('search', 16)}<input id="search-input" type="search" placeholder="이름 · 학교 · 동아리 검색" value="${escAttr(f.q)}" data-testid="search-input" autocomplete="off" aria-label="학생 검색"></label>
         ${fixedChip}${gradeSelect}${deptSelect}
       </div>
     </div>
+    ${teacherBanner}
     <div id="student-grid" class="student-grid" data-testid="student-grid">${renderStudentCards(filtered)}</div>
   </div>`;
 }
@@ -1518,6 +1900,7 @@ function renderProfileView() {
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
+    ${renderStudentAttendanceSection(student)}
     <div class="chart-grid">
       ${renderChartPanel('internal', student)}
       ${renderChartPanel('external', student)}
@@ -1936,7 +2319,7 @@ function renderAdminSheet() {
       <ol>
         <li>새 Google 스프레드시트를 만들고 <b>확장 프로그램 → Apps Script</b>를 엽니다.</li>
         <li><code>projects/org-hr/Code.gs</code> 내용을 붙여넣고 저장합니다.</li>
-        <li>함수 선택에서 <code>setupDemoSheets</code>를 실행하고 권한을 승인합니다. (<code>config_org</code>·<code>staff</code>·<code>students</code> 시트와 테스트용 샘플 데이터가 자동 생성됩니다.)</li>
+        <li>함수 선택에서 <code>setupDemoSheets</code>를 실행하고 권한을 승인합니다. (<code>config_org</code>·<code>staff</code>·<code>students</code>·<code>attendance</code> 시트와 테스트용 샘플 데이터가 자동 생성됩니다.)</li>
         <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 '나', 접근 권한 <b>'모든 사용자(Anyone)'</b>로 배포합니다.</li>
         <li>발급된 <b>웹 앱 URL(…/exec)</b>을 위 입력창에 붙여넣고 <b>저장하고 시트 모드로 전환</b>을 누릅니다.</li>
       </ol>
@@ -2262,6 +2645,461 @@ function handleDemoReset() {
 }
 
 /* =========================================================
+   15-1. 출결 관리 (2026-12~ 주일·수요예배) · 출석률 · 교사 프로필
+   ========================================================= */
+function renderAttBadge(status) {
+  const cls = ATT_STATUS_CLASS[status] || 'present';
+  return `<span class="att-badge att-${cls}" data-status="${escAttr(status)}">${esc(status)}</span>`;
+}
+
+/* 주간·월간·분기·연간 본예배 출석률 카드 4장 (출석률 = 본예배 / 전체 기록) */
+function renderRateCards(prefix, records, anchorYmd) {
+  return `<div class="att-rate-cards" data-testid="${prefix}-rate-cards">
+    ${ATT_PERIODS.map(p => {
+      const r = attPeriodRange(p.id, anchorYmd);
+      const st = attStats(records.filter(x => x.date >= r.start && x.date <= r.end));
+      return `<div class="att-rate-card" data-testid="${prefix}-rate-${p.id}" data-total="${st.total}">
+        <span class="att-rate-label">${p.label} <small>${esc(attPeriodLabel(p.id, anchorYmd))}</small></span>
+        <b class="att-rate-value">${st.total ? fmtRate(st.mainRate) : '–'}</b>
+        <small class="att-rate-sub">본예배 ${st.counts[ATT_MAIN_STATUS]} / 전체 ${st.total}건</small>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+/* 5개 출결 상태별 건수·비율 분포 */
+function renderAttDistribution(stats, prefix) {
+  return `<ul class="att-dist" data-testid="${prefix}-distribution">
+    ${ATT_STATUSES.map(st => {
+      const c = stats.counts[st];
+      const p = stats.pct[st];
+      return `<li class="att-dist-row" data-testid="${prefix}-dist-${escAttr(st)}" data-count="${c}">
+        <span class="att-dist-label">${esc(st)}</span>
+        <span class="att-dist-bar"><i class="att-fill att-fill-${ATT_STATUS_CLASS[st]}" style="width:${attPctWidth(p)}"></i></span>
+        <b class="att-dist-num">${c}건</b>
+        <small class="att-dist-pct">${stats.total ? fmtRate(p) : '0%'}</small>
+      </li>`;
+    }).join('')}
+  </ul>`;
+}
+
+/* 7개 사유별 계수(건수) 타일 — 비율이 아니라 건수로 집계 */
+function renderReasonCounts(stats, prefix, heading) {
+  return `<div class="att-reasons" data-testid="${prefix}-reason-counts">
+    <div class="att-reasons-head">
+      <h3>${esc(heading)}</h3>
+      <span class="att-reason-total">총 <b data-testid="${prefix}-reason-total">${stats.reasonTotal}</b>건</span>
+    </div>
+    <div class="att-reason-grid">
+      ${ATT_REASONS.map(r => `<div class="att-reason-tile ${stats.reasons[r] ? '' : 'zero'}" data-testid="${prefix}-reason-${escAttr(r)}" data-count="${stats.reasons[r]}">
+        <span>${esc(r)}</span><b>${stats.reasons[r]}건</b>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderAttPeriodTabs(prefix, key, period) {
+  return `<div class="att-period-tabs" role="tablist" aria-label="출석률 기간 전환">
+    ${ATT_PERIODS.map(p => `<button type="button" class="att-period-tab ${period === p.id ? 'active' : ''}" data-action="att-profile-period" data-key="${escAttr(key)}" data-period="${p.id}" role="tab" aria-selected="${period === p.id}" data-testid="${prefix}-period-${p.id}">${p.label}</button>`).join('')}
+  </div>`;
+}
+
+/* ---------- 학생 프로필 카드 안의 출석 현황 ---------- */
+function renderStudentAttendanceSection(student) {
+  const anchor = attAnchorYmd();
+  const recs = attRecordsByStudent(student.id);
+  const recent = recs.slice(0, 8);
+  return `
+  <section class="att-profile-section" data-testid="student-attendance">
+    <header class="att-section-head">
+      <div><h2>${icon('checkSquare', 17)} 출석 현황</h2><p>출석률 = 본예배 / 전체 기록 · 기준일 ${esc(anchor)}</p></div>
+      <span class="att-scope-chip">${esc(student.name)}</span>
+    </header>
+    ${renderRateCards('stu', recs, anchor)}
+    <div class="att-history" data-testid="student-att-history">
+      <h3>최근 주일·수요 출결 내역 <span class="count-badge">${recs.length}</span></h3>
+      ${recent.length ? `<ul class="att-history-list">${recent.map(r => `
+        <li class="att-history-row" data-testid="stu-history-${escAttr(r.date)}-${escAttr(r.service_type)}">
+          <span class="att-history-date">${esc(r.date)} <small>${esc(r.service_type)}</small></span>
+          ${renderAttBadge(r.status)}
+          <span class="att-history-reason">${r.status === ATT_MAIN_STATUS ? '' : esc(r.reason || '')}${r.memo ? `<small> · ${esc(r.memo)}</small>` : ''}</span>
+        </li>`).join('')}</ul>` : `<p class="att-empty">아직 기록된 출결이 없습니다.</p>`}
+    </div>
+  </section>`;
+}
+
+/* ---------- 학생 목록 상단 교사 프로필 배너 (담당 부서·학년 사유 계수 + 출석률) ---------- */
+function renderTeacherBanner(staff) {
+  const info = staffScopeInfo(staff);
+  const scopeStudents = attStaffScopeStudents(staff);
+  const recs = attRecordsForStudents(scopeStudents.map(s => s.id));
+  const st = attStats(recs);
+  return `
+  <section class="teacher-banner" data-testid="list-teacher-banner" data-staff-id="${escAttr(staff.id)}">
+    <div class="teacher-banner-main">
+      ${avatarHTML(staff.name, '', 46)}
+      <div class="teacher-banner-text">
+        <b>${esc(staff.name)} <span class="role-badge role-${roleClass(staff.role)}">${esc(staff.role)}</span> <span class="teacher-banner-scope">${esc(info.scope || '전체')}</span></b>
+        <small>담당 학생 ${scopeStudents.length}명 · 전체 기간 본예배 출석률 <b data-testid="banner-rate">${st.total ? fmtRate(st.mainRate) : '–'}</b> (${st.counts[ATT_MAIN_STATUS]}/${st.total}건) · 사유 계수 총 <b data-testid="banner-reason-total">${st.reasonTotal}</b>건</small>
+      </div>
+      <a class="btn btn-outline btn-sm" href="#/staff/${encodeURIComponent(staff.id)}" data-testid="list-teacher-profile-link">${icon('org', 14)} 교사 프로필</a>
+    </div>
+    <div class="att-reason-grid compact" data-testid="list-teacher-reasons">
+      ${ATT_REASONS.map(r => `<span class="att-reason-tile ${st.reasons[r] ? '' : 'zero'}" data-testid="banner-reason-${escAttr(r)}" data-count="${st.reasons[r]}"><span>${esc(r)}</span><b>${st.reasons[r]}건</b></span>`).join('')}
+    </div>
+  </section>`;
+}
+
+/* ---------- 출결 입력 화면 (#/attendance) ---------- */
+function renderAttendanceView() {
+  const me = state.me;
+  const date = state.attDate || attDefaultSelection().date;
+  const service = state.attService || attDefaultSelection().service_type;
+  const visible = state.students.filter(s => canViewStudent(me, s));
+  const chipInfo = attChipDates(date);
+  const period = state.attPeriod || 'month';
+  const range = attPeriodRange(period, date);
+  const scopeStudents = attViewerScopeStudents();
+  const scopeIds = new Set(scopeStudents.map(s => s.id));
+  const stats = attStats(state.attendance.filter(r => scopeIds.has(r.student_id) && r.date >= range.start && r.date <= range.end));
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.department} 담당` : '';
+  const savedCount = visible.filter(s => attFindRecord(s.id, date, service)).length;
+
+  const scopeLinks = [];
+  if (isManagerUp(me)) {
+    state.org.grades.forEach(g => { if (canViewGradeProfile(me, g)) scopeLinks.push({ type: 'grade', name: g }); });
+    state.org.departments.forEach(d => { if (canViewDeptProfile(me, d)) scopeLinks.push({ type: 'dept', name: d }); });
+  } else if (me.role === '교사' && me.department && canViewDeptProfile(me, me.department)) {
+    scopeLinks.push({ type: 'dept', name: me.department });
+  } else if (me.role === '주교사' && me.grade && canViewGradeProfile(me, me.grade)) {
+    scopeLinks.push({ type: 'grade', name: me.grade });
+  }
+
+  const rows = visible.map(s => {
+    const rec = attFindRecord(s.id, date, service);
+    return `
+    <div class="att-row ${rec ? 'saved' : ''}" data-testid="att-row-${escAttr(s.id)}" data-student-id="${escAttr(s.id)}">
+      <div class="att-row-who">
+        ${avatarHTML(s.name, s.photo_url, 40)}
+        <div class="att-row-name">
+          <b>${esc(s.name)}</b>
+          <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
+        </div>
+      </div>
+      <div class="att-status-btns" role="group" aria-label="${escAttr(s.name)} 출결 상태 선택">
+        ${ATT_STATUSES.map(st => `<button type="button" class="att-status-btn att-btn-${ATT_STATUS_CLASS[st]} ${rec && rec.status === st ? 'selected' : ''}" data-action="att-status" data-student-id="${escAttr(s.id)}" data-status="${escAttr(st)}" aria-pressed="${!!(rec && rec.status === st)}" data-testid="att-status-${escAttr(s.id)}-${escAttr(st)}">${esc(st)}</button>`).join('')}
+      </div>
+      <div class="att-row-state" data-testid="att-state-${escAttr(s.id)}">
+        ${rec
+          ? (rec.status === ATT_MAIN_STATUS
+            ? `<span class="att-saved-chip present">${icon('check', 12)} 저장됨 · 본예배</span>`
+            : `<span class="att-saved-chip ${ATT_STATUS_CLASS[rec.status]}">${icon('check', 12)} 저장됨 · ${esc(rec.reason || '사유 없음')}${rec.memo ? ` · ${esc(rec.memo)}` : ''}</span>`)
+          : `<span class="att-unsaved-chip">미기록</span>`}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `
+  <div class="page att-page" data-testid="attendance-view">
+    <div class="page-head">
+      <div>
+        <h1>주일 · 수요예배 출결</h1>
+        <p>2026년 12월부터의 주일·수요예배 출결을 기록합니다. <b>본예배</b>는 클릭 즉시 저장되고, 나머지 4개 상태는 사유·메모를 입력한 뒤 저장됩니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('students', 15)} 담당 학생 <b>${visible.length}</b>명</span>
+        <span class="stat-chip">${icon('checkSquare', 15)} 기록 완료 <b data-testid="att-saved-count">${savedCount}</b> / ${visible.length}명</span>
+      </div>
+    </div>
+    ${scopeLinks.length ? `<div class="att-scope-links" data-testid="att-scope-links">${scopeLinks.map(l => `<a class="att-scope-link" href="#/${l.type}/${encodeURIComponent(l.name)}" data-testid="att-scope-link-${l.type}-${escAttr(l.name)}">${icon(l.type === 'dept' ? 'org' : 'students', 13)} ${esc(l.name)} ${l.type === 'dept' ? '부서' : '학년'} 프로필</a>`).join('')}</div>` : ''}
+
+    <section class="att-picker" data-testid="att-picker">
+      <div class="att-picker-row">
+        <div class="field att-date-field">
+          <label for="att-date-input">예배 날짜</label>
+          <input type="date" id="att-date-input" class="text-input" value="${escAttr(date)}" min="${ATT_START_DATE}" data-testid="att-date-input">
+        </div>
+        <div class="att-service-field">
+          <span class="field-label">예배 구분</span>
+          <div class="att-service-toggle" role="group" aria-label="예배 구분">
+            ${ATT_SERVICE_TYPES.map(t => `<button type="button" class="att-service-btn ${service === t ? 'active' : ''}" data-action="att-service" data-service="${t}" aria-pressed="${service === t}" data-testid="att-service-${t}">${t}예배</button>`).join('')}
+          </div>
+        </div>
+        <div class="att-current-chip" data-testid="att-current-label">${icon('checkSquare', 14)} ${esc(date)} · ${esc(service)}예배</div>
+      </div>
+      <div class="att-chips-wrap">
+        <span class="att-chips-label">${chipInfo.year}년 ${chipInfo.month}월 주일·수요일 빠른 선택</span>
+        <div class="att-quick-chips" data-testid="att-quick-chips">
+          ${chipInfo.dates.map(c => `<button type="button" class="att-chip ${c.date === date && c.service_type === service ? 'active' : ''}" data-action="att-chip" data-date="${c.date}" data-service="${c.service_type}" data-testid="att-chip-${c.date}-${c.service_type}">${Number(c.date.slice(5, 7))}/${Number(c.date.slice(8, 10))} (${c.service_type === '주일' ? '일' : '수'}) ${c.service_type}</button>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="att-summary" data-testid="att-summary">
+      <div class="att-summary-head">
+        <div>
+          <h2>출석률 요약 <span class="att-scope-chip" data-testid="att-scope-chip">${esc(scopeTitle)}</span></h2>
+          <p>기준일 ${esc(date)} · ${esc(attPeriodLabel(period, date))} · 출석률 = 본예배 / 전체 기록</p>
+        </div>
+        <div class="att-rate-big" data-testid="att-summary-rate">
+          <b>${stats.total ? fmtRate(stats.mainRate) : '–'}</b>
+          <small>본예배 ${stats.counts[ATT_MAIN_STATUS]} / 전체 ${stats.total}건</small>
+        </div>
+      </div>
+      <div class="att-period-tabs" role="tablist" aria-label="출석률 기간 전환">
+        ${ATT_PERIODS.map(p => `<button type="button" class="att-period-tab ${period === p.id ? 'active' : ''}" data-action="att-period" data-period="${p.id}" role="tab" aria-selected="${period === p.id}" data-testid="att-period-${p.id}">${p.label}</button>`).join('')}
+      </div>
+      <div class="att-summary-body" data-testid="att-summary-body">${renderAttDistribution(stats, 'att-summary')}</div>
+    </section>
+
+    <section class="att-roster" data-testid="att-roster">
+      <header class="att-roster-head">
+        <h2>학생별 출결 <span class="att-roster-date" data-testid="att-roster-date">${esc(date)} · ${esc(service)}예배</span></h2>
+        <span class="att-roster-hint">${icon('info', 13)} 본예배 = 즉시 저장 · 나머지 4개 = 사유 7종 + 메모</span>
+      </header>
+      <div class="att-rows">${rows || '<p class="att-empty">담당 범위 안에 학생이 없습니다.</p>'}</div>
+    </section>
+  </div>`;
+}
+
+function openAttReasonModal(studentId, status) {
+  const s = studentById(studentId);
+  if (!s) return;
+  const rec = attFindRecord(studentId, state.attDate, state.attService);
+  const preReason = rec && rec.status === status && ATT_REASONS.includes(rec.reason) ? rec.reason : '';
+  const preMemo = rec && rec.status === status ? (rec.memo || '') : '';
+  state.attModal = { studentId, status, reason: preReason, memo: preMemo };
+  modalOpen(`
+    <div class="modal-head"><h2>출결 사유 · 메모</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message"><b>${esc(s.name)}</b> · ${esc(state.attDate)} ${esc(state.attService)}예배 → ${renderAttBadge(status)}</p>
+    <form class="modal-form" data-form="att-reason" data-testid="att-reason-form" novalidate>
+      <div class="field">
+        <label>사유 선택 <span class="req">*</span></label>
+        <div class="att-reason-picks" role="group" aria-label="사유 선택">
+          ${ATT_REASONS.map(r => `<button type="button" class="att-reason-pick ${preReason === r ? 'selected' : ''}" data-action="att-reason-pick" data-reason="${escAttr(r)}" aria-pressed="${preReason === r}" data-testid="att-reason-${escAttr(r)}">${esc(r)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="field">
+        <label for="att-memo">메모 <small>(선택 입력 · 200자 이하)</small></label>
+        <textarea id="att-memo" class="text-input att-memo" rows="2" maxlength="200" placeholder="예: 감기 몸살, 가족 행사 참석" data-testid="att-memo">${esc(preMemo)}</textarea>
+      </div>
+      <div class="login-error" id="att-reason-error" role="alert" hidden data-testid="att-reason-error"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="att-reason-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="att-reason-save">${icon('check', 15)} 저장</button>
+      </div>
+    </form>`);
+}
+
+function showAttReasonError(msg) {
+  const el = document.getElementById('att-reason-error');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+function pickAttReason(reason) {
+  if (!state.attModal) return;
+  state.attModal.reason = reason;
+  document.querySelectorAll('.att-reason-pick').forEach(b => {
+    const sel = b.dataset.reason === reason;
+    b.classList.toggle('selected', sel);
+    b.setAttribute('aria-pressed', String(sel));
+  });
+  showAttReasonError('');
+}
+
+async function saveAttendanceRecord(record) {
+  if (state.attSaving) return null;
+  state.attSaving = true;
+  try {
+    const res = await Api.saveAttendance(state.token, record);
+    if (Array.isArray(res.attendance)) {
+      state.attendance = res.attendance;
+    } else if (res.record) {
+      const i = state.attendance.findIndex(r => r.id === res.record.id);
+      if (i >= 0) state.attendance[i] = res.record; else state.attendance.push(res.record);
+    }
+    return res.record || null;
+  } catch (err) {
+    handleApiError(err, '출결을 저장하지 못했습니다.');
+    return null;
+  } finally {
+    state.attSaving = false;
+  }
+}
+
+async function handleAttStatusClick(studentId, status) {
+  const s = studentById(studentId);
+  if (!s) return;
+  if (status !== ATT_MAIN_STATUS) { openAttReasonModal(studentId, status); return; }
+  const rec = await saveAttendanceRecord({ student_id: studentId, date: state.attDate, service_type: state.attService, status, reason: '', memo: '' });
+  if (rec) {
+    toast(`${s.name} — ${status}로 저장했습니다.`, 'success');
+    render();
+  }
+}
+
+async function handleAttReasonSave(form) {
+  const m = state.attModal;
+  if (!m) return;
+  const memoEl = document.getElementById('att-memo');
+  const memo = memoEl ? memoEl.value.trim() : '';
+  showAttReasonError('');
+  if (!ATT_REASONS.includes(m.reason)) { showAttReasonError('사유를 선택해 주세요. (병가·타지·가정행사·유약·학업·장결·선입교 중 하나)'); return; }
+  if (memo.length > 200) { showAttReasonError('메모는 200자 이하로 입력해 주세요.'); return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  const rec = await saveAttendanceRecord({ student_id: m.studentId, date: state.attDate, service_type: state.attService, status: m.status, reason: m.reason, memo });
+  if (rec) {
+    const s = studentById(m.studentId);
+    state.attModal = null;
+    closeModal();
+    toast(`${s ? s.name + ' — ' : ''}${rec.status}(${rec.reason}) 저장했습니다.`, 'success');
+    render();
+  } else if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = `${icon('check', 15)} 저장`;
+  }
+}
+
+/* ---------- 교사 / 주교사 프로필 화면 (#/staff/{id}) — 사유별 계수 + 출석률 ---------- */
+function renderStaffProfileView() {
+  const target = state.staff.find(s => s.id === state.currentStaffId);
+  const me = state.me;
+  if (!target || !isStaffInViewerScope(me, target)) {
+    return `<div class="page"><div class="empty-state"><b>조회 범위 밖입니다.</b><a class="btn btn-outline btn-sm" href="#/org">조직도로</a></div></div>`;
+  }
+  const info = staffScopeInfo(target);
+  const scopeStudents = attStaffScopeStudents(target);
+  const records = attRecordsForStudents(scopeStudents.map(s => s.id));
+  const anchor = attAnchorYmd();
+  const key = `staff:${target.id}`;
+  const period = state.attProfilePeriod[key] || 'month';
+  const range = attPeriodRange(period, anchor);
+  const stats = attStats(records.filter(r => r.date >= range.start && r.date <= range.end));
+  const allStats = attStats(records);
+  const scopeName = info.type === 'dept' ? target.department : info.type === 'grade' ? target.grade : '전체';
+  const scopeKind = info.type === 'dept' ? '부서' : info.type === 'grade' ? '학년' : '';
+  const periodLabel = attPeriodLabelOf(period);
+  return `
+  <div class="page att-scope-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <div class="profile-actions">
+        <button type="button" class="btn btn-outline btn-sm" data-action="staff-to-students" data-id="${escAttr(target.id)}" data-testid="staff-students-btn">${icon('students', 15)} 담당 학생 목록</button>
+      </div>
+    </div>
+    <article class="teacher-profile-card" data-testid="teacher-profile-card">
+      <header class="teacher-profile-head">
+        ${avatarHTML(target.name, '', 64)}
+        <div class="teacher-profile-title">
+          <div class="profile-name-row">
+            <h1 data-testid="staff-profile-name">${esc(target.name)}</h1>
+            <span class="role-badge role-${roleClass(target.role)}">${esc(target.role)}</span>
+            ${target.id === me.id ? '<span class="me-chip">나</span>' : ''}
+          </div>
+          <p class="profile-sub">${esc(info.scope)} · 담당 학생 ${scopeStudents.length}명</p>
+        </div>
+        <div class="att-rate-big"><b data-testid="tp-rate-overall">${allStats.total ? fmtRate(allStats.mainRate) : '–'}</b><small>전체 기간 본예배 ${allStats.counts[ATT_MAIN_STATUS]} / ${allStats.total}건</small></div>
+      </header>
+      <h3 class="att-sub-title">${esc(scopeName)} ${esc(scopeKind)} 출석률</h3>
+      ${renderRateCards('tp', records, anchor)}
+      ${renderAttPeriodTabs('tp', key, period)}
+      <p class="att-period-caption">${periodLabel} · ${esc(attPeriodLabel(period, anchor))} · 출석률 = 본예배 / 전체 기록</p>
+      <div class="att-panels">
+        <div class="att-panel">
+          <h3 class="att-panel-title">출결 분포 <small>${periodLabel}</small></h3>
+          ${renderAttDistribution(stats, 'tp')}
+        </div>
+        <div class="att-panel">${renderReasonCounts(stats, 'tp', `사유별 계수 (${periodLabel})`)}</div>
+      </div>
+    </article>
+  </div>`;
+}
+
+/* ---------- 학년 / 부서 프로필 화면 (#/grade/{name} · #/dept/{name}) ---------- */
+function renderScopeProfileView(type, name) {
+  const isDept = type === 'dept';
+  const me = state.me;
+  const allowed = isDept ? canViewDeptProfile(me, name) : canViewGradeProfile(me, name);
+  if (!allowed) {
+    return `<div class="page"><div class="empty-state"><b>조회 범위 밖입니다.</b><a class="btn btn-outline btn-sm" href="#/org">조직도로</a></div></div>`;
+  }
+  const prefix = isDept ? 'dept' : 'grade';
+  const students = state.students.filter(s => (isDept ? s.department : s.grade) === name);
+  const records = attRecordsForStudents(students.map(s => s.id));
+  const anchor = attAnchorYmd();
+  const key = `${type}:${name}`;
+  const period = state.attProfilePeriod[key] || 'month';
+  const range = attPeriodRange(period, anchor);
+  const stats = attStats(records.filter(r => r.date >= range.start && r.date <= range.end));
+  const allStats = attStats(records);
+  const staffList = state.staff.filter(m => (isDept ? (m.role === '교사' && m.department === name) : (m.role === '주교사' && m.grade === name)) && isStaffInViewerScope(me, m)).sort(sortStaff);
+  const periodLabel = attPeriodLabelOf(period);
+  const monthRange = attPeriodRange('month', anchor);
+  return `
+  <div class="page att-scope-page" data-testid="${prefix}-profile-view" data-scope-name="${escAttr(name)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <span class="group-badge ${isDept ? 'external' : 'internal'}">${isDept ? '부서 프로필' : '학년 프로필'}</span>
+    </div>
+    <article class="scope-profile-card">
+      <header class="scope-profile-head">
+        <span class="scope-profile-icon">${icon(isDept ? 'org' : 'students', 24)}</span>
+        <div class="scope-profile-title">
+          <h1 data-testid="${prefix}-profile-name">${esc(name)}</h1>
+          <p>${isDept ? '부서' : '학년'} · 학생 ${students.length}명 · 담당 ${staffList.length ? staffList.map(s => esc(s.name) + ' ' + esc(s.role)).join(', ') : '미지정'}</p>
+        </div>
+        <div class="att-rate-big"><b data-testid="${prefix}-rate-overall">${allStats.total ? fmtRate(allStats.mainRate) : '–'}</b><small>전체 기간 본예배 ${allStats.counts[ATT_MAIN_STATUS]} / ${allStats.total}건</small></div>
+      </header>
+      ${renderRateCards(prefix, records, anchor)}
+      ${renderAttPeriodTabs(prefix, key, period)}
+      <p class="att-period-caption">${periodLabel} · ${esc(attPeriodLabel(period, anchor))} · 출석률 = 본예배 / 전체 기록</p>
+      <div class="att-panels">
+        <div class="att-panel">
+          <h3 class="att-panel-title">출결 분포 <small>${periodLabel}</small></h3>
+          ${renderAttDistribution(stats, prefix)}
+        </div>
+        <div class="att-panel">${renderReasonCounts(stats, prefix, `사유별 계수 (${periodLabel})`)}</div>
+      </div>
+    </article>
+    ${staffList.length ? `<section class="scope-staff-section" data-testid="${prefix}-staff-section">
+      <h2>${isDept ? '부서 담당 교사' : '학년 주교사'} 프로필</h2>
+      <div class="scope-staff-cards">
+        ${staffList.map(m => {
+          const sInfo = staffScopeInfo(m);
+          const sRecords = attRecordsForStudents(attStaffScopeStudents(m).map(x => x.id));
+          const sAll = attStats(sRecords);
+          return `<a class="att-staff-card" href="#/staff/${encodeURIComponent(m.id)}" data-testid="${prefix}-staff-link-${escAttr(m.name)}">
+            ${avatarHTML(m.name, '', 42)}
+            <span class="att-staff-card-body"><b>${esc(m.name)} <span class="role-badge role-${roleClass(m.role)}">${esc(m.role)}</span></b><small>${esc(sInfo.scope)} · 사유 계수 ${sAll.reasonTotal}건 · 본예배 출석률 ${sAll.total ? fmtRate(sAll.mainRate) : '–'}</small></span>
+            ${icon('chevron', 16, 'chev')}
+          </a>`;
+        }).join('')}
+      </div>
+    </section>` : ''}
+    <section class="att-profile-students" data-testid="${prefix}-students">
+      <h3>학생별 출석 <small>이번 달 기준 · ${esc(attPeriodLabel('month', anchor))}</small></h3>
+      <div class="att-mini-students">
+        ${students.map(s => {
+          const recs = attRecordsByStudent(s.id).filter(r => r.date >= monthRange.start && r.date <= monthRange.end);
+          const st = attStats(recs);
+          const rec = attFindRecord(s.id, state.attDate || attDefaultSelection().date, state.attService || attDefaultSelection().service_type);
+          return `<button type="button" class="att-mini-student" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="${prefix}-student-${escAttr(s.id)}">
+            ${avatarHTML(s.name, s.photo_url, 36)}
+            <span class="att-mini-student-body"><b>${esc(s.name)}</b><small>${esc(s.grade)} · ${esc(s.department)}</small></span>
+            <span class="att-mini-student-rate"><b>${st.total ? fmtRate(st.mainRate) : '–'}</b><small>본예배 ${st.counts[ATT_MAIN_STATUS]}/${st.total}</small></span>
+            ${rec ? renderAttBadge(rec.status) : '<span class="att-unsaved-chip">미기록</span>'}
+          </button>`;
+        }).join('') || '<p class="att-empty">소속 학생이 없습니다.</p>'}
+      </div>
+    </section>
+  </div>`;
+}
+
+/* =========================================================
    16. 이벤트 위임
    ========================================================= */
 document.addEventListener('click', (e) => {
@@ -2310,6 +3148,14 @@ document.addEventListener('click', (e) => {
       case 'sheet-save-modal': handleSheetSave(true); break;
       case 'sheet-demo-modal': handleSheetDemo(); break;
       case 'demo-reset': handleDemoReset(); break;
+      /* 출결 */
+      case 'att-chip': state.attDate = el.dataset.date; state.attService = el.dataset.service; render(); break;
+      case 'att-service': state.attService = el.dataset.service; render(); break;
+      case 'att-period': state.attPeriod = el.dataset.period; render(); break;
+      case 'att-status': handleAttStatusClick(el.dataset.studentId, el.dataset.status); break;
+      case 'att-reason-pick': pickAttReason(el.dataset.reason); break;
+      case 'att-profile-period': state.attProfilePeriod = { ...state.attProfilePeriod, [el.dataset.key]: el.dataset.period }; render(); break;
+      case 'staff-to-students': handleOpenStaff(el.dataset.id); break;
       default: break;
     }
     return;
@@ -2325,6 +3171,7 @@ document.addEventListener('submit', (e) => {
   else if (form.id === 'student-form') handleSaveStudent(e);
   else if (form.dataset.form === 'org-add') handleOrgAdd(form);
   else if (form.dataset.form === 'staff-save') handleStaffSave(form);
+  else if (form.dataset.form === 'att-reason') handleAttReasonSave(form);
   else if (form.dataset.form === 'gate-password') handleGatePasswordChange(form);
 });
 
@@ -2341,6 +3188,16 @@ document.addEventListener('change', (e) => {
   if (t.id === 'filter-grade') { state.filters.grade = t.value; updateListGrid(); }
   else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
   else if (t.id === 'photo-input') handlePhotoSelected(e);
+  else if (t.id === 'att-date-input') {
+    const v = t.value;
+    if (!parseYmd(v)) return;
+    if (v < ATT_START_DATE) { toast('출결 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
+    state.attDate = v;
+    const d = parseYmd(v);
+    if (d && d.getDay() === 0) state.attService = '주일';
+    else if (d && d.getDay() === 3) state.attService = '수요';
+    render();
+  }
   else if (t.id === 'm-role') {
     const v = t.value;
     const gf = document.getElementById('staff-grade-field');
