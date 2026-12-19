@@ -85,6 +85,7 @@
    - 프로필 사진(아바타), 이름·학년·부서, 학교·생년월일·핸드폰번호·동아리
    - **출석 현황**: 주간·월간·분기·연간 출석률 카드 4장(본예배 / 전체 기록)과 최근 주일·수요 출결 내역(날짜·예배·상태·사유·메모)
    - **내적 7각형 레이더 + 외적 7각형 레이더** (1~5점 눈금, 항목별 라벨, 평균 점수, 점수 막대 목록)
+   - **맨 하단 `📁 이전 학년 기록 (N건)`** — 진급·학기 중 이동으로 쌓인 `archives` 스냅샷을 보여 주는 **기본 접힘 아코디언**입니다. 클릭해 펼치면 이전 학년·부서 당시의 내·외적 평균/14개 점수, 당시 출석률·5상태 건수·사유 7종 계수·최근 내역을 참고할 수 있습니다. (기록이 없으면 섹션을 숨김 · 데모 샘플 최시우에게 1학년 시절 기록 1건 미리 포함)
    - **정보 수정**: 기본 정보 입력 + 14개 항목 **1~5점 탭 버튼**. 누르면 레이더 차트와 평균이 **실시간**으로 갱신되고, 저장 시 시트/데모에 반영됩니다.
    - **사진 업로드**: `<input type="file" accept="image/*">` → Canvas로 **정사각형 400px JPEG(품질 0.85)** 리사이즈 후 저장.
      - 데모 모드: DataURL을 `photo_url`에 저장
@@ -102,6 +103,10 @@
 6. **관리 (`#/admin`, 서무 전용 — 다른 직책에는 메뉴 자체가 숨겨짐)**
    - **학년 · 부서 관리**: 추가 / 이름 변경(소속 학생·담당 인원에 자동 연쇄 반영) / 삭제(학생·담당자가 소속된 항목은 삭제 차단)
    - **조직 인원 관리**: 구성원 추가·수정(이름, 직책, 담당 학년/부서, PIN) · 삭제. PIN은 저장 후 다시 표시되지 않습니다.
+   - **조직 배치 (`#/admin/placement`)**: 서무 전용 학생 일괄 진급 · 학기 중 이동 · 예약.
+     - **배치 모드 2종**: ① **새 학년 진급** — `이전 학년 기록 아카이브 후 새 학년으로 시작`(학년이 바뀌면 기본 ON)으로 직전 소속·내·외적 14개 점수/평균·출결 요약(전체/본예배/대체/영상/결석·출석률·사유 7종 계수·최근 내역)을 `archives`에 스냅샷 저장, 기존 출결은 `archived=true`로 분리해 새 학년 출석률을 0부터 시작하고 점수는 기본 3점으로 초기화(선택 해제 가능). ② **학기 중 이동** — 적용 기준일(`effectiveDate`) 이전 출결은 원래 학년·부서 그대로 보존(이전 부서·학년 통계 유지), 기준일 이후 출결과 새 기록만 새 소속으로 반영하며 점수는 유지되고 `type:'transfer'` 이력 1건을 남깁니다.
+     - **학생별 자유 선택**: 현재 학년/부서 필터 + 이름 검색, `전체 선택 / 해제`와 행별 체크박스, 목표 학년·부서를 자유롭게 지정(부서 통째 이동 아님).
+     - **📅 배치 예약 (`scheduled_placements`)**: 적용 예정일이 미래이거나 `📅 예약 등록`을 누르면 `pending`으로 저장됩니다. 예정일이 되면 **접속할 때 자동 실행**(`login`/`getData`/데모 데이터 로드 시 `processDuePlacements_`)되고, 매일 새벽 **00:05 KST 자동 트리거**(`runScheduledPlacements` · `setupDemoSheets()`에서 중복 없이 등록)가 2중 안전장치로 실행합니다. 하단 **📅 배치 예약 목록**에서 대기 중 예약의 `지금 바로 실행` · `취소`와 완료 이력을 볼 수 있습니다.
    - **시트 연동**: 현재 모드, Apps Script 웹 앱 URL 입력, 연결 테스트, 저장하고 시트 모드로 전환 / 데모 모드로 되돌리기, 준비 순서 안내, 데모 초기화
    - **보안 설정**: 웹 입구 잠금 현황과 **웹 입장 비밀번호 변경** 폼(새 비밀번호 + 확인, 4~20자). 서무만 변경할 수 있습니다. 데모 모드에서는 현재 데모 입장 비밀번호를 함께 보여 주고, 시트 모드에서는 스크립트 속성 `ORG_GATE_PASSWORD`에 저장됩니다.
 
@@ -195,6 +200,31 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
 - 같은 `(date, service_type, student_id)` 조합은 한 건으로 유지되며 다시 저장하면 덮어씁니다.
 - `setupDemoSheets()` 실행 시 2026-12-02(수) · 12-06(주일) · 12-09(수) · 12-13(주일) · 12-16(수) 5개 예배 × 6명(사랑부 5명 + 격리 확인용 소망부 강도윤 1명) = 30건의 샘플 출결이 채워집니다. (5개 상태·7개 사유가 모두 한 번 이상 등장)
 - 학년·부서 이름을 바꾸면 출결 시트의 `grade`/`department` 스냅샷도 함께 바뀌고, 학생을 삭제하면 그 학생의 출결 행도 정리됩니다.
+- 출결 집계는 기록 스냅샷(`grade`/`department`) 기준이라 학기 중 이동 후에도 이전 부서·학년의 과거 출결 통계가 보존됩니다.
+- `archived` 열은 진급 아카이브를 처음 실행할 때 자동으로 추가되며, `archived=true` 행(이전 학년 기록)은 현재 출석률·사유 계수에서 제외됩니다.
+
+**`archives`** — 이전 학년 아카이브(`promotion`) · 학기 중 이동(`transfer`) 스냅샷
+
+```
+id, type, kind, student_id, student_name, grade, department, next_grade, next_department,
+effective_date, archived_at, archived_by, scores, internal_avg, external_avg, total_avg,
+attendance_total, attendance_main, attendance_alt, attendance_video, attendance_absent, attendance_rate,
+attendance_reasons, attendance_recent, attendance_from, attendance_to
+```
+
+- `type`: `promotion`(진급) | `transfer`(학기 중 이동) · `effective_date`: 이동 기준일(transfer)
+- `scores`: 내·외적 14개 점수 JSON · `attendance_reasons`: 사유 7종 계수 JSON · `attendance_recent`: 최근 출결 5건 JSON
+- `setupDemoSheets()` 시 2학년 최시우의 1학년 시절 샘플 1건이 들어 있으며, 학생을 삭제하면 그 학생의 아카이브 행도 정리됩니다.
+
+**`scheduled_placements`** — 조직 배치 예약
+
+```
+id, status, mode, effective_date, student_ids, student_names, target_grade, target_department,
+archive_records, reset_scores, sync_attendance, created_at, created_by, executed_at, executed_by, result_summary
+```
+
+- `status`: `pending` | `completed` · `student_ids`/`student_names`는 JSON 배열
+- 예정일(`effective_date`)이 오늘(KST) 이하인 `pending` 예약은 `login`/`getData` 또는 일일 트리거 `runScheduledPlacements()`에서 자동 실행되어 `status='completed'`, `executed_at`이 기록됩니다.
 
 ### Apps Script API (`doPost`, JSON)
 
@@ -205,8 +235,8 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
 | `ping` | — | 연결 확인 (`{ok, service, version}`) |
 | `verifyGatePassword` | `password` | 웹 입구 잠금 확인. 일치하면 `{ok, gateToken}` (HMAC 서명, 30분 유효). 틀리면 `bad_gate` |
 | `updateGatePassword` | `token`, `newPassword` | 서무 전용. 스크립트 속성 `ORG_GATE_PASSWORD` 변경(4~20자). 기존 `gateToken`은 자동 무효화 |
-| `login` | `name`, `pin`, `gateToken` | 로그인 → `{ok, token, me, org, staff, students, attendance}` (권한 필터 적용). `gateToken`이 없거나 무효면 `gate_locked` |
-| `getData` | `token` | 최신 조직·인원·학생·출결(권한 필터) |
+| `login` | `name`, `pin`, `gateToken` | 로그인 → `{ok, token, me, org, staff, students, attendance, archives, (서무) scheduledPlacements}` (권한 필터 적용). `gateToken`이 없거나 무효면 `gate_locked`. 로그인 시 예정일 도래 배치 예약 자동 실행 |
+| `getData` | `token` | 최신 조직·인원·학생·출결·아카이브(권한 필터) + 서무 `scheduledPlacements`. 예정일 도래 배치 예약 자동 실행 |
 | `getAttendance` | `token` | 출결만 조회 → `{ok, attendance}` (권한 밖 학생 출결은 응답에서 완전 제외) |
 | `saveAttendance` | `token`, `attendance` (`student_id`, `date`, `service_type`, `status`, `reason`, `memo`) | 출결 저장(같은 날짜·예배·학생은 덮어쓰기) → `{ok, record, attendance}`. 교사는 자기 부서, 주교사는 자기 학년 학생만 가능(`forbidden`). `본예배`는 사유 없이 저장, 나머지 상태는 7개 사유 필수(`bad_request`) |
 | `saveStudent` | `token`, `student` | 학생 추가(신규) 또는 수정 → `{ok, student}` |
@@ -215,6 +245,10 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
 | `orgConfig` | `token`, `op`(`add`/`rename`/`delete`), `type`(`grade`/`department`), `name`, `newName` | 서무 전용. 이름 변경은 학생·구성원에 연쇄 반영 |
 | `saveStaff` | `token`, `staff` (`id` 있으면 수정, `pin` 비우면 유지) | 서무 전용 |
 | `deleteStaff` | `token`, `id` | 서무 전용 |
+| `batchAssignStudents` | `token`, `studentIds`, `targetGrade`, `targetDepartment`, `mode`(`promote`/`transfer`), `archiveRecords`, `resetScores`, `syncAttendance`, `effectiveDate` | **서무 전용** 학생 일괄 진급·조직 배치·학기 중 이동. 교사·주교사·과장은 `forbidden`. 진급 아카이브(`promote`+`archiveRecords`)는 이전 학년 스냅샷을 `archives`에 남기고 기존 출결을 `archived=true`로 분리·점수 3점 초기화(기본). `transfer`는 `effectiveDate` 이전 출결을 보존하고 이후만 새 소속으로 갱신·점수 유지·`archives`에 `transfer` 1건 기록 |
+| `schedulePlacement` | `token`, (`batchAssignStudents`와 같은 payload + `effectiveDate`) | **서무 전용** 배치 예약을 `scheduled_placements`에 `pending`으로 저장 → `scheduledPlacementId` 반환 |
+| `cancelScheduledPlacement` | `token`, `id` | **서무 전용** `pending` 예약 취소(행 삭제) |
+| `runScheduledPlacement` | `token`, `id` | **서무 전용** 대기 예약을 예정일과 무관하게 지금 바로 실행하고 `completed`로 이동 |
 | `doGet` | — | 서비스 상태 JSON (`org-hr-api`) |
 
 오류 응답: `{ ok:false, error:'bad_credentials' | 'gate_locked' | 'bad_gate' | 'same_password' | 'forbidden' | 'unauthorized' | 'in_use' | 'duplicate' | 'bad_request' | 'too_many_attempts' | … , message:'…' }`
@@ -235,7 +269,7 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
 
 `tmp/org_hr_verify/`의 스크립트로 로컬 HTTP 서버를 띄워 검증했습니다.
 
-- **UI 검증 (`verify_ui.py`) — 298개 항목 통과, 콘솔/런타임 에러 0건** (기존 187개 항목 전부 유지 + 출결·출석률·교사 프로필 111개 항목 추가)
+- **UI 검증 (`verify_ui.py`) — 390개 항목 통과, 콘솔/런타임 에러 0건** (기존 298개 항목 전부 유지 + 조직 배치·진급 아카이브·학기 중 이동·예약·이전 학년 기록 92개 항목 추가)
   - **웹 입구 잠금 (Gate Lock)** — 별도 컨텍스트에서 `#/admin` 해시로 첫 로드해도 게이트 화면만 렌더링(로그인/조직도/관리 화면·구성원 이름·PIN·학생 데이터 미노출, 앱 상태 빈 값), 해시 변경·저장된 로그인 세션이 있어도 게이트 전에는 차단, 빈 비번/틀린 비번 인라인 오류 + 게이트 유지 + `sessionStorage` 미저장, 새로고침 후에도 미통과 유지, 게이트 화면에서도 시트 연동 설정 모달 열기·닫기 가능(잘못된 URL로 막혔을 때 복구 경로), 올바른 비번 `1234` 통과 → 로그인 화면 진입 + `sessionStorage`(`org_hr_gate_v1`) 저장, 같은 탭 새로고침 시 통과 유지·세션 복귀
   - **서무 보안 설정** — `관리 → 보안 설정` 탭: 현재 데모 입장 비밀번호 표시, 4자 미만/확인 불일치/현재와 같은 비번 인라인 오류, 비밀번호 변경 성공 토스트 + `localStorage` 저장, 헤더 **잠금 버튼**으로 즉시 재잠금(로그인 세션·입장 통과 해제), 변경 후 옛 비번 `1234` 거부·새 비번 `2468`로만 통과, 새 비번으로 재로그인 후 `1234`로 복구
   - **시트 모드(Apps Script 응답 route 모의)** — 시트 URL 저장 시 게이트 재잠금(데모 `1234` 힌트 숨김), `verifyGatePassword` API 호출·서버 오류 표시, 통과 후 시트 로그인 화면, `login` 요청에 `gateToken` 동봉, `gate_locked` 응답 시 게이트로 되돌림, 데모 복귀 시 게이트 재잠금
@@ -247,10 +281,14 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
   - **교사·주교사 프로필 사유 계수** — 부서/학년 프로필·교사 프로필(`#/staff/{id}`)·학생 목록 상단 교사 배너에서 사유별 **건수** 타일 7개(비율 아님): 사랑부(한지민 교사) 병가2·타지1·가정행사1·유약1·학업2·장결1·선입교1 총 9건, 1학년(정하늘 주교사) 학업2·타지1·가정행사1 총 4건, 2학년 총 7건; 기간 탭(주간·월간·분기·연간)에 따라 분포·사유 계수 갱신
   - **출결 권한 격리** — 교사 한지민: 출결 로스터 사랑부 5명만(소망부 강도윤 미노출), 사랑부 외 출결 저장 시 `forbidden`, `#/staff/오세훈`·`#/dept/소망부`·`#/grade/1학년` 직접 접근 시 조직도로 리다이렉트, `state.attendance`에 S06 없음; 주교사 정하늘: 1학년 3명만·`#/dept/사랑부`·`#/grade/2학년` 차단; 서무: 6명 전체·소망부 저장 가능
   - **출결 모바일 390×844** — 하단 내비게이션 `출결` 탭(교사 3개), 출결 화면·사유 모달·학생/교사/부서 프로필 가로 넘침 없음, 상태 버튼 터치 크기(≥ 40×38px), 모바일에서 사유·메모 저장 및 본예배 즉시 저장
-- **Code.gs 로직 검증 (`test_gas.py`, Apps Script 서비스 모의 객체) — 135개 항목 통과**
+  - **조직 배치 (`#/admin/placement`, 서무 전용)** — 서브탭 5개(조직 배치 3번째), 학년·부서 필터 + 이름 검색, 전체 선택/해제·행 체크박스, 목표 학년·부서 자유 지정. 1학년 3명 → 2학년 진급 시 아카이브 자동 기본 ON·점수 초기화 활성·출결 동기화 비활성, 적용 후 아카이브 3건 생성(점수 3점 초기화 · S01 출결 5행 `archived=true` · 활성 출결 0건으로 출석률 리셋). **학기 중 이동**(기준일 2026-12-10, 최시우→소망부): 12-02·12-06·12-09 출결은 사랑부 보존, 12-13·12-16은 소망부 갱신, 점수 유지, `archives`에 `transfer` 이력 1건, 프로필 하단 접힌 카드에 `학기 중 이동 · 기준일 2026-12-10` 표시. 이동 후 새 소망부 교사는 프로필·이력 조회 및 새 출결 저장(소망부·2학년), 이전 사랑부 월간 출석률 69.6%(16/23) 보존·로스터에서 제외, 소망부 42.9%(3/7) → 새 출결 후 50%(4/8). **예약**: 미래 날짜(2099-01-01) 3명 예약 등록 → 하단 목록 pending 카드 → 취소 → 지금 바로 실행(즉시 적용·completed) → 도래일 예약은 새로고침(데이터 로드) 시 자동 실행(한예린→소망부, `executed_by 자동 실행`). **권한**: 과장·주교사·교사는 관리 메뉴 숨김 + `#/admin/placement` 직접 접근 시 조직도로 리다이렉트.
+  - **이전 학년 기록 섹션** — 학생 프로필 맨 하단(`profile-foot` 바로 위) `📁 이전 학년 기록 (N건)` 기본 접힘(`archive-body hidden`, `aria-expanded=false`) → 클릭 시 진급/이동 유형·이전→새 소속·당시 출석률·내·외적 평균·사유 7종 계수·최근 내역 펼침 → 다시 접힘. 샘플 최시우 1학년 시절 기록(75% · 내적 2.9 · 외적 3.1) 확인.
+  - **모바일 390×844** — 조직 배치 탭(모드 카드·필터·목록·예약 목록), 학기 중 이동 모드, 모바일 일괄 진급 적용 후, 프로필 이전 학년 기록 펼침까지 가로 넘침 없음.
+- **Code.gs 로직 검증 (`test_gas.py`, Apps Script 서비스 모의 객체) — 214개 항목 통과**
   - `setupDemoSheets()` 생성 시트/헤더/샘플 데이터(4개 시트, `attendance` 30행)와 `ORG_GATE_PASSWORD=1234` 기본 등록, 로그인·토큰 위조/변조 차단, 직책별 응답 필터(응답 JSON에 권한 밖 학생·PIN 미포함), 저장·삭제·사진·조직·인원 요청의 서버 권한 재검증, 조직명 변경 연쇄, 마지막 서무 보호, 로그인 실패 잠금 등
   - **웹 입구 잠금**: `verifyGatePassword` 틀린/빈 비번 거부·정답 시 서명된 `gateToken` 발급(응답에 비밀번호 미포함), `login` 시 `gateToken` 누락·변조·위조 거부(`gate_locked`), 로그인 토큰과 `gateToken`의 용도 혼용 차단, `updateGatePassword` 서무 전용(교사·과장 `forbidden`, 4자 미만·20자 초과·같은 비번 거부), 서무 변경 후 스크립트 속성 갱신·옛 비번 거부·변경 전 `gateToken` 무효화·새 `gateToken`으로 로그인 성공, 게이트 검증 5회 실패 시 5분 잠금
   - **출결 (2026-12~)**: `attendance` 시트 헤더·날짜 텍스트 서식·샘플 5개 예배(12-02 수·12-06 주일·12-09 수·12-13 주일·12-16 수)·30행(사랑부 25 + 소망부 5)·5상태·7사유 포함 확인; 로그인/`getData`/`getAttendance` 응답의 권한 필터(서무 30, 한지민 25·S06 없음, 오세훈 5, 정하늘 15, 윤서연 15); `saveAttendance` 본예배 사유 초기화·즉시 저장·같은 슬롯 덮어쓰기·입력 검증(사유 누락/목록 밖 사유/상태/예배 구분/날짜/2026-12 이전/메모 200자 초과 → `bad_request`); 7사유 × 4상태 저장; 권한 밖 저장 `forbidden`·없는 학생 `not_found`; 서무가 저장한 소망부 출결이 교사 응답에 미포함; 학년·부서 이름 변경 시 출결 시트 연쇄 반영; 학생 삭제 시 출결 행 정리
+  - **조직 배치·아카이브·학기 중 이동·예약**: `setupDemoSheets()` 6개 시트(`archives` 샘플 1건·`scheduled_placements` 헤더)와 00:05 KST 트리거(중복 방지), `batchAssignStudents` 서무 전용(교사·주교사·과장 `forbidden`)·입력 검증, 진급 동기화 OFF/ON, 진급 아카이브(점수·출석률 66.7%·사유 계수·최근 내역 스냅샷, 점수 3점 초기화, `archived` 열 자동 추가·활성 출결 제외), 점수 유지 옵션, 학기 중 이동(기준일 이전 보존·이후 갱신·점수 유지·`transfer` 이력), 이동 후 이전 교사 과거 통계 보존·새 교사 이력 열람·새 출결 저장, `schedulePlacement`(미래 pending)·`cancelScheduledPlacement`·`runScheduledPlacement`, 예정일 도래 시 `getData`/`login` 자동 실행·`runScheduledPlacements()` 트리거 함수·2회 실행 중복 방지
 - **스크린샷**
   - `downloads/org_hr_org.png` — 조직도 (데스크톱 1280)
   - `downloads/org_hr_profile.png` — 프로필 카드 + 출석 현황 + 내적/외적 7각형 레이더 (사진 업로드·점수 수정 반영, 데스크톱)
@@ -258,7 +296,8 @@ id, date, service_type, student_id, student_name, grade, department, status, rea
   - `downloads/org_hr_gate.png` — **웹 입구 잠금(입장 비밀번호) 화면 (모바일 390×844)**
   - `downloads/org_hr_attendance.png` — **주일·수요예배 출결 입력 화면 (예배 날짜·구분 선택, 빠른 선택 칩, 출석률 요약, 학생별 5상태 버튼, 데스크톱)**
   - `downloads/org_hr_teacher_profile.png` — **교사 프로필 카드 (한지민 교사 · 사랑부 부서 출석률 4기간 + 출결 분포 + 사유별 계수 7종)**
-  - 보조 캡처(`tmp/org_hr_verify/`): `extra_gate_desktop.png`, `extra_gate_mobile.png`, `extra_security_desktop.png`(보안 설정 탭), `mobile_security.png`, `mobile_attendance.png`(모바일 출결 화면), `mobile_teacher_profile.png`(모바일 부서 프로필) 등
+  - `downloads/org_hr_placement.png` — **서무 전용 조직 배치 탭 (배치 모드 2종 · 필터/선택 · 일괄 진급 아카이브 옵션 · 배치 예약 목록, 데스크톱)**
+  - 보조 캡처(`tmp/org_hr_verify/`): `extra_gate_desktop.png`, `extra_gate_mobile.png`, `extra_security_desktop.png`(보안 설정 탭), `mobile_security.png`, `mobile_attendance.png`(모바일 출결 화면), `mobile_teacher_profile.png`(모바일 부서 프로필), `mobile_placement.png`(모바일 조직 배치), `mobile_archive.png`(모바일 이전 학년 기록 펼침) 등
 
 > 실제 Apps Script 웹 앱에 대한 실연동(배포 후 curl/브라우저 호출)은 아직 사용자가 시트를 만들지 않아 수행하지 않았습니다. 위 `test_gas.py`는 동일한 `Code.gs` 코드를 모의 Apps Script 서비스에서 실행해 로직을 검증한 것입니다.
 

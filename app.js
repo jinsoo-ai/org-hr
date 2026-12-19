@@ -67,6 +67,21 @@ const ATT_PERIODS = [
   { id: 'quarter', label: '분기' },
   { id: 'year', label: '연간' }
 ];
+const ARCHIVE_SCORE_RESET = 3;   /* 새 학년 내·외적 점수 초기값 (기본 3점) */
+
+function defaultPlacementState() {
+  return {
+    grade: '', dept: '', q: '',
+    selected: [],
+    targetGrade: '', targetDepartment: '',
+    mode: 'promote',              /* 'promote' 새 학년 진급 | 'transfer' 학기 중 이동 */
+    effectiveDate: todayYmd(),    /* 학기 중 이동 적용 기준일 (기본 오늘) */
+    archiveMode: null,            /* null = 자동(학년이 바뀌면 ON) | true | false */
+    resetScores: true,            /* 진급 아카이브 시 점수 초기화 (기본 ON) */
+    syncAttendance: false,
+    applying: false
+  };
+}
 
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
@@ -134,6 +149,29 @@ const DEMO_SEED = {
     { id: 'A28', date: '2026-12-16', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '결석', reason: '병가', memo: '감기 몸살', recorded_by: '한지민', updated_at: '2026-12-16T11:33:00.000Z' },
     { id: 'A29', date: '2026-12-16', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:34:00.000Z' },
     { id: 'A30', date: '2026-12-16', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-16T11:35:00.000Z' }
+  ],
+  /* 조직 배치 예약 — 기본은 비어 있음 (예약 등록 시 localStorage에 pending으로 저장) */
+  scheduledPlacements: [],
+  /* 샘플 이전 학년 기록 — 2학년 최시우(S04)의 1학년 시절 아카이브 1건 (Code.gs DEMO_ARCHIVES와 동일) */
+  archives: [
+    { id: 'AR_DEMO_S04_1', type: 'promotion', kind: '진급', student_id: 'S04', student_name: '최시우',
+      grade: '1학년', department: '사랑부', next_grade: '2학년', next_department: '사랑부',
+      effective_date: '', archived_at: '2026-11-30T14:00:00.000Z', archived_by: '김은혜',
+      scores: { in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 3, in_shepherd: 3, ex_teacher: 4, ex_worship: 3, ex_club: 4, ex_event: 3, ex_friend: 4, ex_hobby: 2, ex_time: 2 },
+      internal_avg: 2.86, external_avg: 3.14, total_avg: 3.0,
+      attendance: {
+        total: 24, main: 18, alt: 2, video: 2, absent: 2, rate: 75,
+        reasons: { '병가': 1, '타지': 1, '가정행사': 0, '유약': 0, '학업': 0, '장결': 0, '선입교': 0 },
+        recent: [
+          { date: '2026-11-29', service_type: '주일', status: '본예배', reason: '' },
+          { date: '2026-11-25', service_type: '수요', status: '영상', reason: '유약' },
+          { date: '2026-11-22', service_type: '주일', status: '본예배', reason: '' },
+          { date: '2026-11-18', service_type: '수요', status: '결석', reason: '병가' },
+          { date: '2026-11-15', service_type: '주일', status: '본예배', reason: '' }
+        ],
+        from: '2026-03-01', to: '2026-11-29'
+      }
+    }
   ]
 };
 
@@ -307,6 +345,13 @@ const state = {
   pendingPhoto: null,
   adminTab: 'org',
   orgEditing: null,
+  /* 서무 전용 — 학생 일괄 진급·조직 배치 */
+  placement: defaultPlacementState(),
+  /* 이전 학년 기록 아카이브 · 학기 중 이동 이력 */
+  archives: [],
+  archiveOpen: {},
+  /* 조직 배치 예약 (서무 전용) */
+  scheduledPlacements: [],
   /* 출결 */
   attDate: '',
   attService: '수요',
@@ -415,10 +460,27 @@ function fmtRate(rate) {
 }
 function attPctWidth(p) { return Math.max(0, Math.min(100, Number(p) || 0)).toFixed(1) + '%'; }
 
-/* 학생 조회 — 학년·부서 집계는 기록 스냅샷이 아니라 학생의 최신 프로필 기준 */
+/* 학생 조회 — 출결 집계는 기록 스냅샷(r.grade / r.department) 기준.
+ * 학기 중 이동 후에도 이전 부서·학년의 과거 출결 통계가 그대로 유지된다. */
 function studentById(id) { return state.students.find(s => s.id === id) || null; }
-function attRecordGrade(rec) { const s = studentById(rec.student_id); return s ? s.grade : rec.grade; }
-function attRecordDept(rec) { const s = studentById(rec.student_id); return s ? s.department : rec.department; }
+function attRecordGrade(rec) { return rec.grade || (studentById(rec.student_id) || {}).grade || ''; }
+function attRecordDept(rec) { return rec.department || (studentById(rec.student_id) || {}).department || ''; }
+/* 기록 스냅샷이 내 조회 범위(담당 학년·부서)에 속하는지 — 중간 이동한 학생의 이전 과거 기록 보존용 */
+function recordMatchesScope(staff, rec) {
+  if (!staff) return false;
+  if (isManagerRole(staff.role)) return true;
+  if (staff.role === '주교사') return !!staff.grade && rec.grade === staff.grade;
+  if (staff.role === '교사') return !!staff.department && rec.department === staff.department;
+  return false;
+}
+/* 특정 구성원의 담당 범위에 속하는 출결 기록 — 현재 학생이 아니라 기록 스냅샷 기준 */
+function attScopeRecords(staff) {
+  const info = staffScopeInfo(staff);
+  if (info.type === 'grade') return state.attendance.filter(r => attRecordGrade(r) === info.value);
+  if (info.type === 'dept') return state.attendance.filter(r => attRecordDept(r) === info.value);
+  if (info.type === 'all') return state.attendance.slice();
+  return [];
+}
 function attRecordsByStudent(studentId) {
   return state.attendance.filter(r => r.student_id === studentId)
     .sort((a, b) => (b.date + b.service_type).localeCompare(a.date + a.service_type));
@@ -515,6 +577,38 @@ function validateAttendanceInput(input, students) {
   return { date, service_type, status, reason, memo, student_id: student.id, student_name: student.name, grade: student.grade, department: student.department };
 }
 
+/* ---------- 이전 학년 기록(아카이브) 헬퍼 ---------- */
+function round2(n) { return Math.round(Number(n) * 100) / 100; }
+function studentScoreSummary(student) {
+  const scores = {};
+  ALL_ITEMS.forEach(it => { scores[it.key] = num(student[it.key]); });
+  const inAvg = avgInternal(student);
+  const exAvg = avgExternal(student);
+  return { scores, internal_avg: round2(inAvg), external_avg: round2(exAvg), total_avg: round2((inAvg + exAvg) / 2) };
+}
+function attSummaryForArchive(records) {
+  const st = attStats(records);
+  const sorted = records.slice().sort((a, b) => (b.date + b.service_type).localeCompare(a.date + a.service_type));
+  const recent = sorted.slice(0, 5).map(r => ({ date: r.date, service_type: r.service_type, status: r.status, reason: r.reason || '' }));
+  const dates = records.map(r => r.date).filter(Boolean).sort();
+  return {
+    total: st.total,
+    main: st.counts[ATT_MAIN_STATUS],
+    alt: st.counts['당일 회관 교사대체'] + st.counts['이외 교사 대체'],
+    video: st.counts['영상'],
+    absent: st.counts['결석'],
+    rate: Math.round(st.mainRate * 10) / 10,
+    reasons: { ...st.reasons },
+    recent,
+    from: dates.length ? dates[0] : '',
+    to: dates.length ? dates[dates.length - 1] : ''
+  };
+}
+function studentArchives(studentId) {
+  return (state.archives || []).filter(a => a.student_id === studentId)
+    .sort((a, b) => String(b.archived_at || '').localeCompare(String(a.archived_at || '')));
+}
+
 /* =========================================================
    5. 데모 스토어 (localStorage)
    ========================================================= */
@@ -527,8 +621,10 @@ const DemoStore = {
     if (!d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments)) {
       d = deepClone(DEMO_SEED);
     }
-    /* 기존 저장 데이터(출결 추가 전)에는 출결 샘플을 채워 넣어 마이그레이션 */
+    /* 기존 저장 데이터(출결·아카이브 추가 전)에는 샘플을 채워 넣어 마이그레이션 */
     if (!Array.isArray(d.attendance)) d.attendance = deepClone(DEMO_SEED.attendance);
+    if (!Array.isArray(d.archives)) d.archives = deepClone(DEMO_SEED.archives || []);
+    if (!Array.isArray(d.scheduledPlacements)) d.scheduledPlacements = deepClone(DEMO_SEED.scheduledPlacements || []);
     this._data = d;
     return d;
   },
@@ -548,24 +644,42 @@ const DemoStore = {
     const byId = {};
     d.students.forEach(s => { byId[s.id] = s; });
     return (d.attendance || []).filter(r => {
+      if (r.archived === true) return false;   /* 이전 학년 아카이브(archived) 행은 현재 출결에서 제외 */
       const s = byId[r.student_id];
-      return !!s && canViewStudent(me, s);   /* 권한 밖 학생 출결은 응답에서 완전 제외 */
+      if (s && canViewStudent(me, s)) return true;   /* 권한 밖 학생 출결은 응답에서 완전 제외 */
+      return recordMatchesScope(me, r);              /* 중간 이동 전 과거 기록은 소속 스냅샷으로 보존 */
     }).map(r => {
       const s = byId[r.student_id];
-      return { ...r, student_name: s.name, grade: s.grade, department: s.department };
+      return {
+        ...r,
+        student_name: s ? s.name : (r.student_name || ''),
+        grade: r.grade || (s ? s.grade : ''),
+        department: r.department || (s ? s.department : '')
+      };
     });
+  },
+  _visibleArchives(me, d) {
+    const visible = new Set(d.students.filter(s => canViewStudent(me, s)).map(s => s.id));
+    return (d.archives || []).filter(a => visible.has(a.student_id)).map(a => deepClone(a));
   },
   _payload(me, token) {
     const d = this.load();
-    return {
+    const out = {
       ok: true,
       token,
       me: this._publicStaff(me),
       org: { grades: [...d.grades], departments: [...d.departments] },
       staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
       students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
-      attendance: this._visibleAttendance(me, d)
+      attendance: this._visibleAttendance(me, d),
+      archives: this._visibleArchives(me, d)
     };
+    if (me.role === '서무') out.scheduledPlacements = this._visibleScheduled(d);
+    return out;
+  },
+  _visibleScheduled(d) {
+    return (d.scheduledPlacements || []).map(x => deepClone(x))
+      .sort((a, b) => String(a.effective_date || '').localeCompare(String(b.effective_date || '')) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
   },
   async ping() { return { ok: true, service: 'org-hr-api (demo)', version: '1.0.0' }; },
   /* ---------- 웹 입구 잠금 (데모: localStorage, 기본값 1234) ---------- */
@@ -594,14 +708,21 @@ const DemoStore = {
     const d = this.load();
     const s = d.staff.find(x => x.name === String(name || '').trim());
     if (!s || String(s.pin) !== String(pin || '').trim()) fail('bad_credentials', '이름 또는 PIN이 올바르지 않습니다.');
+    this._processDuePlacements(d);
     return this._payload(s, 'demo:' + s.id);
   },
   async quickLogin(id) {
-    const s = this.load().staff.find(x => x.id === id);
+    const d = this.load();
+    const s = d.staff.find(x => x.id === id);
     if (!s) fail('not_found', '데모 계정을 찾을 수 없습니다.');
+    this._processDuePlacements(d);
     return this._payload(s, 'demo:' + s.id);
   },
-  async getData(token) { const me = this._meFromToken(token); return this._payload(me, token); },
+  async getData(token) {
+    const me = this._meFromToken(token);
+    this._processDuePlacements(this.load());
+    return this._payload(me, token);
+  },
   /* ---------- 출결 ---------- */
   async getAttendance(token) {
     const me = this._meFromToken(token);
@@ -615,7 +736,7 @@ const DemoStore = {
     if (!target) fail('not_found', '학생 정보를 찾을 수 없습니다.');
     if (!canViewStudent(me, target)) fail('forbidden', '이 학생의 출결에 대한 접근 권한이 없습니다.');
     const data = validateAttendanceInput(input, d.students);
-    let rec = d.attendance.find(r => r.student_id === data.student_id && r.date === data.date && r.service_type === data.service_type);
+    let rec = d.attendance.find(r => r.archived !== true && r.student_id === data.student_id && r.date === data.date && r.service_type === data.service_type);
     const now = nowISO();
     if (rec) {
       Object.assign(rec, data, { recorded_by: me.name, updated_at: now });
@@ -662,6 +783,7 @@ const DemoStore = {
     if (!canViewStudent(me, d.students[idx])) fail('forbidden', '접근 권한이 없습니다.');
     d.students.splice(idx, 1);
     d.attendance = (d.attendance || []).filter(r => r.student_id !== id);  /* 삭제한 학생의 출결 기록 정리 */
+    d.archives = (d.archives || []).filter(a => a.student_id !== id);      /* 삭제한 학생의 아카이브 기록 정리 */
     this.save();
     return { ok: true, id };
   },
@@ -712,6 +834,202 @@ const DemoStore = {
     }
     this.save();
     return this._payload(me, token);
+  },
+  /* 배치 실행 코어 — 아카이브 스냅샷 · students 갱신 · attendance 처리 (검증은 호출자가 완료) */
+  _applyPlacementCore(me, opt) {
+    const d = this.load();
+    const studentIds = opt.studentIds;
+    const targetGrade = opt.targetGrade || '';
+    const targetDepartment = opt.targetDepartment || '';
+    const mode = opt.mode === 'transfer' ? 'transfer' : 'promote';
+    const effectiveDate = opt.effectiveDate || '';
+    const archiveRecords = mode === 'promote' ? opt.archiveRecords === true : false;
+    const syncAttendance = opt.syncAttendance === true;
+    const resetScores = opt.resetScores !== false;
+    const targets = studentIds.map(id => d.students.find(s => s.id === id) || null);
+    const missing = studentIds.filter((id, i) => !targets[i]);
+    if (missing.length) fail('not_found', `학생 정보를 찾을 수 없습니다: ${missing.join(', ')}`);
+    if (!Array.isArray(d.archives)) d.archives = [];
+    const now = nowISO();
+    let archivedCount = 0, attendanceArchived = 0, attendanceUpdated = 0, scoresReset = 0;
+
+    /* 1) 아카이브 스냅샷 (변경 전 직전 소속·점수·출결 기준) */
+    targets.forEach(s => {
+      let kind = '';
+      if (mode === 'transfer') kind = '중간이동';
+      else if (archiveRecords) kind = '진급';
+      if (!kind) return;
+      const activeRecs = (d.attendance || []).filter(r => r.student_id === s.id && r.archived !== true);
+      const sum = studentScoreSummary(s);
+      d.archives.push({
+        id: genId('AR'), type: mode === 'transfer' ? 'transfer' : 'promotion', kind,
+        student_id: s.id, student_name: s.name,
+        grade: s.grade, department: s.department,
+        next_grade: targetGrade || s.grade, next_department: targetDepartment || s.department,
+        effective_date: mode === 'transfer' ? effectiveDate : '',
+        archived_at: now, archived_by: (me && me.name) || '예약 자동 실행',
+        scores: sum.scores, internal_avg: sum.internal_avg, external_avg: sum.external_avg, total_avg: sum.total_avg,
+        attendance: attSummaryForArchive(activeRecs)
+      });
+      archivedCount++;
+    });
+
+    /* 2) 학생 현재 소속·점수 갱신 */
+    targets.forEach(s => {
+      if (targetGrade) s.grade = targetGrade;
+      if (targetDepartment) s.department = targetDepartment;
+      if (mode === 'promote' && archiveRecords && resetScores) {
+        ALL_ITEMS.forEach(it => { s[it.key] = ARCHIVE_SCORE_RESET; });
+        scoresReset++;
+      }
+      s.updated_at = now;
+    });
+
+    /* 3) 출결 시트 — 모드별 처리 */
+    (d.attendance || []).forEach(r => {
+      if (!studentIds.includes(r.student_id)) return;
+      if (r.archived === true) return;
+      if (mode === 'transfer') {
+        if (r.date < effectiveDate) return;   /* 기준일 이전 출결은 원래 학년·부서 스냅샷 그대로 보존 */
+        let ch = false;
+        if (targetGrade) { r.grade = targetGrade; ch = true; }
+        if (targetDepartment) { r.department = targetDepartment; ch = true; }
+        if (ch) attendanceUpdated++;
+      } else if (archiveRecords) {
+        r.archived = true;        /* 이전 학년 아카이브 — 새 학년 출석률에서 제외 */
+        attendanceArchived++;
+      } else if (syncAttendance) {
+        let ch = false;
+        if (targetGrade) { r.grade = targetGrade; ch = true; }
+        if (targetDepartment) { r.department = targetDepartment; ch = true; }
+        if (ch) attendanceUpdated++;
+      }
+    });
+    this.save();
+    return { updatedCount: studentIds.length, attendanceUpdated, attendanceArchived, archivedCount, scoresReset, mode, effectiveDate, archiveRecords, syncAttendance, targetGrade, targetDepartment };
+  },
+  _normalizePlacement(p) {
+    const d = this.load();
+    const rawIds = Array.isArray(p.studentIds) ? p.studentIds : [];
+    const studentIds = [];
+    rawIds.forEach(v => { const id = String(v === null || v === undefined ? '' : v).trim(); if (id && !studentIds.includes(id)) studentIds.push(id); });
+    if (!studentIds.length) fail('bad_request', '배치할 학생을 한 명 이상 선택해 주세요.');
+    const targetGrade = String(p.targetGrade || '').trim();
+    const targetDepartment = String(p.targetDepartment || '').trim();
+    if (!targetGrade && !targetDepartment) fail('bad_request', '변경할 학년 또는 부서를 하나 이상 선택해 주세요.');
+    if (targetGrade && d.grades.indexOf(targetGrade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${targetGrade}`);
+    if (targetDepartment && d.departments.indexOf(targetDepartment) < 0) fail('bad_request', `등록되지 않은 부서입니다: ${targetDepartment}`);
+    const mode = String(p.mode || 'promote').trim();
+    if (mode !== 'promote' && mode !== 'transfer') fail('bad_request', '배치 모드는 promote(새 학년 진급) 또는 transfer(학기 중 이동)만 가능합니다.');
+    let effectiveDate = '';
+    if (mode === 'transfer') {
+      effectiveDate = String(p.effectiveDate || '').trim();
+      if (!parseYmd(effectiveDate)) fail('bad_request', '적용 기준일(effectiveDate)은 YYYY-MM-DD 형식으로 입력해 주세요.');
+    }
+    return {
+      studentIds, targetGrade, targetDepartment, mode, effectiveDate,
+      archiveRecords: mode === 'promote' ? p.archiveRecords === true : false,
+      syncAttendance: p.syncAttendance === true,
+      resetScores: p.resetScores !== false
+    };
+  },
+  async batchAssignStudents(token, payload) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '학생 일괄 학년·부서 배치는 서무만 할 수 있습니다.');
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const opt = this._normalizePlacement(p);
+    const counts = this._applyPlacementCore(me, opt);
+    return { ...this._payload(me, token), ...counts };
+  },
+  async schedulePlacement(token, payload) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '조직 배치 예약은 서무만 할 수 있습니다.');
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const opt = this._normalizePlacement(p);
+    const effectiveDate = String(p.effectiveDate || opt.effectiveDate || '').trim();
+    if (opt.mode === 'promote' && !parseYmd(effectiveDate)) fail('bad_request', '예약일(effectiveDate)은 YYYY-MM-DD 형식으로 입력해 주세요.');
+    opt.effectiveDate = effectiveDate;
+    const d = this.load();
+    if (!Array.isArray(d.scheduledPlacements)) d.scheduledPlacements = [];
+    const names = opt.studentIds.map(id => { const s = d.students.find(x => x.id === id); if (!s) fail('not_found', `학생 정보를 찾을 수 없습니다: ${id}`); return s.name; });
+    const sid = genId('SP');
+    d.scheduledPlacements.push({
+      id: sid, status: 'pending', mode: opt.mode, effective_date: opt.effectiveDate,
+      student_ids: opt.studentIds.slice(), student_names: names,
+      target_grade: opt.targetGrade, target_department: opt.targetDepartment,
+      archive_records: opt.archiveRecords === true, reset_scores: opt.resetScores !== false, sync_attendance: opt.syncAttendance === true,
+      created_at: nowISO(), created_by: me.name, executed_at: '', executed_by: '', result_summary: ''
+    });
+    this.save();
+    return { ...this._payload(me, token), scheduledPlacementId: sid };
+  },
+  async cancelScheduledPlacement(token, id) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '조직 배치 예약 취소는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const list = d.scheduledPlacements || [];
+    const target = list.find(x => x.id === id);
+    if (!target) fail('not_found', '예약을 찾을 수 없습니다.');
+    if (target.status !== 'pending') fail('bad_request', '대기 중인 예약만 취소할 수 있습니다.');
+    d.scheduledPlacements = list.filter(x => x.id !== id);
+    this.save();
+    return this._payload(me, token);
+  },
+  async runScheduledPlacement(token, id) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '조직 배치 예약 실행은 서무만 할 수 있습니다.');
+    const d = this.load();
+    const item = (d.scheduledPlacements || []).find(x => x.id === id);
+    if (!item) fail('not_found', '예약을 찾을 수 없습니다.');
+    if (item.status !== 'pending') fail('bad_request', '대기 중인 예약만 실행할 수 있습니다.');
+    const validIds = (item.student_ids || []).filter(sid => d.students.some(s => s.id === sid));
+    if (!validIds.length) fail('not_found', '예약 대상 학생이 남아 있지 않습니다.');
+    const counts = this._applyPlacementCore(me, {
+      studentIds: validIds, targetGrade: item.target_grade, targetDepartment: item.target_department,
+      mode: item.mode === 'transfer' ? 'transfer' : 'promote', effectiveDate: item.effective_date,
+      archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
+      syncAttendance: item.sync_attendance === true, resetScores: item.reset_scores !== false
+    });
+    const now = nowISO();
+    item.status = 'completed'; item.executed_at = now; item.executed_by = me.name + ' (즉시 실행)';
+    item.result_summary = `학생 ${counts.updatedCount}명 배치` + (counts.archivedCount ? ` · 아카이브 ${counts.archivedCount}건` : '') + (counts.attendanceArchived ? ` · 기존 출결 분리 ${counts.attendanceArchived}건` : '') + (counts.attendanceUpdated ? ` · 출결 갱신 ${counts.attendanceUpdated}건` : '') + (counts.scoresReset ? ` · 점수 초기화 ${counts.scoresReset}명` : '');
+    this.save();
+    return { ...this._payload(me, token), ...counts };
+  },
+  /* 예정일(effective_date)이 오늘(KST) 이하인 pending 예약 자동 실행 (접속 시 안전장치 ①) */
+  _processDuePlacements(d) {
+    if (!d || !Array.isArray(d.scheduledPlacements) || !d.scheduledPlacements.length) return 0;
+    const today = todayYmd();
+    let processed = 0;
+    d.scheduledPlacements.slice().forEach(item => {
+      if (item.status !== 'pending') return;
+      if (String(item.effective_date || '') > today) return;
+      const now = nowISO();
+      try {
+        const validIds = (item.student_ids || []).filter(id => d.students.some(s => s.id === id));
+        if (!validIds.length) {
+          item.status = 'completed'; item.executed_at = now; item.executed_by = '자동 실행'; item.result_summary = '대상 학생 없음 (건너뜀)';
+          processed++; return;
+        }
+        const counts = this._applyPlacementCore({ name: item.created_by || '예약 자동 실행' }, {
+          studentIds: validIds,
+          targetGrade: item.target_grade, targetDepartment: item.target_department,
+          mode: item.mode === 'transfer' ? 'transfer' : 'promote',
+          effectiveDate: item.effective_date,
+          archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
+          syncAttendance: item.sync_attendance === true,
+          resetScores: item.reset_scores !== false
+        });
+        item.status = 'completed'; item.executed_at = now; item.executed_by = '자동 실행';
+        item.result_summary = `학생 ${counts.updatedCount}명 배치` + (counts.archivedCount ? ` · 아카이브 ${counts.archivedCount}건` : '') + (counts.attendanceArchived ? ` · 기존 출결 분리 ${counts.attendanceArchived}건` : '') + (counts.attendanceUpdated ? ` · 출결 갱신 ${counts.attendanceUpdated}건` : '') + (counts.scoresReset ? ` · 점수 초기화 ${counts.scoresReset}명` : '');
+        processed++;
+      } catch (err) {
+        item.status = 'completed'; item.executed_at = now; item.executed_by = '자동 실행'; item.result_summary = '실패: ' + ((err && err.message) || String(err));
+        processed++;
+      }
+    });
+    if (processed) this.save();
+    return processed;
   },
   async saveStaff(token, input) {
     const me = this._meFromToken(token);
@@ -852,6 +1170,42 @@ const Api = {
   async saveAttendance(token, attendance) {
     if (appMode() === 'demo') return DemoStore.saveAttendance(token, attendance);
     return callRemote({ action: 'saveAttendance', token, attendance });
+  },
+  async batchAssignStudents(token, payload) {
+    if (appMode() === 'demo') return DemoStore.batchAssignStudents(token, payload || {});
+    const p = payload || {};
+    return callRemote({
+      action: 'batchAssignStudents', token,
+      studentIds: p.studentIds || [],
+      targetGrade: p.targetGrade || '', targetDepartment: p.targetDepartment || '',
+      mode: p.mode || 'promote',
+      archiveRecords: p.archiveRecords === true,
+      resetScores: p.resetScores !== false,
+      syncAttendance: p.syncAttendance === true,
+      effectiveDate: p.effectiveDate || ''
+    });
+  },
+  async schedulePlacement(token, payload) {
+    if (appMode() === 'demo') return DemoStore.schedulePlacement(token, payload || {});
+    const p = payload || {};
+    return callRemote({
+      action: 'schedulePlacement', token,
+      studentIds: p.studentIds || [],
+      targetGrade: p.targetGrade || '', targetDepartment: p.targetDepartment || '',
+      mode: p.mode || 'promote',
+      archiveRecords: p.archiveRecords === true,
+      resetScores: p.resetScores !== false,
+      syncAttendance: p.syncAttendance === true,
+      effectiveDate: p.effectiveDate || ''
+    });
+  },
+  async cancelScheduledPlacement(token, id) {
+    if (appMode() === 'demo') return DemoStore.cancelScheduledPlacement(token, id);
+    return callRemote({ action: 'cancelScheduledPlacement', token, id });
+  },
+  async runScheduledPlacement(token, id) {
+    if (appMode() === 'demo') return DemoStore.runScheduledPlacement(token, id);
+    return callRemote({ action: 'runScheduledPlacement', token, id });
   },
   async ping(url) {
     if (!url && appMode() === 'demo') return DemoStore.ping();
@@ -1045,6 +1399,8 @@ function applyAuth(data) {
   state.staff = data.staff || [];
   state.students = data.students || [];
   state.attendance = data.attendance || [];
+  state.archives = data.archives || [];
+  state.scheduledPlacements = data.scheduledPlacements || [];
   state.view = 'org';
   state.listCtx = null;
   state.filters = { q: '', grade: '', dept: '' };
@@ -1057,6 +1413,8 @@ function applyAuth(data) {
   state.pendingPhoto = null;
   state.adminTab = 'org';
   state.orgEditing = null;
+  state.placement = defaultPlacementState();
+  state.archiveOpen = {};
   const att0 = attDefaultSelection();
   state.attDate = att0.date;
   state.attService = att0.service_type;
@@ -1071,6 +1429,8 @@ function applyDataPayload(data) {
   if (data.staff) state.staff = data.staff;
   if (data.students) state.students = data.students;
   if (data.attendance) state.attendance = data.attendance;
+  if (data.archives) state.archives = data.archives;
+  if (data.scheduledPlacements) state.scheduledPlacements = data.scheduledPlacements;
   if (data.token) state.token = data.token;
 }
 
@@ -1164,7 +1524,7 @@ function routeFromHash() {
     }
     state.view = 'admin';
     const tab = parts[1];
-    if (['org', 'staff', 'sheet', 'security'].includes(tab)) state.adminTab = tab;
+    if (['org', 'staff', 'placement', 'sheet', 'security'].includes(tab)) state.adminTab = tab;
     state.orgEditing = null;
     render();
   } else {
@@ -1548,7 +1908,8 @@ function renderOrgProfileSection() {
   const range = attPeriodRange('month', anchor);
   const card = (type, name) => {
     const students = state.students.filter(s => (type === 'dept' ? s.department : s.grade) === name);
-    const st = attStats(attRecordsForStudents(students.map(s => s.id)).filter(r => r.date >= range.start && r.date <= range.end));
+    const scopeRecs = type === 'dept' ? state.attendance.filter(r => attRecordDept(r) === name) : state.attendance.filter(r => attRecordGrade(r) === name);
+    const st = attStats(scopeRecs.filter(r => r.date >= range.start && r.date <= range.end));
     return `
     <a class="att-scope-card" href="#/${type}/${encodeURIComponent(name)}" data-testid="${type}-profile-card-${escAttr(name)}">
       <span class="att-scope-card-icon ${type}">${icon(type === 'dept' ? 'org' : 'students', 18)}</span>
@@ -1852,6 +2213,80 @@ function infoItem(iconName, label, value) {
   return `<div class="info-item"><dt>${icon(iconName, 13)} ${label}</dt><dd class="${value ? '' : 'empty'}">${esc(value || '-')}</dd></div>`;
 }
 
+/* ---------- 학생 프로필 맨 하단: 이전 학년 기록 (기본 접힌 아코디언) ---------- */
+function renderArchiveItem(a) {
+  const att = a.attendance || {};
+  const scores = a.scores || {};
+  const reasons = att.reasons || {};
+  const recent = Array.isArray(att.recent) ? att.recent : [];
+  const total = Number(att.total) || 0;
+  const isTransfer = a.type === 'transfer';
+  const kindLabel = isTransfer ? `학기 중 이동${a.effective_date ? ` · 기준일 ${esc(a.effective_date)}` : ''}` : '진급 아카이브';
+  return `<article class="archive-item" data-testid="archive-item-${escAttr(a.id)}" data-archive-type="${escAttr(a.type || 'promotion')}">
+    <header class="archive-item-head">
+      <div>
+        <b class="archive-path"><span class="archive-from">${esc(a.grade)} · ${esc(a.department)}</span> → <span class="archive-to">${esc(a.next_grade || a.grade)} · ${esc(a.next_department || a.department)}</span></b>
+        <small><span class="archive-kind ${isTransfer ? 'transfer' : 'promotion'}">${kindLabel}</span> · ${formatDateTime(a.archived_at)} 아카이브${a.archived_by ? ` · ${esc(a.archived_by)}` : ''}${isTransfer ? ' · 점수 유지' : ''}</small>
+      </div>
+      <span class="archive-rate" data-testid="archive-rate">당시 출석률 <b>${total ? fmtRate(Number(att.rate) || 0) : '–'}</b></span>
+    </header>
+    <div class="archive-grid">
+      <div class="archive-block">
+        <h4>내·외적 점수 요약</h4>
+        <div class="archive-avgs" data-testid="archive-avgs">
+          <span>내적 평균 <b>${Number(a.internal_avg || 0).toFixed(1)}</b></span>
+          <span>외적 평균 <b>${Number(a.external_avg || 0).toFixed(1)}</b></span>
+          <span>전체 평균 <b>${Number(a.total_avg || 0).toFixed(1)}</b></span>
+        </div>
+        <div class="archive-score-groups">
+          <div><small>내적</small>${INTERNAL_ITEMS.map(it => `<span class="archive-score" title="${escAttr(it.label)}"><em>${esc(it.label)}</em><b>${num(scores[it.key])}</b></span>`).join('')}</div>
+          <div><small>외적</small>${EXTERNAL_ITEMS.map(it => `<span class="archive-score" title="${escAttr(it.label)}"><em>${esc(it.label)}</em><b>${num(scores[it.key])}</b></span>`).join('')}</div>
+        </div>
+      </div>
+      <div class="archive-block">
+        <h4>당시 출석 요약 <small>${att.from || att.to ? `${esc(att.from || '')} ~ ${esc(att.to || '')}` : ''}</small></h4>
+        <div class="archive-att-counts">
+          <span>전체 <b>${total}</b></span><span>본예배 <b>${Number(att.main) || 0}</b></span><span>대체 <b>${Number(att.alt) || 0}</b></span><span>영상 <b>${Number(att.video) || 0}</b></span><span>결석 <b>${Number(att.absent) || 0}</b></span>
+        </div>
+        <div class="archive-reasons">${ATT_REASONS.map(r => `<span class="archive-reason ${Number(reasons[r]) ? '' : 'zero'}" data-reason="${escAttr(r)}">${esc(r)} <b>${Number(reasons[r]) || 0}</b></span>`).join('')}</div>
+        ${recent.length ? `<ul class="archive-recent">${recent.map(r => `<li><span>${esc(r.date)} <small>${esc(r.service_type)}</small></span><span>${esc(r.status)}${r.reason ? ` <small>· ${esc(r.reason)}</small>` : ''}</span></li>`).join('')}</ul>` : `<p class="archive-empty-small">출결 기록 없음</p>`}
+      </div>
+    </div>
+  </article>`;
+}
+
+function renderStudentArchiveSection(student) {
+  const list = studentArchives(student.id);
+  if (!list.length) return '';
+  const open = !!(state.archiveOpen && state.archiveOpen[student.id]);
+  return `
+  <section class="archive-section ${open ? 'open' : ''}" data-testid="student-archive-section">
+    <button type="button" class="archive-toggle" data-action="toggle-archive" data-id="${escAttr(student.id)}" data-testid="archive-toggle" aria-expanded="${open}">
+      <span class="archive-toggle-title">📁 이전 학년 기록 <span class="count-badge" data-testid="archive-count">${list.length}건</span></span>
+      <span class="archive-toggle-state" data-testid="archive-toggle-state">${open ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}</span>
+    </button>
+    <div class="archive-body" data-testid="archive-body" ${open ? '' : 'hidden'}>
+      ${list.map(a => renderArchiveItem(a)).join('')}
+    </div>
+  </section>`;
+}
+
+function handleToggleArchive(studentId) {
+  if (!studentId) return;
+  state.archiveOpen = state.archiveOpen || {};
+  const next = !state.archiveOpen[studentId];
+  state.archiveOpen[studentId] = next;
+  const sec = document.querySelector('[data-testid="student-archive-section"]');
+  if (!sec) return;
+  sec.classList.toggle('open', next);
+  const btn = sec.querySelector('[data-testid="archive-toggle"]');
+  if (btn) btn.setAttribute('aria-expanded', String(next));
+  const body = sec.querySelector('[data-testid="archive-body"]');
+  if (body) body.hidden = !next;
+  const st = sec.querySelector('[data-testid="archive-toggle-state"]');
+  if (st) st.innerHTML = `${next ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}`;
+}
+
 function renderProfileView() {
   const me = state.me;
   const isNew = !state.currentStudentId;
@@ -1905,6 +2340,7 @@ function renderProfileView() {
       ${renderChartPanel('internal', student)}
       ${renderChartPanel('external', student)}
     </div>
+    ${renderStudentArchiveSection(student)}
     <p class="profile-foot">마지막 수정 ${formatDateTime(student.updated_at)}</p>
   </div>`;
 }
@@ -2182,6 +2618,7 @@ function renderAdminView() {
   const tabs = [
     { id: 'org', label: '학년 · 부서 관리', icon: 'admin' },
     { id: 'staff', label: '조직 인원 관리', icon: 'org' },
+    { id: 'placement', label: '조직 배치', icon: 'students' },
     { id: 'sheet', label: '시트 연동', icon: 'link' },
     { id: 'security', label: '보안 설정', icon: 'shield' }
   ];
@@ -2190,14 +2627,14 @@ function renderAdminView() {
     <div class="page-head">
       <div>
         <h1>조직 관리 <span class="admin-only-badge">${icon('shield', 13)} 서무 전용</span></h1>
-        <p>학년·부서와 조직 인원, 구글 시트 연동, 웹 입장 비밀번호를 관리합니다.</p>
+        <p>학년·부서와 조직 인원, 학생 일괄 진급·조직 배치, 구글 시트 연동, 웹 입장 비밀번호를 관리합니다.</p>
       </div>
     </div>
     <div class="subtabs" role="tablist" aria-label="관리 메뉴">
       ${tabs.map(t => `<button class="subtab ${tab === t.id ? 'active' : ''}" data-action="admin-tab" data-tab="${t.id}" data-testid="admin-tab-${t.id}" role="tab" aria-selected="${tab === t.id}">${icon(t.icon, 15)} ${t.label}</button>`).join('')}
     </div>
     <div class="admin-body">
-      ${tab === 'org' ? renderAdminOrg() : tab === 'staff' ? renderAdminStaff() : tab === 'sheet' ? renderAdminSheet() : renderAdminSecurity()}
+      ${tab === 'org' ? renderAdminOrg() : tab === 'staff' ? renderAdminStaff() : tab === 'placement' ? renderAdminPlacement() : tab === 'sheet' ? renderAdminSheet() : renderAdminSecurity()}
     </div>
   </div>`;
 }
@@ -2288,6 +2725,446 @@ function renderAdminStaff() {
     </ul>
     <p class="admin-note">${icon('info', 14)} PIN은 저장 후 다시 표시되지 않습니다. PIN을 잊었다면 '수정'에서 새 PIN으로 변경하세요. 서무는 최소 1명이 유지되어야 합니다.</p>
   </section>`;
+}
+
+/* ---------- 서무 전용: 학생 일괄 진급 · 조직 배치 · 학기 중 이동 (#/admin/placement) ---------- */
+function placementSelectedSet() {
+  const valid = new Set(state.students.map(s => s.id));
+  return new Set((state.placement.selected || []).filter(id => valid.has(id)));
+}
+
+function placementFilteredStudents() {
+  const p = state.placement;
+  const q = String(p.q || '').trim().toLowerCase();
+  return state.students.filter(s =>
+    (!p.grade || s.grade === p.grade) &&
+    (!p.dept || s.department === p.dept) &&
+    (!q || String(s.name || '').toLowerCase().includes(q))
+  );
+}
+
+/* 이전 학년 아카이브 옵션 자동 기본값: 학년이 바뀌는 진급이면 기본 ON, 같은 학년 내 이동이면 OFF */
+function placementArchiveDefault() {
+  const p = state.placement;
+  if (!p.targetGrade) return false;
+  const sel = placementSelectedSet();
+  if (!sel.size) return true;
+  const chosen = state.students.filter(s => sel.has(s.id));
+  return chosen.some(s => s.grade !== p.targetGrade);
+}
+function placementArchiveEffective() {
+  const p = state.placement;
+  return p.archiveMode === null || p.archiveMode === undefined ? placementArchiveDefault() : p.archiveMode === true;
+}
+
+function placementRowsHTML() {
+  const selected = placementSelectedSet();
+  const visible = placementFilteredStudents();
+  if (!visible.length) {
+    return `<p class="placement-empty" data-testid="placement-empty">${icon('search', 16)} 조건에 맞는 학생이 없습니다.</p>`;
+  }
+  return visible.map(s => {
+    const on = selected.has(s.id);
+    return `<label class="placement-row ${on ? 'selected' : ''}" data-testid="placement-row-${escAttr(s.id)}">
+      <input type="checkbox" data-placement-check="${escAttr(s.id)}" data-testid="placement-check-${escAttr(s.id)}" ${on ? 'checked' : ''} aria-label="${escAttr(s.name)} 선택">
+      <span class="placement-row-name"><b>${esc(s.name)}</b><span class="placement-tag grade">${esc(s.grade)}</span><span class="placement-tag dept">${esc(s.department)}</span></span>
+    </label>`;
+  }).join('');
+}
+
+/* ---------- 배치 예약 도우미 ---------- */
+function placementDateDue() {
+  const d = String(state.placement.effectiveDate || '').trim();
+  if (!d) return true;
+  return d <= todayYmd();
+}
+function placementApplyLabel(n) {
+  if (n <= 0) return '선택한 0명 지금 바로 적용';
+  return placementDateDue() ? `선택한 ${n}명 지금 바로 적용` : `📅 선택한 ${n}명 예약 등록`;
+}
+function placementDateHintText() {
+  const p = state.placement;
+  const d = String(p.effectiveDate || '').trim();
+  if (!d) return '적용 예정일을 선택하면 그 날짜에 맞춰 적용합니다.';
+  if (placementDateDue()) return `${d} — 오늘 또는 과거 날짜라서 지금 바로 적용됩니다. (예약 등록 버튼으로 대기 예약도 가능)`;
+  return `${d} — 미래 날짜라서 예약 등록됩니다. 예정일이 되면 접속 시 자동 실행됩니다.`;
+}
+function renderScheduleCard(x, isPending) {
+  const modeLabel = x.mode === 'transfer' ? '학기 중 이동' : '새 학년 진급';
+  const targetTxt = [x.target_grade ? `학년 ${x.target_grade}` : '', x.target_department ? `부서 ${x.target_department}` : ''].filter(Boolean).join(' · ');
+  const names = (x.student_names || []).join(', ');
+  const extra = [
+    x.mode === 'promote' && x.archive_records ? '이전 학년 아카이브' : '',
+    x.mode === 'promote' && x.archive_records && x.reset_scores === false ? '점수 유지' : '',
+    x.mode === 'transfer' ? `기준일 ${x.effective_date}` : ''
+  ].filter(Boolean).join(' · ');
+  return `<article class="placement-schedule-card ${isPending ? 'pending' : 'completed'}" data-testid="schedule-card-${escAttr(x.id)}" data-status="${escAttr(x.status)}">
+    <div class="placement-schedule-main">
+      <b><span class="sched-date">${esc(x.effective_date)}</span> · ${esc(modeLabel)} <span class="sched-badge ${isPending ? 'pending' : 'completed'}">${isPending ? '대기 중' : '완료'}</span></b>
+      <small>대상 ${(x.student_ids || []).length}명${names ? ` (${esc(names)})` : ''} → ${esc(targetTxt)}${extra ? ` · ${esc(extra)}` : ''}</small>
+      <small class="sched-meta">등록 ${formatDateTime(x.created_at)}${x.created_by ? ` · ${esc(x.created_by)}` : ''}${!isPending && x.executed_at ? ` · 실행 ${formatDateTime(x.executed_at)}${x.executed_by ? ` (${esc(x.executed_by)})` : ''}` : ''}${!isPending && x.result_summary ? ` · ${esc(x.result_summary)}` : ''}</small>
+    </div>
+    ${isPending ? `<div class="placement-schedule-actions">
+      <button type="button" class="btn btn-sm btn-outline" data-action="placement-run-schedule" data-id="${escAttr(x.id)}" data-testid="schedule-run-${escAttr(x.id)}">지금 바로 실행</button>
+      <button type="button" class="btn btn-sm btn-ghost danger-text" data-action="placement-cancel-schedule" data-id="${escAttr(x.id)}" data-testid="schedule-cancel-${escAttr(x.id)}">취소</button>
+    </div>` : ''}
+  </article>`;
+}
+function renderPlacementScheduleSection() {
+  const list = state.scheduledPlacements || [];
+  const pendingList = list.filter(x => x.status === 'pending').sort((a, b) => String(a.effective_date || '').localeCompare(String(b.effective_date || '')) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const doneList = list.filter(x => x.status === 'completed').sort((a, b) => String(b.executed_at || '').localeCompare(String(a.executed_at || '')));
+  return `
+  <section class="placement-schedule" data-testid="placement-schedule-section">
+    <div class="placement-schedule-head">
+      <h2>📅 배치 예약 목록 <span class="count-badge" data-testid="placement-schedule-count">${pendingList.length}</span></h2>
+      <p>대기 중 예약은 예정일이 되면 <b>접속할 때 자동 실행</b>되고, 매일 새벽 00:05 자동 트리거(<code>runScheduledPlacements</code>)가 2중 안전장치로 실행합니다. 예정일이 지난 대기 예약은 다음 데이터 로딩 시 즉시 반영됩니다.</p>
+    </div>
+    <div class="placement-schedule-group" data-testid="placement-schedule-pending">
+      <h3>대기 중 <span class="count-badge">${pendingList.length}</span></h3>
+      ${pendingList.length ? pendingList.map(x => renderScheduleCard(x, true)).join('') : `<p class="placement-empty" data-testid="placement-schedule-empty">대기 중인 예약이 없습니다.</p>`}
+    </div>
+    <div class="placement-schedule-group" data-testid="placement-schedule-completed">
+      <h3>완료 이력 <span class="count-badge">${doneList.length}</span></h3>
+      ${doneList.length ? doneList.map(x => renderScheduleCard(x, false)).join('') : `<p class="placement-empty" data-testid="placement-schedule-completed-empty">완료된 예약이 아직 없습니다.</p>`}
+    </div>
+  </section>`;
+}
+
+function renderAdminPlacement() {
+  const p = state.placement;
+  const grades = state.org.grades;
+  const depts = state.org.departments;
+  const selected = placementSelectedSet();
+  const visible = placementFilteredStudents();
+  const allSel = visible.length > 0 && visible.every(s => selected.has(s.id));
+  const isTransfer = p.mode === 'transfer';
+  const archiveOn = placementArchiveEffective();
+  return `
+  <section class="placement-panel" data-testid="placement-panel">
+    <div class="placement-guide" data-testid="placement-guide">
+      <h3>${icon('students', 16)} 빠른 진급·이동 도우미</h3>
+      <ol class="placement-steps">
+        <li><b>배치 모드</b>를 고릅니다. — <b>새 학년 진급</b>: 이전 학년 기록을 아카이브하고 새 학년을 깨끗하게 시작 / <b>학기 중 이동</b>: 적용 기준일 기준으로 과거 데이터를 보존하며 이동</li>
+        <li><b>현재 학년·부서 필터</b>와 <b>이름 검색</b>으로 대상을 추리고 <b>전체 선택 / 해제</b>(또는 학생별 체크)로 학생을 고릅니다. 부서를 통째로 옮기지 않고 <b>학생마다 자유롭게 목표 학년·부서</b>를 지정합니다.</li>
+        <li><b>변경할 학년</b>·<b>변경할 부서</b>를 정하고(바꿀 항목만 지정) <b>선택한 N명 일괄 배치 적용</b>을 누르면 끝!</li>
+      </ol>
+    </div>
+
+    <div class="placement-modes" role="radiogroup" aria-label="배치 모드" data-testid="placement-modes">
+      <label class="placement-mode-card ${!isTransfer ? 'active' : ''}" for="placement-mode-promote">
+        <input type="radio" id="placement-mode-promote" name="placement-mode" value="promote" data-testid="placement-mode-promote" ${!isTransfer ? 'checked' : ''}>
+        <span>
+          <b>새 학년 진급 <small>이전 학년 아카이브 후 새 학년 시작</small></b>
+          <small>직전 학년·부서, 내·외적 14개 점수, 출결 요약을 <code>archives</code>에 보관하고 기존 출결은 이전 학년 기록으로 분리(archived)해 새 학년 출석률·사유 계수를 0부터 새로 시작합니다.</small>
+        </span>
+      </label>
+      <label class="placement-mode-card ${isTransfer ? 'active' : ''}" for="placement-mode-transfer">
+        <input type="radio" id="placement-mode-transfer" name="placement-mode" value="transfer" data-testid="placement-mode-transfer" ${isTransfer ? 'checked' : ''}>
+        <span>
+          <b>학기 중 이동 <small>지정 날짜 기준 데이터 보존</small></b>
+          <small>적용 기준일 <b>이전</b> 출결은 원래 학년·부서 그대로 보존하고, 기준일 <b>이후</b> 출결과 앞으로의 기록만 새 학년·부서로 반영합니다. 점수는 유지되고 이동 이력 1건이 기록됩니다.</small>
+        </span>
+      </label>
+    </div>
+
+    <div class="placement-filters" data-testid="placement-filters">
+      <div class="placement-field">
+        <label for="placement-filter-grade">현재 학년 필터</label>
+        <select id="placement-filter-grade" class="text-input select" data-testid="placement-filter-grade">
+          <option value="">전체 학년</option>
+          ${grades.map(g => `<option value="${escAttr(g)}" ${p.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="placement-field">
+        <label for="placement-filter-dept">현재 부서 필터</label>
+        <select id="placement-filter-dept" class="text-input select" data-testid="placement-filter-dept">
+          <option value="">전체 부서</option>
+          ${depts.map(d => `<option value="${escAttr(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="placement-field">
+        <label for="placement-search">이름 검색</label>
+        <input id="placement-search" class="text-input" type="search" value="${escAttr(p.q)}" placeholder="학생 이름 검색" autocomplete="off" data-testid="placement-search">
+      </div>
+    </div>
+
+    <div class="placement-bulk" data-testid="placement-bulk">
+      <div class="placement-bulk-head">
+        <h2>일괄 변경</h2>
+        <span class="placement-selected-chip">선택 <b data-testid="placement-selected-count">${selected.size}</b>명</span>
+      </div>
+      <div class="placement-bulk-row">
+        <div class="placement-field">
+          <label for="placement-target-grade">변경할 학년</label>
+          <select id="placement-target-grade" class="text-input select" data-testid="placement-target-grade">
+            <option value="">변경 안 함</option>
+            ${grades.map(g => `<option value="${escAttr(g)}" ${p.targetGrade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="placement-field">
+          <label for="placement-target-dept">변경할 부서</label>
+          <select id="placement-target-dept" class="text-input select" data-testid="placement-target-dept">
+            <option value="">변경 안 함</option>
+            ${depts.map(d => `<option value="${escAttr(d)}" ${p.targetDepartment === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="placement-date-row">
+        <div class="placement-field placement-date-field">
+          <label for="placement-effective-date" data-testid="placement-effective-label">${isTransfer ? '적용 기준일 (이 날짜부터 새 학년·부서로 반영)' : '적용 예정일 (오늘·과거면 지금 바로 적용, 미래 날짜면 예약 등록)'}</label>
+          <input type="date" id="placement-effective-date" class="text-input" value="${escAttr(p.effectiveDate || todayYmd())}" data-testid="placement-effective-date">
+          <small class="placement-date-hint" id="placement-effective-hint" data-testid="placement-effective-hint">${placementDateHintText()}</small>
+        </div>
+      </div>
+
+      <div class="placement-mode-options" data-testid="placement-promote-options" ${isTransfer ? 'hidden' : ''}>
+        <label class="placement-check-card" for="placement-archive-records">
+          <input type="checkbox" id="placement-archive-records" data-testid="placement-archive-records" ${archiveOn ? 'checked' : ''}>
+          <span>
+            <b>이전 학년 기록 아카이브 후 새 학년으로 시작 <em class="placement-auto-chip" id="placement-archive-hint" data-testid="placement-archive-hint">${p.archiveMode === null ? (archiveOn ? '기본 ON' : '같은 학년 내 이동 · 기본 OFF') : (archiveOn ? '직접 켬' : '직접 끔')}</em></b>
+            <small>직전 학년·부서, 내·외적 14개 점수 및 평균, 출결 요약(전체·본예배·대체·영상·결석, 출석률, 사유 7종 계수, 최근 내역)을 <code>archives</code>에 보관하고 기존 출결은 <code>archived</code>로 분리합니다. 학년이 바뀌면 기본 ON, 같은 학년 내 부서 이동이면 필요할 때만 켜세요.</small>
+          </span>
+        </label>
+        <label class="placement-check-card ${archiveOn ? '' : 'disabled'}" for="placement-reset-scores">
+          <input type="checkbox" id="placement-reset-scores" data-testid="placement-reset-scores" ${p.resetScores !== false ? 'checked' : ''} ${archiveOn ? '' : 'disabled'}>
+          <span>
+            <b>새 학년 내·외적 점수 초기화 (14개 항목 기본 ${ARCHIVE_SCORE_RESET}점)</b>
+            <small>아카이브에 이전 점수를 보관한 뒤 현재 점수를 ${ARCHIVE_SCORE_RESET}점으로 새로 시작합니다. 끄면 점수를 그대로 유지합니다.</small>
+          </span>
+        </label>
+        <label class="placement-check-card ${archiveOn ? 'disabled' : ''}" for="placement-sync-attendance">
+          <input type="checkbox" id="placement-sync-attendance" data-testid="placement-sync-attendance" ${p.syncAttendance ? 'checked' : ''} ${archiveOn ? 'disabled' : ''}>
+          <span>
+            <b>기존 출결 기록의 학년·부서도 함께 변경</b>
+            <small>아카이브를 끈 경우에만 적용됩니다. 끄면 앞으로의 소속만 바뀌고 과거 출결은 원래 학년·부서 스냅샷 그대로 보존됩니다.</small>
+          </span>
+        </label>
+      </div>
+
+      <div class="placement-mode-options" data-testid="placement-transfer-options" ${isTransfer ? '' : 'hidden'}>
+        <p class="placement-transfer-note">${icon('info', 13)} <span>기준일 <b>이전</b> 출결은 원래 학년·부서로 그대로 보존되어 이전 부서·학년 통계가 유지되고, 기준일 <b>이후</b> 출결과 앞으로 새로 기록하는 출결만 새 학년·부서로 반영됩니다. 점수는 유지되며 <code>archives</code>에 <code>type: 'transfer'</code> 이력이 1건 남습니다.</span></p>
+      </div>
+
+      <div class="placement-actions">
+        <button type="button" class="btn btn-outline" data-action="placement-schedule" data-testid="placement-schedule" ${selected.size === 0 ? 'disabled' : ''}>${icon('checkSquare', 15)} 📅 예약 등록</button>
+        <button type="button" class="btn btn-primary" data-action="placement-apply" data-testid="placement-apply" ${selected.size === 0 ? 'disabled' : ''}>${icon('checkSquare', 16)} <span data-testid="placement-apply-label">${placementApplyLabel(selected.size)}</span></button>
+      </div>
+    </div>
+
+    <div class="placement-list-card">
+      <div class="placement-list-head">
+        <label class="placement-select-all" for="placement-select-all">
+          <input type="checkbox" id="placement-select-all" data-testid="placement-select-all" ${allSel ? 'checked' : ''}>
+          <span>전체 선택 / 해제</span>
+        </label>
+        <span class="placement-list-count" data-testid="placement-list-count">대상 ${visible.length}명</span>
+      </div>
+      <div class="placement-list" id="placement-list" data-testid="placement-list">${placementRowsHTML()}</div>
+    </div>
+    ${renderPlacementScheduleSection()}
+    <p class="admin-note">${icon('info', 14)} <span>조직 배치는 서무만 할 수 있습니다. 부서 통째 이동이 아니라 학생별 체크 선택으로 목표 학년·부서를 자유롭게 지정합니다. 예약한 배치는 예정일이 되면 <b>접속 시 자동 실행</b>되고, 매일 새벽 00:05 자동 트리거(<code>runScheduledPlacements</code>)가 2중 안전장치로 실행합니다.</span></p>
+  </section>`;
+}
+
+function syncPlacementOptionsUI() {
+  const p = state.placement;
+  if (!p) return;
+  const isTransfer = p.mode === 'transfer';
+  const archiveOn = placementArchiveEffective();
+  const promo = document.querySelector('[data-testid="placement-promote-options"]');
+  if (promo) promo.hidden = isTransfer;
+  const trans = document.querySelector('[data-testid="placement-transfer-options"]');
+  if (trans) trans.hidden = !isTransfer;
+  const archCb = document.getElementById('placement-archive-records');
+  if (archCb) archCb.checked = archiveOn;
+  const hint = document.getElementById('placement-archive-hint');
+  if (hint) hint.textContent = p.archiveMode === null ? (archiveOn ? '기본 ON' : '같은 학년 내 이동 · 기본 OFF') : (archiveOn ? '직접 켬' : '직접 끔');
+  const resetCb = document.getElementById('placement-reset-scores');
+  if (resetCb) {
+    resetCb.disabled = !archiveOn;
+    if (resetCb.closest('.placement-check-card')) resetCb.closest('.placement-check-card').classList.toggle('disabled', !archiveOn);
+  }
+  const syncCb = document.getElementById('placement-sync-attendance');
+  if (syncCb) {
+    syncCb.disabled = archiveOn;
+    if (syncCb.closest('.placement-check-card')) syncCb.closest('.placement-check-card').classList.toggle('disabled', archiveOn);
+  }
+}
+
+function updatePlacementList() {
+  const list = document.getElementById('placement-list');
+  if (!list) return;
+  const selected = placementSelectedSet();
+  const visible = placementFilteredStudents();
+  list.innerHTML = placementRowsHTML();
+  const countEl = document.querySelector('[data-testid="placement-list-count"]');
+  if (countEl) countEl.textContent = `대상 ${visible.length}명`;
+  const selCountEl = document.querySelector('[data-testid="placement-selected-count"]');
+  if (selCountEl) selCountEl.textContent = String(selected.size);
+  refreshPlacementButtons();
+  const all = document.getElementById('placement-select-all');
+  if (all) {
+    const allSel = visible.length > 0 && visible.every(s => selected.has(s.id));
+    all.checked = allSel;
+    all.indeterminate = !allSel && visible.some(s => selected.has(s.id));
+  }
+  syncPlacementOptionsUI();
+}
+
+function refreshPlacementButtons() {
+  const p = state.placement;
+  if (!p) return;
+  const selected = placementSelectedSet();
+  const applyBtn = document.querySelector('[data-testid="placement-apply"]');
+  if (applyBtn) {
+    applyBtn.disabled = selected.size === 0;
+    const lb = applyBtn.querySelector('[data-testid="placement-apply-label"]');
+    if (lb) lb.textContent = placementApplyLabel(selected.size);
+  }
+  const schedBtn = document.querySelector('[data-testid="placement-schedule"]');
+  if (schedBtn) schedBtn.disabled = selected.size === 0;
+  const hint = document.getElementById('placement-effective-hint');
+  if (hint) hint.textContent = placementDateHintText();
+  const lbl = document.querySelector('[data-testid="placement-effective-label"]');
+  if (lbl) lbl.textContent = p.mode === 'transfer' ? '적용 기준일 (이 날짜부터 새 학년·부서로 반영)' : '적용 예정일 (오늘·과거면 지금 바로 적용, 미래 날짜면 예약 등록)';
+}
+
+function handlePlacementSelectAll(checked) {
+  const visible = placementFilteredStudents();
+  const sel = placementSelectedSet();
+  visible.forEach(s => { if (checked) sel.add(s.id); else sel.delete(s.id); });
+  state.placement.selected = Array.from(sel);
+  updatePlacementList();
+}
+
+function handlePlacementCheck(studentId, checked) {
+  const sel = placementSelectedSet();
+  if (checked) sel.add(studentId); else sel.delete(studentId);
+  state.placement.selected = Array.from(sel);
+  updatePlacementList();
+}
+
+function handlePlacementApply() {
+  const p = state.placement;
+  if (p.applying) return;
+  if (!placementDateDue()) { handlePlacementSchedule(); return; }
+  const ids = Array.from(placementSelectedSet());
+  if (!ids.length) { toast('배치할 학생을 먼저 선택해 주세요.', 'error'); return; }
+  const targetGrade = p.targetGrade || '';
+  const targetDepartment = p.targetDepartment || '';
+  if (!targetGrade && !targetDepartment) { toast('변경할 학년 또는 부서를 하나 이상 선택해 주세요.', 'error'); return; }
+  const isTransfer = p.mode === 'transfer';
+  if (isTransfer && !parseYmd(p.effectiveDate)) { toast('적용 기준일을 올바른 날짜로 선택해 주세요.', 'error'); return; }
+  const names = ids.map(id => (state.students.find(s => s.id === id) || {}).name).filter(Boolean);
+  const changeTxt = [targetGrade ? `학년 → ${targetGrade}` : '', targetDepartment ? `부서 → ${targetDepartment}` : ''].filter(Boolean).join(' · ');
+  const archiveOn = placementArchiveEffective();
+  const resetScores = p.resetScores !== false;
+  const sync = !archiveOn && p.syncAttendance === true;
+  let body, message;
+  if (isTransfer) {
+    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false };
+    message = `적용 기준일(${p.effectiveDate}) 기준으로 선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 학기 중 이동할까요? 기준일 이전 출결은 원래 학년·부서 그대로 보존되고, 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.`;
+  } else {
+    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores: resetScores, syncAttendance: sync };
+    const tail = archiveOn
+      ? `이전 학년 기록을 아카이브한 뒤 새 학년으로 시작합니다. 기존 출결은 이전 학년 기록으로 분리되어 새 학년 출석률은 0부터 시작합니다.${resetScores ? ` 새 학년 내·외적 점수는 ${ARCHIVE_SCORE_RESET}점으로 초기화됩니다.` : ' 점수는 그대로 유지됩니다.'}`
+      : (sync ? '아카이브 없이 소속을 바꾸며 기존 출결 기록의 학년·부서도 함께 변경됩니다.' : '아카이브 없이 앞으로의 소속만 바꾸며 기존 출결 기록은 원래 학년·부서 그대로 보존됩니다.');
+    message = `선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 일괄 진급할까요? ${tail}`;
+  }
+  confirmAction(isTransfer ? '학기 중 이동 적용' : '학생 일괄 배치 적용', message,
+    async () => {
+      if (state.placement.applying) return;
+      state.placement.applying = true;
+      try {
+        const data = await Api.batchAssignStudents(state.token, body);
+        applyDataPayload(data);
+        state.placement.applying = false;
+        state.placement.selected = [];
+        state.placement.archiveMode = null;
+        let msg;
+        if (isTransfer) msg = `선택한 ${ids.length}명을 ${p.effectiveDate} 기준으로 학기 중 이동했습니다. 이동 이력 ${data.archivedCount || 0}건 기록 · 기준일 이후 출결 ${data.attendanceUpdated || 0}건 갱신`;
+        else if (archiveOn) msg = `선택한 ${ids.length}명을 일괄 진급했습니다. 이전 학년 기록 ${data.archivedCount || 0}건 아카이브 · 기존 출결 ${data.attendanceArchived || 0}건 분리${resetScores ? ' · 점수 초기화' : ''}`;
+        else msg = `선택한 ${ids.length}명의 학년·부서를 일괄 배치했습니다.` + (sync ? ` 기존 출결 기록 ${data.attendanceUpdated || 0}건도 함께 변경했습니다.` : '');
+        toast(msg, 'success');
+        render();
+      } catch (err) {
+        state.placement.applying = false;
+        handleApiError(err, '일괄 배치를 적용하지 못했습니다.');
+      }
+    }, isTransfer ? '이동 적용' : '적용');
+}
+
+function handlePlacementSchedule() {
+  const p = state.placement;
+  if (p.applying) return;
+  const ids = Array.from(placementSelectedSet());
+  if (!ids.length) { toast('배치할 학생을 먼저 선택해 주세요.', 'error'); return; }
+  const targetGrade = p.targetGrade || '';
+  const targetDepartment = p.targetDepartment || '';
+  if (!targetGrade && !targetDepartment) { toast('변경할 학년 또는 부서를 하나 이상 선택해 주세요.', 'error'); return; }
+  if (!parseYmd(p.effectiveDate)) { toast('적용 예정일을 올바른 날짜로 선택해 주세요.', 'error'); return; }
+  const isTransfer = p.mode === 'transfer';
+  const names = ids.map(id => (state.students.find(s => s.id === id) || {}).name).filter(Boolean);
+  const changeTxt = [targetGrade ? `학년 → ${targetGrade}` : '', targetDepartment ? `부서 → ${targetDepartment}` : ''].filter(Boolean).join(' · ');
+  const archiveOn = placementArchiveEffective();
+  const resetScores = p.resetScores !== false;
+  const sync = !archiveOn && p.syncAttendance === true;
+  const body = isTransfer
+    ? { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false }
+    : { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores, syncAttendance: sync };
+  const tail = isTransfer
+    ? '기준일 이전 출결은 원래 학년·부서로 보존되고 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.'
+    : (archiveOn ? '예정일에 이전 학년 기록을 아카이브하고 새 학년으로 시작합니다.' : '예정일에 최신 소속만 변경합니다.');
+  confirmAction('📅 배치 예약 등록',
+    `${p.effectiveDate} 예정으로 선택한 ${ids.length}명(${names.join(', ')})의 ${changeTxt} 배치를 예약할까요? ${tail} 예정일이 되면 접속할 때 자동 실행됩니다.`,
+    async () => {
+      if (state.placement.applying) return;
+      state.placement.applying = true;
+      try {
+        const data = await Api.schedulePlacement(state.token, { ...body, effectiveDate: p.effectiveDate });
+        applyDataPayload(data);
+        state.placement.applying = false;
+        state.placement.selected = [];
+        state.placement.archiveMode = null;
+        toast(`📅 ${p.effectiveDate} 배치 예약을 등록했습니다. (대상 ${ids.length}명)`, 'success');
+        render();
+      } catch (err) {
+        state.placement.applying = false;
+        handleApiError(err, '배치 예약을 등록하지 못했습니다.');
+      }
+    }, '예약 등록');
+}
+
+function handleScheduleCancel(id) {
+  const item = (state.scheduledPlacements || []).find(x => x.id === id);
+  if (!item) return;
+  confirmAction('배치 예약 취소', `${item.effective_date} 예정 배치 예약(대상 ${(item.student_ids || []).length}명)을 취소할까요?`, async () => {
+    try {
+      const data = await Api.cancelScheduledPlacement(state.token, id);
+      applyDataPayload(data);
+      toast('배치 예약을 취소했습니다.', 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '배치 예약을 취소하지 못했습니다.');
+    }
+  }, '취소');
+}
+
+function handleScheduleRunNow(id) {
+  const item = (state.scheduledPlacements || []).find(x => x.id === id);
+  if (!item) return;
+  confirmAction('예약 지금 바로 실행', `${item.effective_date} 예정 배치 예약(대상 ${(item.student_ids || []).length}명)을 예정일을 기다리지 않고 지금 바로 실행할까요? 실행하면 완료 이력으로 이동합니다.`, async () => {
+    try {
+      const data = await Api.runScheduledPlacement(state.token, id);
+      applyDataPayload(data);
+      toast(`예약을 지금 실행했습니다. 대상 ${data.updatedCount || (item.student_ids || []).length}명 배치 완료`, 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '예약을 실행하지 못했습니다.');
+    }
+  }, '지금 실행');
 }
 
 function renderAdminSheet() {
@@ -2732,7 +3609,7 @@ function renderStudentAttendanceSection(student) {
 function renderTeacherBanner(staff) {
   const info = staffScopeInfo(staff);
   const scopeStudents = attStaffScopeStudents(staff);
-  const recs = attRecordsForStudents(scopeStudents.map(s => s.id));
+  const recs = attScopeRecords(staff);   /* 기록 스냅샷 기준 — 중간 이동 학생의 과거 기록도 포함 */
   const st = attStats(recs);
   return `
   <section class="teacher-banner" data-testid="list-teacher-banner" data-staff-id="${escAttr(staff.id)}">
@@ -2760,8 +3637,8 @@ function renderAttendanceView() {
   const period = state.attPeriod || 'month';
   const range = attPeriodRange(period, date);
   const scopeStudents = attViewerScopeStudents();
-  const scopeIds = new Set(scopeStudents.map(s => s.id));
-  const stats = attStats(state.attendance.filter(r => scopeIds.has(r.student_id) && r.date >= range.start && r.date <= range.end));
+  const scopeRecords = isManagerUp(me) ? state.attendance : attScopeRecords(me);
+  const stats = attStats(scopeRecords.filter(r => r.date >= range.start && r.date <= range.end));
   const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.department} 담당` : '';
   const savedCount = visible.filter(s => attFindRecord(s.id, date, service)).length;
 
@@ -2973,7 +3850,7 @@ function renderStaffProfileView() {
   }
   const info = staffScopeInfo(target);
   const scopeStudents = attStaffScopeStudents(target);
-  const records = attRecordsForStudents(scopeStudents.map(s => s.id));
+  const records = attScopeRecords(target);   /* 기록 스냅샷 기준 — 중간 이동 학생의 과거 기록 보존 */
   const anchor = attAnchorYmd();
   const key = `staff:${target.id}`;
   const period = state.attProfilePeriod[key] || 'month';
@@ -3029,7 +3906,8 @@ function renderScopeProfileView(type, name) {
   }
   const prefix = isDept ? 'dept' : 'grade';
   const students = state.students.filter(s => (isDept ? s.department : s.grade) === name);
-  const records = attRecordsForStudents(students.map(s => s.id));
+  /* 기록 스냅샷 기준 집계 — 학기 중 다른 부서·학년으로 이동한 학생의 과거 기록도 이 부서·학년 통계에 유지 */
+  const records = isDept ? state.attendance.filter(r => attRecordDept(r) === name) : state.attendance.filter(r => attRecordGrade(r) === name);
   const anchor = attAnchorYmd();
   const key = `${type}:${name}`;
   const period = state.attProfilePeriod[key] || 'month';
@@ -3070,7 +3948,7 @@ function renderScopeProfileView(type, name) {
       <div class="scope-staff-cards">
         ${staffList.map(m => {
           const sInfo = staffScopeInfo(m);
-          const sRecords = attRecordsForStudents(attStaffScopeStudents(m).map(x => x.id));
+          const sRecords = attScopeRecords(m);
           const sAll = attStats(sRecords);
           return `<a class="att-staff-card" href="#/staff/${encodeURIComponent(m.id)}" data-testid="${prefix}-staff-link-${escAttr(m.name)}">
             ${avatarHTML(m.name, '', 42)}
@@ -3156,6 +4034,12 @@ document.addEventListener('click', (e) => {
       case 'att-reason-pick': pickAttReason(el.dataset.reason); break;
       case 'att-profile-period': state.attProfilePeriod = { ...state.attProfilePeriod, [el.dataset.key]: el.dataset.period }; render(); break;
       case 'staff-to-students': handleOpenStaff(el.dataset.id); break;
+      /* 조직 배치 · 이전 학년 기록 */
+      case 'placement-apply': handlePlacementApply(); break;
+      case 'placement-schedule': handlePlacementSchedule(); break;
+      case 'placement-cancel-schedule': handleScheduleCancel(el.dataset.id); break;
+      case 'placement-run-schedule': handleScheduleRunNow(el.dataset.id); break;
+      case 'toggle-archive': handleToggleArchive(el.dataset.id); break;
       default: break;
     }
     return;
@@ -3180,6 +4064,14 @@ document.addEventListener('input', (e) => {
     state.filters.q = e.target.value;
     updateListGrid();
   }
+  if (e.target && e.target.id === 'placement-search') {
+    state.placement.q = e.target.value;
+    updatePlacementList();
+  }
+  if (e.target && e.target.id === 'placement-effective-date') {
+    state.placement.effectiveDate = e.target.value;
+    refreshPlacementButtons();
+  }
 });
 
 document.addEventListener('change', (e) => {
@@ -3187,6 +4079,18 @@ document.addEventListener('change', (e) => {
   if (!t) return;
   if (t.id === 'filter-grade') { state.filters.grade = t.value; updateListGrid(); }
   else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
+  /* 조직 배치 */
+  else if (t.id === 'placement-filter-grade') { state.placement.grade = t.value; updatePlacementList(); }
+  else if (t.id === 'placement-filter-dept') { state.placement.dept = t.value; updatePlacementList(); }
+  else if (t.id === 'placement-target-grade') { state.placement.targetGrade = t.value; syncPlacementOptionsUI(); }
+  else if (t.id === 'placement-target-dept') { state.placement.targetDepartment = t.value; syncPlacementOptionsUI(); }
+  else if (t.id === 'placement-archive-records') { state.placement.archiveMode = t.checked; syncPlacementOptionsUI(); }
+  else if (t.id === 'placement-reset-scores') { state.placement.resetScores = t.checked; }
+  else if (t.id === 'placement-sync-attendance') { state.placement.syncAttendance = t.checked; }
+  else if (t.id === 'placement-select-all') { handlePlacementSelectAll(t.checked); }
+  else if (t.id === 'placement-effective-date') { state.placement.effectiveDate = t.value; refreshPlacementButtons(); }
+  else if (t.hasAttribute && t.hasAttribute('data-placement-check')) { handlePlacementCheck(t.getAttribute('data-placement-check'), t.checked); }
+  else if (t.name === 'placement-mode') { state.placement.mode = t.value === 'transfer' ? 'transfer' : 'promote'; syncPlacementOptionsUI(); render(); }
   else if (t.id === 'photo-input') handlePhotoSelected(e);
   else if (t.id === 'att-date-input') {
     const v = t.value;
