@@ -143,6 +143,80 @@ const DEMO_SEED = {
     "9부",
     "10부"
   ],
+  "grade_departments": {
+    "중1": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ],
+    "중2": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ],
+    "중3": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ],
+    "고1": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ],
+    "고2": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ],
+    "고3": [
+      "1부",
+      "2부",
+      "3부",
+      "4부",
+      "5부",
+      "6부",
+      "7부",
+      "8부",
+      "9부",
+      "10부"
+    ]
+  },
   "staff": [
     {
       "id": "M01",
@@ -2425,7 +2499,7 @@ const state = {
   mode: 'demo',
   token: null,
   me: null,
-  org: { grades: [], departments: [] },
+  org: { grades: [], departments: [], grade_departments: {} },
   staff: [],
   students: [],
   attendance: [],
@@ -2443,6 +2517,10 @@ const state = {
   pendingPhoto: null,
   adminTab: 'org',
   orgEditing: null,
+  orgDeptGrade: '',   /* 관리 → 학년별 부서 관리에서 선택한 학년 탭 */
+  /* 출결 / 회비 학년·부서 필터 (학년을 고르면 부서 목록이 그 학년 grade_departments로 좁혀짐) */
+  attGrade: '', attDept: '',
+  duesGrade: '', duesDept: '',
   orgZoom: 'fit',   /* 모바일 조직도: fit(한눈에 보기) | zoom(확대 보기) */
   /* 서무 전용 — 학생 일괄 진급·조직 배치 */
   placement: defaultPlacementState(),
@@ -2481,9 +2559,62 @@ const state = {
 };
 
 /* =========================================================
+   3-1. 학년별 부서(grade_departments) 공용 헬퍼
+   ========================================================= */
+/* org 객체를 { grades, departments, grade_departments } 형태로 정규화.
+ * grade_departments가 없는 학년은 기존 departments 목록을 기본 복사해 폴백한다. */
+function normalizeOrgObject(org) {
+  const o = org && typeof org === 'object' ? org : {};
+  const grades = Array.isArray(o.grades) ? o.grades.slice() : [];
+  const legacy = Array.isArray(o.departments) ? o.departments.slice() : [];
+  const src = o.grade_departments && typeof o.grade_departments === 'object' ? o.grade_departments : {};
+  const gd = {};
+  const union = [];
+  grades.forEach(g => {
+    const list = Array.isArray(src[g]) ? src[g].slice() : legacy.slice();
+    gd[g] = list;
+    list.forEach(d => { if (!union.includes(d)) union.push(d); });
+  });
+  legacy.forEach(d => { if (!union.includes(d)) union.push(d); });
+  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd };
+}
+function normalizeOrg(org) { return normalizeOrgObject(org); }
+function gradeDepts(grade) {
+  const gd = state.org && state.org.grade_departments;
+  if (grade && gd && Array.isArray(gd[grade])) return gd[grade];
+  return (state.org && state.org.departments) || [];
+}
+function gradeHasDept(grade, dept) {
+  if (!dept) return true;
+  if (!grade) return ((state.org && state.org.departments) || []).includes(dept);
+  return gradeDepts(grade).includes(dept);
+}
+function deptOptionsForGrade(grade, current) {
+  return selectOptions(grade ? gradeDepts(grade) : ((state.org && state.org.departments) || []), current);
+}
+/* 학년에 속한 부서인지 — 기존 레코드가 갖고 있던 레거시 값은 수정 시 보존 허용 */
+function deptAllowedInOrg(org, grade, department, existing) {
+  if (!department) return false;
+  if (grade) {
+    const gd = org && org.grade_departments;
+    const list = (gd && Array.isArray(gd[grade])) ? gd[grade] : ((org && org.departments) || []);
+    if (list.includes(department)) return true;
+    if (existing && existing.grade === grade && existing.department === department) return true;
+    return false;
+  }
+  return ((org && org.departments) || []).includes(department);
+}
+/* 다음 번호 부서 이름 — ['1부'..'8부'] → '9부' */
+function nextDeptName(list) {
+  let max = 0;
+  (list || []).forEach(d => { const m = /^(\d+)부$/.exec(String(d)); if (m) max = Math.max(max, Number(m[1])); });
+  return `${max + 1}부`;
+}
+
+/* =========================================================
    4. 권한/검증 공용 헬퍼 (데모 스토어)
    ========================================================= */
-function validateStudentInput(input, config) {
+function validateStudentInput(input, config, existing) {
   const data = {
     name: String(input.name || '').trim(),
     grade: String(input.grade || '').trim(),
@@ -2496,7 +2627,8 @@ function validateStudentInput(input, config) {
   if (!data.grade) fail('bad_request', '학년을 선택해 주세요.');
   if (!data.department) fail('bad_request', '부서를 선택해 주세요.');
   if (config.grades.indexOf(data.grade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${data.grade}`);
-  if (config.departments.indexOf(data.department) < 0) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
+  /* 학년별 부서: 선택한 학년의 grade_departments에 속한 부서만 허용 (기존 레코드의 레거시 값은 수정 시 보존) */
+  if (!deptAllowedInOrg(config, data.grade, data.department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
   if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
   for (const it of ALL_ITEMS) {
     const v = Number(input[it.key]);
@@ -2973,6 +3105,10 @@ const DemoStore = {
       if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
       if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
     });
+    /* 학년별 부서 마이그레이션 — grade_departments가 없으면 기존 departments를 학년마다 복사해 채운다 */
+    const norm = normalizeOrgObject(d);
+    d.departments = norm.departments;
+    d.grade_departments = norm.grade_departments;
     this._data = d;
     return d;
   },
@@ -3027,7 +3163,7 @@ const DemoStore = {
       ok: true,
       token,
       me: this._publicStaff(me),
-      org: { grades: [...d.grades], departments: [...d.departments] },
+      org: { grades: [...d.grades], departments: [...d.departments], grade_departments: deepClone(d.grade_departments || {}) },
       staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
       students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
       attendance: this._visibleAttendance(me, d),
@@ -3131,7 +3267,7 @@ const DemoStore = {
         if (String(raw.grade).trim() !== me.grade) fail('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
       }
     }
-    const data = validateStudentInput(raw, d);
+    const data = validateStudentInput(raw, d, existing);
     if (existing) {
       Object.assign(existing, data, { updated_at: nowISO() });
       this.save();
@@ -3168,39 +3304,81 @@ const DemoStore = {
     this.save();
     return { ok: true, id, photo_url: dataUrl };
   },
-  async orgConfig(token, op, type, name, newName) {
+  async orgConfig(token, op, type, name, newName, grade) {
     const me = this._meFromToken(token);
     if (me.role !== '서무') fail('forbidden', '학년·부서 관리는 서무만 할 수 있습니다.');
     if (type !== 'grade' && type !== 'department') fail('bad_request', 'type이 올바르지 않습니다.');
     const d = this.load();
-    const key = type === 'grade' ? 'grades' : 'departments';
-    const label = type === 'grade' ? '학년' : '부서';
-    const list = d[key];
     const nm = String(name || '').trim();
     const nn = String(newName || '').trim();
+    const gr = String(grade || '').trim();
     if (nm.length > 30 || nn.length > 30) fail('bad_request', '이름은 30자 이하로 입력해 주세요.');
-    if (op === 'add') {
-      if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
-      if (list.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
-      list.push(nm);
-    } else if (op === 'rename') {
-      if (!list.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
-      if (!nn) fail('bad_request', '새 이름을 입력해 주세요.');
-      if (nn === nm) return this._payload(me, token);
-      if (list.includes(nn)) fail('duplicate', `'${nn}' ${label}은(는) 이미 있습니다.`);
-      list[list.indexOf(nm)] = nn;
-      d.students.forEach(s => { if ((type === 'grade' ? s.grade : s.department) === nm) { if (type === 'grade') s.grade = nn; else s.department = nn; } });
-      d.staff.forEach(m => { if ((type === 'grade' ? m.grade : m.department) === nm) { if (type === 'grade') m.grade = nn; else m.department = nn; } });
-      (d.attendance || []).forEach(r => { if ((type === 'grade' ? r.grade : r.department) === nm) { if (type === 'grade') r.grade = nn; else r.department = nn; } });
-    } else if (op === 'delete') {
-      if (!list.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
-      const stCount = d.students.filter(s => (type === 'grade' ? s.grade : s.department) === nm).length;
-      const sfCount = d.staff.filter(m => (type === 'grade' ? m.grade : m.department) === nm).length;
-      if (stCount + sfCount > 0) fail('in_use', `'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
-      list.splice(list.indexOf(nm), 1);
+    const gd = d.grade_departments || (d.grade_departments = {});
+    if (type === 'grade') {
+      const label = '학년';
+      if (op === 'add') {
+        if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
+        if (d.grades.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
+        const base = d.grades.length ? (Array.isArray(gd[d.grades[0]]) ? gd[d.grades[0]] : d.departments).slice() : d.departments.slice();
+        d.grades.push(nm);
+        gd[nm] = base;
+      } else if (op === 'rename') {
+        if (!d.grades.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        if (!nn) fail('bad_request', '새 이름을 입력해 주세요.');
+        if (nn === nm) return this._payload(me, token);
+        if (d.grades.includes(nn)) fail('duplicate', `'${nn}' ${label}은(는) 이미 있습니다.`);
+        d.grades[d.grades.indexOf(nm)] = nn;
+        if (Array.isArray(gd[nm])) { gd[nn] = gd[nm]; delete gd[nm]; } else { gd[nn] = d.departments.slice(); }
+        d.students.forEach(s => { if (s.grade === nm) s.grade = nn; });
+        d.staff.forEach(m => { if (m.grade === nm) m.grade = nn; });
+        (d.attendance || []).forEach(r => { if (r.grade === nm) r.grade = nn; });
+        if (state.orgDeptGrade === nm) state.orgDeptGrade = nn;
+      } else if (op === 'delete') {
+        if (!d.grades.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        const stCount = d.students.filter(s => s.grade === nm).length;
+        const sfCount = d.staff.filter(m => m.grade === nm).length;
+        if (stCount + sfCount > 0) fail('in_use', `'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
+        d.grades.splice(d.grades.indexOf(nm), 1);
+        delete gd[nm];
+      } else {
+        fail('bad_request', '지원하지 않는 요청입니다.');
+      }
     } else {
-      fail('bad_request', '지원하지 않는 요청입니다.');
+      const label = '부서';
+      const scoped = !!gr;
+      if (scoped && !d.grades.includes(gr)) fail('bad_request', `등록되지 않은 학년입니다: ${gr}`);
+      const targetGrades = scoped ? [gr] : d.grades.slice();
+      const listOf = g => (Array.isArray(gd[g]) ? gd[g] : d.departments.slice());
+      const prefix = scoped ? `'${gr}'에 ` : '';
+      const present = targetGrades.filter(g => listOf(g).includes(nm));
+      if (op === 'add') {
+        if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
+        targetGrades.forEach(g => { if (listOf(g).includes(nm)) fail('duplicate', `${prefix}'${nm}' ${label}은(는) 이미 있습니다.`); });
+        targetGrades.forEach(g => { gd[g] = listOf(g).slice(); gd[g].push(nm); });
+      } else if (op === 'rename') {
+        if (!present.length) fail('not_found', `${prefix}'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        if (!nn) fail('bad_request', '새 이름을 입력해 주세요.');
+        if (nn === nm) return this._payload(me, token);
+        present.forEach(g => { if (listOf(g).includes(nn)) fail('duplicate', `${prefix}'${nn}' ${label}은(는) 이미 있습니다.`); });
+        present.forEach(g => { gd[g] = listOf(g).slice().map(x => x === nm ? nn : x); });
+        const match = obj => obj.department === nm && (!scoped || obj.grade === gr);
+        d.students.forEach(s => { if (match(s)) s.department = nn; });
+        d.staff.forEach(m => { if (match(m)) m.department = nn; });
+        (d.attendance || []).forEach(r => { if (match(r)) r.department = nn; });
+      } else if (op === 'delete') {
+        if (!present.length) fail('not_found', `${prefix}'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        const match = obj => obj.department === nm && (!scoped || obj.grade === gr);
+        const stCount = d.students.filter(match).length;
+        const sfCount = d.staff.filter(match).length;
+        if (stCount + sfCount > 0) fail('in_use', `${prefix}'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
+        targetGrades.forEach(g => { gd[g] = listOf(g).slice().filter(x => x !== nm); });
+      } else {
+        fail('bad_request', '지원하지 않는 요청입니다.');
+      }
     }
+    const norm = normalizeOrgObject(d);
+    d.departments = norm.departments;
+    d.grade_departments = norm.grade_departments;
     this.save();
     return this._payload(me, token);
   },
@@ -3287,7 +3465,7 @@ const DemoStore = {
     const targetDepartment = String(p.targetDepartment || '').trim();
     if (!targetGrade && !targetDepartment) fail('bad_request', '변경할 학년 또는 부서를 하나 이상 선택해 주세요.');
     if (targetGrade && d.grades.indexOf(targetGrade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${targetGrade}`);
-    if (targetDepartment && d.departments.indexOf(targetDepartment) < 0) fail('bad_request', `등록되지 않은 부서입니다: ${targetDepartment}`);
+    if (targetDepartment && !deptAllowedInOrg(d, targetGrade, targetDepartment, null)) fail('bad_request', `등록되지 않은 부서입니다: ${targetDepartment}`);
     const mode = String(p.mode || 'promote').trim();
     if (mode !== 'promote' && mode !== 'transfer') fail('bad_request', '배치 모드는 promote(새 학년 진급) 또는 transfer(학기 중 이동)만 가능합니다.');
     let effectiveDate = '';
@@ -3422,7 +3600,8 @@ const DemoStore = {
       department = '';
     } else if (role === '교사') {
       if (!department) fail('bad_request', '교사는 담당 부서를 선택해 주세요.');
-      if (!d.departments.includes(department)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
+      /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
+      if (!deptAllowedInOrg(d, grade, department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
       /* 교사의 grade는 조직도 학년(주교사) 산하 브랜치 소속(선택). 권한 범위는 기존처럼 department 기준 */
       if (grade && !d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
       if (!grade) grade = '';
@@ -3789,9 +3968,9 @@ const Api = {
     if (appMode() === 'demo') return DemoStore.uploadPhoto(token, id, dataUrl);
     return callRemote({ action: 'uploadPhoto', token, id, dataUrl });
   },
-  async orgConfig(token, op, type, name, newName) {
-    if (appMode() === 'demo') return DemoStore.orgConfig(token, op, type, name, newName);
-    return callRemote({ action: 'orgConfig', token, op, type, name, newName });
+  async orgConfig(token, op, type, name, newName, grade) {
+    if (appMode() === 'demo') return DemoStore.orgConfig(token, op, type, name, newName, grade);
+    return callRemote({ action: 'orgConfig', token, op, type, name, newName: newName || '', grade: grade || '' });
   },
   async saveStaff(token, staff) {
     if (appMode() === 'demo') return DemoStore.saveStaff(token, staff);
@@ -4086,7 +4265,7 @@ function applyAuth(data) {
   state.mode = appMode();
   state.token = data.token || state.token;
   state.me = data.me;
-  state.org = data.org || { grades: [], departments: [] };
+  state.org = normalizeOrg(data.org);
   state.staff = data.staff || [];
   state.students = data.students || [];
   state.attendance = data.attendance || [];
@@ -4109,6 +4288,9 @@ function applyAuth(data) {
   state.pendingPhoto = null;
   state.adminTab = 'org';
   state.orgEditing = null;
+  state.orgDeptGrade = state.org.grades[0] || '';
+  state.attGrade = ''; state.attDept = '';
+  state.duesGrade = ''; state.duesDept = '';
   state.placement = defaultPlacementState();
   state.archiveOpen = {};
   const att0 = attDefaultSelection();
@@ -4132,7 +4314,12 @@ function applyAuth(data) {
 }
 function applyDataPayload(data) {
   if (data.me) state.me = data.me;
-  if (data.org) state.org = data.org;
+  if (data.org) state.org = normalizeOrg(data.org);
+  if (state.orgDeptGrade && !state.org.grades.includes(state.orgDeptGrade)) state.orgDeptGrade = state.org.grades[0] || '';
+  if (state.attGrade && !state.org.grades.includes(state.attGrade)) state.attGrade = '';
+  if (state.attDept && !gradeHasDept(state.attGrade, state.attDept)) state.attDept = '';
+  if (state.duesGrade && !state.org.grades.includes(state.duesGrade)) state.duesGrade = '';
+  if (state.duesDept && !gradeHasDept(state.duesGrade, state.duesDept)) state.duesDept = '';
   if (data.staff) state.staff = data.staff;
   if (data.students) state.students = data.students;
   if (data.attendance) state.attendance = data.attendance;
@@ -4547,7 +4734,7 @@ function renderShell() {
     const ap = approvalPendingCounts();
     navItems.push({ id: 'approvals', label: '승인 관리', icon: 'checkSquare', href: '#/approvals', active: state.view === 'approvals', badge: ap.total });
   }
-  if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin' });
+  if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin', admin: true });
   const navBadge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
   const viewHtml =
     state.view === 'org' ? renderOrgView() :
@@ -4572,7 +4759,7 @@ function renderShell() {
         <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
       </a>
       <nav class="topnav" aria-label="주요 메뉴">
-        ${navItems.map(n => `<a class="topnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}">${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge')}</a>`).join('')}
+        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ''}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge')}</a>`).join('')}
       </nav>
       <div class="topbar-right">
         <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
@@ -4667,7 +4854,8 @@ function orgGradeBranches() {
 function renderGradeBranch(branch) {
   const key = branch.grade ? escAttr(branch.grade) : 'unassigned';
   const label = branch.grade || '학년 미배정';
-  const departmentNames = state.org.departments.slice();
+  /* 미배정 부서 요약은 그 학년의 grade_departments만 기준 (다른 학년에 붙인 부서는 보이지 않음) */
+  const departmentNames = branch.grade ? gradeDepts(branch.grade).slice() : state.org.departments.slice();
   branch.teachers.forEach(t => { if (t.department && !departmentNames.includes(t.department)) departmentNames.push(t.department); });
   const assignedDepts = new Set(branch.teachers.map(t => t.department).filter(Boolean));
   const missingDepts = departmentNames.filter(d => !assignedDepts.has(d));
@@ -4814,13 +5002,19 @@ function handleOpenStaff(staffId) {
   if (!target) return;
   const me = state.me;
   state.filters = { q: '', grade: '', dept: '' };
+  /* 부장·총무·서무·과장·주교사 노드는 학생 목록 대신 해당 인원의 인원 프로필로 이동한다.
+     학생 목록(담당 학생·출석·사유 계수)은 담당 교사 노드나 전체 학생 카드·학생 탭에서만 연다. */
+  if (target.role !== '교사') {
+    if (!isStaffInViewerScope(me, target)) {
+      toast(`${target.name} ${target.role}님의 프로필은 조회 범위 밖입니다.`, 'info');
+      return;
+    }
+    navigate('#/staff/' + encodeURIComponent(target.id));
+    return;
+  }
   if (isManagerUp(me)) {
     const info = staffScopeInfo(target);
-    if (info.type === 'all') {
-      state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생', staffId: target.id };
-    } else if (info.type === 'grade' && info.value) {
-      state.listCtx = { type: 'grade', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 주교사 담당`, staffId: target.id };
-    } else if (info.type === 'dept' && info.value) {
+    if (info.type === 'dept' && info.value) {
       state.listCtx = { type: 'dept', value: info.value, grade: info.grade || '', title: info.grade ? `${info.grade} ${info.value} 학생` : `${info.value} 학생`, subtitle: `${target.name} 교사 담당`, staffId: target.id };
     } else {
       state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생', staffId: target.id };
@@ -4970,7 +5164,10 @@ function renderListView() {
   const showGradeSelect = isManagerUp(me) || me.role === '교사';
   const showDeptSelect = isManagerUp(me) || me.role === '주교사';
   const gradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseAccessible.map(s => s.grade)));
-  const deptSource = isManagerUp(me) ? state.org.departments : Array.from(new Set(baseAccessible.map(s => s.department)));
+  /* 학년 필터를 고르면 부서 필터 옵션이 그 학년 grade_departments로 좁혀진다 (기존 선택·레거시 값은 유지) */
+  const deptSource = isManagerUp(me)
+    ? (f.grade ? deptOptionsForGrade(f.grade, f.dept) : selectOptions(state.org.departments, f.dept))
+    : Array.from(new Set(baseAccessible.map(s => s.department)));
 
   const gradeSelect = showGradeSelect ? `
     <select class="filter-select" id="filter-grade" aria-label="학년 필터" data-testid="filter-grade">
@@ -5231,7 +5428,8 @@ function renderProfileEdit(draft, photoUrl, ctx) {
   const lockedGrade = me.role === '주교사' || (me.role === '교사' && !!me.grade);
   const lockedDept = me.role === '교사';
   const grades = selectOptions(state.org.grades, draft.grade);
-  const depts = selectOptions(state.org.departments, draft.department);
+  /* 학년별 부서: 선택한 학년의 grade_departments만 보여 주되, 기존 레거시 부서 값은 임시 옵션으로 보존 */
+  const depts = deptOptionsForGrade(draft.grade, draft.department);
   return `
   <div class="page profile-page" data-testid="profile-edit-view">
     <div class="profile-topbar">
@@ -5292,10 +5490,11 @@ function openNewStudent() {
   state.currentStudentId = null;
   state.editing = true;
   state.pendingPhoto = null;
+  const initGrade = me.role === '주교사' ? me.grade : me.role === '교사' && me.grade ? me.grade : (state.org.grades[0] || '');
   const draft = {
     id: '', name: '',
-    grade: me.role === '주교사' ? me.grade : me.role === '교사' && me.grade ? me.grade : (state.org.grades[0] || ''),
-    department: me.role === '교사' ? me.department : (state.org.departments[0] || ''),
+    grade: initGrade,
+    department: me.role === '교사' ? me.department : (gradeDepts(initGrade)[0] || state.org.departments[0] || ''),
     birthdate: '', club: '', photo_url: '', updated_at: ''
   };
   ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
@@ -5515,22 +5714,26 @@ function renderAdminView() {
   </div>`;
 }
 
-function configUsage(type, name) {
-  const students = state.students.filter(s => (type === 'grade' ? s.grade : s.department) === name).length;
-  const staff = state.staff.filter(m => (type === 'grade' ? m.grade : m.department) === name).length;
+function configUsage(type, name, grade) {
+  const match = obj => type === 'grade' ? obj.grade === name : (grade ? obj.grade === grade && obj.department === name : obj.department === name);
+  const students = state.students.filter(match).length;
+  const staff = state.staff.filter(match).length;
   return { students, staff, inUse: students + staff > 0 };
 }
 
-function renderConfigPanel(type, label, list) {
-  const editing = state.orgEditing && state.orgEditing.type === type ? state.orgEditing : null;
+function renderConfigPanel(type, label, list, opts) {
+  const o = opts || {};
+  const grade = o.grade || '';
+  const editing = state.orgEditing && state.orgEditing.type === type && (state.orgEditing.grade || '') === grade ? state.orgEditing : null;
   const rows = list.map(name => {
-    const use = configUsage(type, name);
+    const use = configUsage(type, name, type === 'department' ? grade : '');
+    const gradeAttr = grade ? ` data-grade="${escAttr(grade)}"` : '';
     if (editing && editing.name === name) {
       return `
       <li class="config-row editing" data-testid="config-row-${type}-${escAttr(name)}">
-        <input class="text-input" id="org-rename-input" value="${escAttr(name)}" maxlength="30" aria-label="${label} 새 이름" data-testid="org-rename-input">
+        <input class="text-input" id="org-rename-input" value="${escAttr(name)}" maxlength="30" aria-label="${escAttr(label)} 새 이름" data-testid="org-rename-input">
         <div class="config-row-actions">
-          <button class="btn btn-sm btn-primary" data-action="org-rename-save" data-type="${type}" data-old="${escAttr(name)}" data-testid="org-rename-save">저장</button>
+          <button class="btn btn-sm btn-primary" data-action="org-rename-save" data-type="${type}" data-old="${escAttr(name)}"${gradeAttr} data-testid="org-rename-save">저장</button>
           <button class="btn btn-sm btn-ghost" data-action="org-rename-cancel" data-testid="org-rename-cancel">취소</button>
         </div>
       </li>`;
@@ -5539,32 +5742,60 @@ function renderConfigPanel(type, label, list) {
     <li class="config-row" data-testid="config-row-${type}-${escAttr(name)}">
       <div class="config-row-main">
         <b>${esc(name)}</b>
-        <span class="config-usage">학생 ${use.students}명 · 담당 ${use.staff}명</span>
+        <span class="config-usage">학생 ${use.students}명 · 담당 ${use.staff}명${grade ? ` · ${esc(grade)}` : ''}</span>
       </div>
       <div class="config-row-actions">
-        <button class="icon-btn sm" data-action="org-rename-start" data-type="${type}" data-name="${escAttr(name)}" title="이름 변경" aria-label="${escAttr(name)} 이름 변경" data-testid="org-rename-${type}-${escAttr(name)}">${icon('edit', 15)}</button>
-        <button class="icon-btn sm danger" data-action="org-delete" data-type="${type}" data-name="${escAttr(name)}" title="${use.inUse ? '사용 중이라 삭제 불가' : '삭제'}" aria-label="${escAttr(name)} 삭제" data-testid="org-delete-${type}-${escAttr(name)}">${icon('trash', 15)}</button>
+        <button class="icon-btn sm" data-action="org-rename-start" data-type="${type}" data-name="${escAttr(name)}"${gradeAttr} title="이름 변경" aria-label="${escAttr(name)} 이름 변경" data-testid="org-rename-${type}-${escAttr(name)}">${icon('edit', 15)}</button>
+        <button class="icon-btn sm danger" data-action="org-delete" data-type="${type}" data-name="${escAttr(name)}"${gradeAttr} title="${use.inUse ? '사용 중이라 삭제 불가' : '삭제'}" aria-label="${escAttr(name)} 삭제" data-testid="org-delete-${type}-${escAttr(name)}">${icon('trash', 15)}</button>
       </div>
     </li>`;
   }).join('');
   return `
   <section class="config-panel" data-testid="config-panel-${type}">
-    <header class="config-head"><h2>${label} <span class="count-badge">${list.length}</span></h2></header>
-    <ul class="config-list">${rows || `<li class="config-empty">등록된 ${label}가 없습니다.</li>`}</ul>
-    <form class="config-add" data-form="org-add" data-type="${type}" novalidate>
-      <input class="text-input" name="name" placeholder="새 ${label} 이름" maxlength="30" aria-label="새 ${label} 이름" data-testid="org-add-input-${type}" autocomplete="off">
+    <header class="config-head"><h2>${esc(label)} <span class="count-badge">${list.length}</span></h2></header>
+    <ul class="config-list">${rows || `<li class="config-empty">등록된 ${esc(label)}가 없습니다.</li>`}</ul>
+    <form class="config-add" data-form="org-add" data-type="${type}"${grade ? ` data-grade="${escAttr(grade)}"` : ''} novalidate>
+      <input class="text-input" name="name" placeholder="새 ${esc(label)} 이름" maxlength="30" aria-label="새 ${esc(label)} 이름" data-testid="org-add-input-${type}" autocomplete="off">
       <button type="submit" class="btn btn-primary btn-sm" data-testid="org-add-btn-${type}">${icon('plus', 15)} 추가</button>
     </form>
   </section>`;
 }
 
+function currentOrgDeptGrade() {
+  const gs = state.org.grades || [];
+  return gs.includes(state.orgDeptGrade) ? state.orgDeptGrade : (gs[0] || '');
+}
+
 function renderAdminOrg() {
+  const grade = currentOrgDeptGrade();
+  const list = gradeDepts(grade);
+  const tabs = state.org.grades.map(g => `<button type="button" class="grade-dept-tab ${g === grade ? 'active' : ''}" data-action="org-dept-grade" data-grade="${escAttr(g)}" data-testid="grade-dept-tab-${escAttr(g)}" role="tab" aria-selected="${g === grade}">${esc(g)} <span class="tab-count">${gradeDepts(g).length}</span></button>`).join('');
+  const nextName = nextDeptName(list);
   return `
-  <div class="org-config-grid">
-    ${renderConfigPanel('grade', '학년', state.org.grades)}
-    ${renderConfigPanel('department', '부서', state.org.departments)}
+  <div class="org-config-stack">
+    <section class="grade-admin-section" data-testid="grade-admin-section">
+      ${renderConfigPanel('grade', '학년', state.org.grades)}
+    </section>
+    <section class="grade-dept-admin" data-testid="grade-dept-admin">
+      <header class="grade-dept-head">
+        <div>
+          <h2>${icon('org', 16)} 학년별 부서 관리 <span class="count-badge" data-testid="grade-dept-count">${list.length}</span></h2>
+          <p>학년을 고르면 그 학년에 붙어 있는 부서만 보여 줍니다. 여기서 추가·이름변경·삭제한 부서는 <b>선택한 학년(<span data-testid="org-dept-grade-name">${esc(grade)}</span>)에만</b> 적용되고 다른 학년과 섞이지 않습니다.</p>
+        </div>
+      </header>
+      <div class="grade-dept-tabs" role="tablist" aria-label="학년별 부서 관리 학년 선택" data-testid="grade-dept-tabs">
+        ${tabs}
+      </div>
+      <div class="grade-dept-panel">
+        ${renderConfigPanel('department', `${grade} 부서`, list, { grade })}
+        <div class="grade-dept-extra">
+          <button type="button" class="btn btn-outline btn-sm" data-action="org-add-next-dept" data-grade="${escAttr(grade)}" data-testid="org-add-next-dept" title="${escAttr(grade)}에 다음 번호 부서(${esc(nextName)})를 바로 추가">${icon('plus', 15)} 다음 부서 추가 (${esc(nextName)})</button>
+          <small class="grade-dept-hint">${icon('info', 13)} ${esc(grade)}에만 ${esc(nextName)}을(를) 붙입니다.</small>
+        </div>
+      </div>
+    </section>
   </div>
-  <p class="admin-note">${icon('info', 14)} 학년·부서 이름을 바꾸면 소속 학생과 담당 구성원에 자동으로 반영됩니다. 학생이나 담당자가 소속된 항목은 삭제할 수 없으니 먼저 소속을 옮겨 주세요.</p>`;
+  <p class="admin-note">${icon('info', 14)} 학년·부서 이름을 바꾸면 소속 학생과 담당 구성원에 자동으로 반영됩니다. 학생이나 담당자가 소속된 항목은 삭제할 수 없으니 먼저 소속을 옮겨 주세요. 학년별 부서 변경은 그 학년 소속 학생·담당 교사에게만 반영됩니다.</p>`;
 }
 
 function renderAdminStaff() {
@@ -5724,7 +5955,9 @@ function renderPlacementScheduleSection() {
 function renderAdminPlacement() {
   const p = state.placement;
   const grades = state.org.grades;
-  const depts = state.org.departments;
+  /* 학년 필터·목표 학년을 고르면 부서 목록이 그 학년의 grade_departments로 좁혀진다 */
+  const deptFilterSource = deptOptionsForGrade(p.grade || '', p.dept);
+  const targetDeptSource = deptOptionsForGrade(p.targetGrade || '', p.targetDepartment);
   const selected = placementSelectedSet();
   const visible = placementFilteredStudents();
   const allSel = visible.length > 0 && visible.every(s => selected.has(s.id));
@@ -5770,7 +6003,7 @@ function renderAdminPlacement() {
         <label for="placement-filter-dept">현재 부서 필터</label>
         <select id="placement-filter-dept" class="text-input select" data-testid="placement-filter-dept">
           <option value="">전체 부서</option>
-          ${depts.map(d => `<option value="${escAttr(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          ${deptFilterSource.map(d => `<option value="${escAttr(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
         </select>
       </div>
       <div class="placement-field">
@@ -5796,7 +6029,7 @@ function renderAdminPlacement() {
           <label for="placement-target-dept">변경할 부서</label>
           <select id="placement-target-dept" class="text-input select" data-testid="placement-target-dept">
             <option value="">변경 안 함</option>
-            ${depts.map(d => `<option value="${escAttr(d)}" ${p.targetDepartment === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+            ${targetDeptSource.map(d => `<option value="${escAttr(d)}" ${p.targetDepartment === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -6178,53 +6411,72 @@ async function handleGatePasswordChange(form) {
   }
 }
 
-/* ---------- 학년 · 부서 CRUD ---------- */
+/* ---------- 학년 · 학년별 부서 CRUD ---------- */
 async function handleOrgAdd(form) {
   const type = form.dataset.type;
+  const grade = type === 'department' ? (form.dataset.grade || currentOrgDeptGrade()) : '';
   const input = form.querySelector('input[name="name"]');
   const name = (input.value || '').trim();
   const label = type === 'grade' ? '학년' : '부서';
   if (!name) { toast(`${label} 이름을 입력해 주세요.`, 'error'); input.focus(); return; }
   if (name.length > 30) { toast('이름은 30자 이하로 입력해 주세요.', 'error'); return; }
   try {
-    const data = await Api.orgConfig(state.token, 'add', type, name);
+    const data = await Api.orgConfig(state.token, 'add', type, name, '', grade);
     applyDataPayload(data);
-    toast(`'${name}' ${label}을(를) 추가했습니다.`, 'success');
+    if (type === 'department' && grade) state.orgDeptGrade = grade;
+    toast(type === 'department' && grade ? `'${name}' 부서을(를) '${grade}'에 추가했습니다.` : `'${name}' ${label}을(를) 추가했습니다.`, 'success');
     render();
   } catch (err) {
     handleApiError(err, `${label}을(를) 추가하지 못했습니다.`);
   }
 }
 
-async function handleOrgRename(type, oldName) {
+async function handleOrgAddNextDept(grade) {
+  const g = grade || currentOrgDeptGrade();
+  if (!g) return;
+  const name = nextDeptName(gradeDepts(g));
+  try {
+    const data = await Api.orgConfig(state.token, 'add', 'department', name, '', g);
+    applyDataPayload(data);
+    state.orgDeptGrade = g;
+    toast(`'${name}' 부서을(를) '${g}'에 추가했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '부서를 추가하지 못했습니다.');
+  }
+}
+
+async function handleOrgRename(type, oldName, grade) {
   const input = document.getElementById('org-rename-input');
   const newName = input ? input.value.trim() : '';
   const label = type === 'grade' ? '학년' : '부서';
+  const gr = type === 'department' ? (grade || '') : '';
   if (!newName) { toast('새 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
   if (newName === oldName) { state.orgEditing = null; render(); return; }
   try {
-    const data = await Api.orgConfig(state.token, 'rename', type, oldName, newName);
+    const data = await Api.orgConfig(state.token, 'rename', type, oldName, newName, gr);
     applyDataPayload(data);
     state.orgEditing = null;
-    toast(`'${oldName}' ${label}을(를) '${newName}'(으)로 변경했습니다.`, 'success');
+    toast(gr ? `'${gr}'의 '${oldName}' 부서을(를) '${newName}'(으)로 변경했습니다.` : `'${oldName}' ${label}을(를) '${newName}'(으)로 변경했습니다.`, 'success');
     render();
   } catch (err) {
     handleApiError(err, `${label} 이름을 변경하지 못했습니다.`);
   }
 }
 
-function handleOrgDelete(type, name) {
+function handleOrgDelete(type, name, grade) {
   const label = type === 'grade' ? '학년' : '부서';
-  const use = configUsage(type, name);
+  const gr = type === 'department' ? (grade || '') : '';
+  const use = configUsage(type, name, gr);
   if (use.inUse) {
-    toast(`'${name}' ${label}에는 학생 ${use.students}명 · 담당 구성원 ${use.staff}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`, 'error');
+    toast(`'${gr ? gr + ' ' : ''}${name}' ${label}에는 학생 ${use.students}명 · 담당 구성원 ${use.staff}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`, 'error');
     return;
   }
-  confirmAction(`${label} 삭제`, `'${name}' ${label}을(를) 삭제할까요?`, async () => {
+  confirmAction(`${label} 삭제`, gr ? `'${gr}'의 '${name}' 부서을(를) 삭제할까요? 이 학년에서만 삭제되고 다른 학년은 그대로 유지됩니다.` : `'${name}' ${label}을(를) 삭제할까요?`, async () => {
     try {
-      const data = await Api.orgConfig(state.token, 'delete', type, name);
+      const data = await Api.orgConfig(state.token, 'delete', type, name, '', gr);
       applyDataPayload(data);
-      toast(`'${name}' ${label}을(를) 삭제했습니다.`, 'success');
+      toast(gr ? `'${gr}'의 '${name}' 부서을(를) 삭제했습니다.` : `'${name}' ${label}을(를) 삭제했습니다.`, 'success');
       render();
     } catch (err) {
       handleApiError(err, `${label}을(를) 삭제하지 못했습니다.`);
@@ -6237,7 +6489,8 @@ function openStaffModal(staffId) {
   const editing = staffId ? state.staff.find(s => s.id === staffId) : null;
   const s = editing || { id: '', name: '', role: '교사', grade: '', department: '', pin: '' };
   const grades = state.org.grades;
-  const depts = state.org.departments;
+  /* 교사 담당 부서: 담당 학년을 골랐으면 그 학년 grade_departments만, 미배정이면 전체 부서 (기존 레거시 값 보존) */
+  const depts = deptOptionsForGrade(s.role === '교사' ? (s.grade || '') : '', s.role === '교사' ? s.department : '');
   modalOpen(`
     <div class="modal-head"><h2>${editing ? '구성원 수정' : '구성원 추가'}</h2><button class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="staff-save" data-id="${editing ? escAttr(editing.id) : ''}" data-testid="staff-form" novalidate>
@@ -6527,7 +6780,10 @@ function renderAttendanceView() {
   const me = state.me;
   const date = state.attDate || attDefaultSelection().date;
   const service = state.attService || attDefaultSelection().service_type;
-  const visible = state.students.filter(s => canViewStudent(me, s));
+  const baseVisible = state.students.filter(s => canViewStudent(me, s));
+  const ag = state.attGrade || '', ad = state.attDept || '';
+  /* 출결 학년·부서 필터 — 학년을 고르면 부서 목록이 그 학년 grade_departments로 좁혀진다 */
+  const visible = baseVisible.filter(s => (!ag || s.grade === ag) && (!ad || s.department === ad));
   const chipInfo = attChipDates(date);
   const period = state.attPeriod || 'month';
   const range = attPeriodRange(period, date);
@@ -6536,6 +6792,17 @@ function renderAttendanceView() {
   const stats = attStats(scopeRecords.filter(r => r.date >= range.start && r.date <= range.end));
   const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
   const savedCount = visible.filter(s => attFindRecord(s.id, date, service)).length;
+  const showAttGrade = isManagerUp(me) || me.role === '교사';
+  const showAttDept = isManagerUp(me) || me.role === '주교사';
+  const attGradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseVisible.map(s => s.grade)));
+  const attDeptSource = isManagerUp(me) ? deptOptionsForGrade(ag, ad) : Array.from(new Set(baseVisible.map(s => s.department)));
+  const attFilterBar = (showAttGrade || showAttDept) ? `
+    <section class="att-filter-bar" data-testid="att-filter-bar">
+      ${showAttGrade ? `<div class="att-filter-field"><label for="att-filter-grade">학년</label><select id="att-filter-grade" class="text-input select" data-testid="att-filter-grade" aria-label="출결 학년 필터"><option value="">전체 학년</option>${attGradeSource.map(g => `<option value="${escAttr(g)}" ${ag === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}
+      ${showAttDept ? `<div class="att-filter-field"><label for="att-filter-dept">부서</label><select id="att-filter-dept" class="text-input select" data-testid="att-filter-dept" aria-label="출결 부서 필터"><option value="">전체 부서</option>${attDeptSource.map(d => `<option value="${escAttr(d)}" ${ad === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : ''}
+      <span class="att-filter-count">${icon('students', 13)} 표시 <b data-testid="att-filter-count">${visible.length}</b>명${(ag || ad) ? ` / 전체 ${baseVisible.length}명` : ''}</span>
+      ${(ag || ad) ? `<button type="button" class="btn btn-ghost btn-sm" data-action="att-filter-reset" data-testid="att-filter-reset">필터 초기화</button>` : ''}
+    </section>` : '';
 
   const scopeLinks = [];
   if (isManagerUp(me)) {
@@ -6585,6 +6852,7 @@ function renderAttendanceView() {
     </div>
     ${scopeLinks.length ? `<div class="att-scope-links" data-testid="att-scope-links">${scopeLinks.map(l => `<a class="att-scope-link" href="#/${l.type}/${encodeURIComponent(l.name)}" data-testid="att-scope-link-${l.type}-${escAttr(l.name)}">${icon(l.type === 'dept' ? 'org' : 'students', 13)} ${esc(l.name)} ${l.type === 'dept' ? '부서' : '학년'} 프로필</a>`).join('')}</div>` : ''}
 
+    ${attFilterBar}
     <section class="att-picker" data-testid="att-picker">
       <div class="att-picker-row">
         <div class="field att-date-field">
@@ -6744,6 +7012,9 @@ function renderStaffProfileView() {
     return `<div class="page"><div class="empty-state"><b>조회 범위 밖입니다.</b><a class="btn btn-outline btn-sm" href="#/org">조직도로</a></div></div>`;
   }
   const info = staffScopeInfo(target);
+  /* 학생 관련 항목(담당 학생 출석률·사유 계수·학생 목록)은 담당 교사에게만 표시.
+     부장·총무·서무·과장·주교사는 직책·담당 범위 등 인원 정보만 보여 주는 인원 프로필로 연다. */
+  if (target.role !== '교사') return renderStaffPersonProfile(target, info);
   const scopeStudents = attStaffScopeStudents(target);
   const records = attScopeRecords(target);   /* 기록 스냅샷 기준 — 중간 이동 학생의 과거 기록 보존 */
   const anchor = attAnchorYmd();
@@ -6787,6 +7058,41 @@ function renderStaffProfileView() {
         </div>
         <div class="att-panel">${renderReasonCounts(stats, 'tp', `사유별 계수 (${periodLabel})`)}</div>
       </div>
+    </article>
+  </div>`;
+}
+
+/* ---------- 관리자(부장·총무·서무·과장)·주교사용 인원 프로필 — 아이들(학생) 항목 제외 ---------- */
+function renderStaffPersonProfile(target, info) {
+  const me = state.me;
+  const perms = [];
+  if (target.role === '서무') perms.push('학년·부서 관리', '조직 인원 관리', '조직 배치', '시트 연동', '보안 설정');
+  if (target.role === '서무' || target.can_manage_rooms === true) perms.push('룸 관리');
+  if (target.role === '서무' || target.can_manage_culture === true) perms.push('문화부 협조 관리');
+  return `
+  <div class="page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <span class="group-badge internal">인원 프로필</span>
+    </div>
+    <article class="teacher-profile-card person-profile-card" data-testid="person-profile-card">
+      <header class="teacher-profile-head">
+        ${avatarHTML(target.name, '', 64)}
+        <div class="teacher-profile-title">
+          <div class="profile-name-row">
+            <h1 data-testid="staff-profile-name">${esc(target.name)}</h1>
+            <span class="role-badge role-${roleClass(target.role)}">${esc(target.role)}</span>
+            ${target.id === me.id ? '<span class="me-chip">나</span>' : ''}
+          </div>
+          <p class="profile-sub">${esc(info.scope || target.role)}</p>
+        </div>
+      </header>
+      <dl class="profile-info-grid person-info-grid" data-testid="person-profile-info">
+        ${infoItem('org', '직책', target.role)}
+        ${infoItem('students', '담당 범위', info.scope || '-')}
+        ${perms.length ? infoItem('shield', '메뉴 관리 권한', perms.join(' · ')) : ''}
+      </dl>
+      <p class="admin-note">${icon('info', 14)} 이 화면은 인원 정보만 보여 줍니다. 학생 목록과 학생별 출석·사유 계수는 담당 교사 카드나 학생 탭에서 확인할 수 있습니다.</p>
     </article>
   </div>`;
 }
@@ -6919,13 +7225,27 @@ function duesBreakdownRowsHTML(prefix, names, students, month) {
 function renderDuesView() {
   const me = state.me;
   const month = state.duesMonth || duesDefaultMonth();
-  const students = state.students.filter(s => canViewStudent(me, s));
+  const baseStudents = state.students.filter(s => canViewStudent(me, s));
+  const dg = state.duesGrade || '', dd = state.duesDept || '';
+  /* 회비 학년·부서 필터 — 학년을 고르면 부서 목록이 그 학년 grade_departments로 좁혀진다 */
+  const students = baseStudents.filter(s => (!dg || s.grade === dg) && (!dd || s.department === dd));
   const summary = duesSummaryFor(students, state.dues, month);
   const deptNames = state.org.departments.filter(d => students.some(s => s.department === d));
   students.forEach(s => { if (s.department && !deptNames.includes(s.department)) deptNames.push(s.department); });
   const gradeNames = state.org.grades.filter(g => students.some(s => s.grade === g));
   students.forEach(s => { if (s.grade && !gradeNames.includes(s.grade)) gradeNames.push(s.grade); });
   const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
+  const showDuesGrade = isManagerUp(me) || me.role === '교사';
+  const showDuesDept = isManagerUp(me) || me.role === '주교사';
+  const duesGradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseStudents.map(s => s.grade)));
+  const duesDeptSource = isManagerUp(me) ? deptOptionsForGrade(dg, dd) : Array.from(new Set(baseStudents.map(s => s.department)));
+  const duesFilterBar = (showDuesGrade || showDuesDept) ? `
+    <section class="dues-filter-bar" data-testid="dues-filter-bar">
+      ${showDuesGrade ? `<div class="att-filter-field"><label for="dues-filter-grade">학년</label><select id="dues-filter-grade" class="text-input select" data-testid="dues-filter-grade" aria-label="회비 학년 필터"><option value="">전체 학년</option>${duesGradeSource.map(g => `<option value="${escAttr(g)}" ${dg === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}
+      ${showDuesDept ? `<div class="att-filter-field"><label for="dues-filter-dept">부서</label><select id="dues-filter-dept" class="text-input select" data-testid="dues-filter-dept" aria-label="회비 부서 필터"><option value="">전체 부서</option>${duesDeptSource.map(d => `<option value="${escAttr(d)}" ${dd === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : ''}
+      <span class="att-filter-count">${icon('students', 13)} 표시 <b data-testid="dues-filter-count">${students.length}</b>명${(dg || dd) ? ` / 전체 ${baseStudents.length}명` : ''}</span>
+      ${(dg || dd) ? `<button type="button" class="btn btn-ghost btn-sm" data-action="dues-filter-reset" data-testid="dues-filter-reset">필터 초기화</button>` : ''}
+    </section>` : '';
   const canPrev = month > DUES_START_MONTH;
   const rows = students.map(s => {
     const rec = duesRecordFor(s.id, month);
@@ -6974,6 +7294,7 @@ function renderDuesView() {
       <button type="button" class="icon-btn" data-action="dues-month-next" data-testid="dues-month-next" aria-label="다음 달">${icon('chevron', 18)}</button>
       <span class="dues-month-label" data-testid="dues-month-label">${esc(monthLabel(month))}</span>
     </section>
+    ${duesFilterBar}
 
     <section class="dues-summary-cards" data-testid="dues-summary">
       <div class="dues-summary-card paid"><small>납부 인원</small><b data-testid="dues-summary-paid">${summary.paidCount}<span> / ${summary.total}명</span></b><small>완납 기준</small></div>
@@ -8068,10 +8389,15 @@ document.addEventListener('click', (e) => {
       case 'set-score': onScoreClick(el); break;
       case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; render(); break;
       case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
-      case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
+      case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name, grade: el.dataset.grade || '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
-      case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old); break;
-      case 'org-delete': handleOrgDelete(el.dataset.type, el.dataset.name); break;
+      case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old, el.dataset.grade || ''); break;
+      case 'org-delete': handleOrgDelete(el.dataset.type, el.dataset.name, el.dataset.grade || ''); break;
+      /* 출결·회비 필터 초기화 */
+      case 'att-filter-reset': state.attGrade = ''; state.attDept = ''; render(); break;
+      case 'dues-filter-reset': state.duesGrade = ''; state.duesDept = ''; render(); break;
+      case 'org-dept-grade': state.orgDeptGrade = el.dataset.grade || ''; state.orgEditing = null; render(); break;
+      case 'org-add-next-dept': handleOrgAddNextDept(el.dataset.grade || ''); break;
       case 'staff-new': openStaffModal(null); break;
       case 'staff-edit': openStaffModal(el.dataset.id); break;
       case 'staff-delete': handleStaffDelete(el.dataset.id); break;
@@ -8177,16 +8503,86 @@ document.addEventListener('input', (e) => {
   }
 });
 
+/* 학년 선택에 따라 부서 드롭다운을 그 학년 grade_departments로 동적 갱신 */
+function syncStudentDeptOptions() {
+  const gEl = document.getElementById('f-grade');
+  const dEl = document.getElementById('f-dept');
+  if (!gEl || !dEl) return;
+  const grade = gEl.value;
+  const list = grade ? gradeDepts(grade) : ((state.org && state.org.departments) || []);
+  const prev = dEl.value || ((state.draft && state.draft.department) || '');
+  const next = list.includes(prev) ? prev : (list[0] || '');
+  dEl.innerHTML = list.map(d => `<option value="${escAttr(d)}" ${d === next ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  dEl.value = next;
+  if (state.draft) { state.draft.grade = grade; state.draft.department = next; }
+}
+
+function syncStaffDeptOptions() {
+  const tg = document.getElementById('m-teacher-grade');
+  const dEl = document.getElementById('m-dept');
+  if (!dEl) return;
+  const grade = tg ? tg.value : '';
+  const list = grade ? gradeDepts(grade) : ((state.org && state.org.departments) || []);
+  const prev = dEl.value;
+  const next = prev && list.includes(prev) ? prev : (list[0] || '');
+  dEl.innerHTML = '<option value="">선택</option>' + list.map(d => `<option value="${escAttr(d)}" ${d === next ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  dEl.value = next;
+}
+
+function refreshPlacementDeptSelects() {
+  const p = state.placement;
+  if (!p) return;
+  const filterSel = document.getElementById('placement-filter-dept');
+  if (filterSel) {
+    const list = deptOptionsForGrade(p.grade || '', p.dept);
+    filterSel.innerHTML = '<option value="">전체 부서</option>' + list.map(d => `<option value="${escAttr(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  }
+  const targetSel = document.getElementById('placement-target-dept');
+  if (targetSel) {
+    const list = deptOptionsForGrade(p.targetGrade || '', p.targetDepartment);
+    targetSel.innerHTML = '<option value="">변경 안 함</option>' + list.map(d => `<option value="${escAttr(d)}" ${p.targetDepartment === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  }
+}
+
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (!t) return;
-  if (t.id === 'filter-grade') { state.filters.grade = t.value; updateListGrid(); }
+  if (t.id === 'filter-grade') {
+    state.filters.grade = t.value;
+    if (!gradeHasDept(state.filters.grade, state.filters.dept)) state.filters.dept = '';
+    render();
+  }
   else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
+  else if (t.id === 'f-grade') { syncStudentDeptOptions(); }
+  else if (t.id === 'm-teacher-grade') { syncStaffDeptOptions(); }
+  /* 출결·회비 학년/부서 필터 */
+  else if (t.id === 'att-filter-grade') {
+    state.attGrade = t.value;
+    if (!gradeHasDept(state.attGrade, state.attDept)) state.attDept = '';
+    render();
+  }
+  else if (t.id === 'att-filter-dept') { state.attDept = t.value; render(); }
+  else if (t.id === 'dues-filter-grade') {
+    state.duesGrade = t.value;
+    if (!gradeHasDept(state.duesGrade, state.duesDept)) state.duesDept = '';
+    render();
+  }
+  else if (t.id === 'dues-filter-dept') { state.duesDept = t.value; render(); }
   /* 조직 배치 */
-  else if (t.id === 'placement-filter-grade') { state.placement.grade = t.value; updatePlacementList(); }
+  else if (t.id === 'placement-filter-grade') {
+    state.placement.grade = t.value;
+    if (!gradeHasDept(state.placement.grade, state.placement.dept)) state.placement.dept = '';
+    refreshPlacementDeptSelects();
+    updatePlacementList();
+  }
   else if (t.id === 'placement-filter-dept') { state.placement.dept = t.value; updatePlacementList(); }
-  else if (t.id === 'placement-target-grade') { state.placement.targetGrade = t.value; syncPlacementOptionsUI(); }
-  else if (t.id === 'placement-target-dept') { state.placement.targetDepartment = t.value; syncPlacementOptionsUI(); }
+  else if (t.id === 'placement-target-grade') {
+    state.placement.targetGrade = t.value;
+    if (!gradeHasDept(state.placement.targetGrade, state.placement.targetDepartment)) state.placement.targetDepartment = '';
+    refreshPlacementDeptSelects();
+    updatePlacementList();
+  }
+  else if (t.id === 'placement-target-dept') { state.placement.targetDepartment = t.value; updatePlacementList(); }
   else if (t.id === 'placement-archive-records') { state.placement.archiveMode = t.checked; syncPlacementOptionsUI(); }
   else if (t.id === 'placement-reset-scores') { state.placement.resetScores = t.checked; }
   else if (t.id === 'placement-sync-attendance') { state.placement.syncAttendance = t.checked; }
@@ -8242,7 +8638,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && modalState.open) closeModal();
   if (e.key === 'Enter' && state.orgEditing && e.target && e.target.id === 'org-rename-input') {
     e.preventDefault();
-    handleOrgRename(state.orgEditing.type, state.orgEditing.name);
+    handleOrgRename(state.orgEditing.type, state.orgEditing.name, state.orgEditing.grade || '');
   }
 });
 

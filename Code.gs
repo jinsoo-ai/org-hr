@@ -3,7 +3,11 @@
  *  조직 인사데이터 — Google Apps Script 백엔드 (Code.gs)
  * =========================================================
  *  · 구글 스프레드시트 탭 5개를 사용합니다.
- *      - config_org : 학년·부서 목록        [type, name, sort]
+ *      - config_org : 학년·부서 목록        [type, name, sort, grade]
+ *          · type=grade       : name=학년 이름, sort=학년 순서
+ *          · type=department  : name=부서 이름 (레거시 전체 공통 부서 — 학년별 부서가 없는 학년의 기본 목록)
+ *          · type=grade_dept  : grade=소속 학년, name=그 학년에만 붙는 부서 이름, sort=학년 안 부서 순서
+ *            (학년별 부서 행이 한 개도 없는 학년은 기존 type=department 목록을 기본으로 복사해 사용)
  *      - staff      : 조직 구성원(직책·PIN) [id, name, role, grade, department, pin, sort]
  *      - students   : 학생 프로필·내외적 점수
  *      - attendance : 주일·수요예배 출결 (2026-12부터)
@@ -41,7 +45,7 @@ var SHEET_ROOMS = 'rooms';
 var SHEET_ROOM_BOOKINGS = 'room_bookings';
 var SHEET_CULTURE = 'culture_requests';
 
-var CONFIG_HEADERS = ['type', 'name', 'sort'];
+var CONFIG_HEADERS = ['type', 'name', 'sort', 'grade'];
 var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort', 'can_manage_rooms', 'can_manage_culture'];
 var STUDENT_HEADERS = [
   'id', 'name', 'grade', 'department', 'birthdate', 'club', 'photo_url',
@@ -362,9 +366,31 @@ function setupDemoSheets() {
 
 function buildConfigRows_() {
   var rows = [];
-  DEMO_GRADES.forEach(function (g, i) { rows.push(['grade', g, i + 1]); });
-  DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['department', d, i + 1]); });
+  DEMO_GRADES.forEach(function (g, i) { rows.push(['grade', g, i + 1, '']); });
+  DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['department', d, i + 1, '']); });
+  /* 학년별 소속 부서 — 데모 기본값은 중1~고3 각각 1부~10부 */
+  DEMO_GRADES.forEach(function (g) {
+    DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['grade_dept', d, i + 1, g]); });
+  });
   return rows;
+}
+
+/* config_org 시트에 'grade' 열(학년별 부서 소속 학년)이 없으면 헤더를 추가한다 (기존 3열 시트 호환) */
+function ensureConfigGradeHeader_() {
+  try {
+    var sh = getSpreadsheet_().getSheetByName(SHEET_CONFIG);
+    if (!sh) return;
+    var head = headerMap_(sh);
+    if (head.indexOf('grade') >= 0) return;
+    var col = head.length + 1;
+    var rg = sh.getRange(1, col);
+    rg.setValue('grade');
+    try {
+      rg.setFontWeight('bold');
+      rg.setBackground('#1e3a8a');
+      rg.setFontColor('#ffffff');
+    } catch (e) {}
+  } catch (e) {}
 }
 
 function writeSheet_(ss, name, headers, rows) {
@@ -712,15 +738,72 @@ function toScore_(v) {
 function readConfig_() {
   var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
   var items = t.rows.slice().sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); });
-  var grades = [], departments = [];
+  var grades = [], legacyDepartments = [], explicit = {};
   items.forEach(function (r) {
     var type = String(r.type || '').trim().toLowerCase();
     var name = String(r.name || '').trim();
     if (!name) return;
     if (type === 'grade' || type === '학년') { if (grades.indexOf(name) < 0) grades.push(name); }
-    else if (type === 'department' || type === '부서') { if (departments.indexOf(name) < 0) departments.push(name); }
+    else if (type === 'department' || type === '부서') { if (legacyDepartments.indexOf(name) < 0) legacyDepartments.push(name); }
+    else if (type === 'grade_dept' || type === '학년부서') {
+      var g = String(r.grade || '').trim();
+      if (!g) return;
+      if (!explicit[g]) explicit[g] = [];
+      if (explicit[g].indexOf(name) < 0) explicit[g].push(name);
+    }
   });
-  return { grades: grades, departments: departments };
+  /* 학년별 부서: 학년별 행(grade_dept)이 있으면 그것을, 없으면 기존 전체 부서 목록을 기본 복사해 폴백 */
+  var gradeDepartments = {};
+  grades.forEach(function (g) {
+    gradeDepartments[g] = explicit[g] ? explicit[g].slice() : legacyDepartments.slice();
+  });
+  /* departments(전체 고유 부서명 합집합)는 grade_departments에서 파생 — 기존 필터·프로필 호환용 */
+  var departments = [];
+  grades.forEach(function (g) {
+    gradeDepartments[g].forEach(function (d) { if (departments.indexOf(d) < 0) departments.push(d); });
+  });
+  if (!grades.length) departments = legacyDepartments.slice();
+  return { grades: grades, departments: departments, grade_departments: gradeDepartments };
+}
+
+/* 학년별 부서 목록 조회 (fallback: 전체 부서 목록) */
+function gradeDeptList_(config, grade) {
+  if (config && config.grade_departments && Array.isArray(config.grade_departments[grade])) return config.grade_departments[grade];
+  return (config && config.departments) || [];
+}
+
+/* 학년에 속한 부서인지 검사 — 기존 레코드가 이미 갖고 있던 레거시 값은 보존 허용 */
+function deptAllowedForGrade_(config, grade, department, existing) {
+  if (!department) return false;
+  if (grade) {
+    if (gradeDeptList_(config, grade).indexOf(department) >= 0) return true;
+    if (existing && existing.grade === grade && existing.department === department) return true;
+    return false;
+  }
+  return ((config && config.departments) || []).indexOf(department) >= 0;
+}
+
+/* 학년별 부서 목록을 config_org 시트의 grade_dept 행으로 다시 기록 (없던 학년은 이 시점에 명시 rows 생성) */
+function writeGradeDeptRows_(grade, list) {
+  var sh = getSpreadsheet_().getSheetByName(SHEET_CONFIG);
+  if (!sh) fail_('sheet_missing', "'" + SHEET_CONFIG + "' 시트가 없습니다. 스프레드시트에서 setupDemoSheets()를 먼저 실행해 주세요.");
+  ensureConfigGradeHeader_();
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  var old = t.rows.filter(function (r) {
+    return String(r.type || '').trim().toLowerCase() === 'grade_dept' && String(r.grade || '').trim() === grade;
+  });
+  for (var i = old.length - 1; i >= 0; i--) sh.deleteRow(old[i]._row);
+  list.forEach(function (d, i) {
+    appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: 'grade_dept', name: d, sort: i + 1, grade: grade });
+  });
+}
+
+/* grade_dept 행 참조용 — 특정 학년·부서의 행 번호 */
+function findGradeDeptRows_(grade) {
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  return t.rows.filter(function (r) {
+    return String(r.type || '').trim().toLowerCase() === 'grade_dept' && String(r.grade || '').trim() === grade;
+  });
 }
 
 function readStaff_() {
@@ -1321,7 +1404,8 @@ function apiSaveStudent_(body) {
   if (!data.grade) fail_('bad_request', '학년을 선택해 주세요.');
   if (!data.department) fail_('bad_request', '부서를 선택해 주세요.');
   if (config.grades.indexOf(data.grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + data.grade);
-  if (config.departments.indexOf(data.department) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + data.department);
+  /* 학년별 부서: 선택한 학년의 grade_departments에 속한 부서만 허용 (기존 레코드의 레거시 값은 수정 시 보존) */
+  if (!deptAllowedForGrade_(config, data.grade, data.department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + data.department);
   if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail_('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
 
   for (var k = 0; k < SCORE_KEYS.length; k++) {
@@ -1415,74 +1499,136 @@ function apiOrgConfig_(body) {
   if (type !== 'grade' && type !== 'department') fail_('bad_request', 'type은 grade 또는 department여야 합니다.');
   var name = String(body.name || '').trim();
   var newName = String(body.newName || '').trim();
+  var grade = String(body.grade || '').trim();   /* 부서 요청 시 대상 학년 — 있으면 그 학년에만 적용, 없으면 전체 공통(레거시) */
   if (name.length > 30 || newName.length > 30) fail_('bad_request', '이름은 30자 이하로 입력해 주세요.');
   var config = readConfig_();
-  var list = type === 'grade' ? config.grades : config.departments;
-  var label = type === 'grade' ? '학년' : '부서';
+  if (type === 'grade') apiOrgConfigGrade_(op, name, newName, config);
+  else apiOrgConfigDepartment_(op, name, newName, grade, config);
+  return buildData_(me, body.token);
+}
 
+/* 학년 추가·이름변경·삭제 — 새 학년에는 기존 학년의 부서 목록을 기본 복사해 붙인다 */
+function apiOrgConfigGrade_(op, name, newName, config) {
+  var list = config.grades;
+  var label = '학년';
   if (op === 'add') {
     if (!name) fail_('bad_request', label + ' 이름을 입력해 주세요.');
     if (list.indexOf(name) >= 0) fail_('duplicate', "'" + name + "' " + label + '은(는) 이미 있습니다.');
+    var base = list.length ? gradeDeptList_(config, list[0]).slice() : (config.departments || []).slice();
     var tc = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
     var maxSort = 0;
     tc.rows.forEach(function (r) {
-      if (String(r.type || '').trim().toLowerCase() === type) maxSort = Math.max(maxSort, Number(r.sort) || 0);
+      if (String(r.type || '').trim().toLowerCase() === 'grade') maxSort = Math.max(maxSort, Number(r.sort) || 0);
     });
-    appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: type, name: name, sort: maxSort + 1 });
+    appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: 'grade', name: name, sort: maxSort + 1, grade: '' });
+    if (base.length) writeGradeDeptRows_(name, base);
   } else if (op === 'rename') {
     if (list.indexOf(name) < 0) fail_('not_found', "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
     if (!newName) fail_('bad_request', '새 이름을 입력해 주세요.');
-    if (newName === name) return buildData_(me, body.token);
+    if (newName === name) return;
     if (list.indexOf(newName) >= 0) fail_('duplicate', "'" + newName + "' " + label + '은(는) 이미 있습니다.');
     var tr = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
     for (var i = 0; i < tr.rows.length; i++) {
       var r = tr.rows[i];
-      if (String(r.type || '').trim().toLowerCase() === type && String(r.name || '').trim() === name) {
-        updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: type, name: newName, sort: Number(r.sort) || 0 });
-        break;
+      var ty = String(r.type || '').trim().toLowerCase();
+      if (ty === 'grade' && String(r.name || '').trim() === name) {
+        updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: 'grade', name: newName, sort: Number(r.sort) || 0, grade: '' });
+      } else if (ty === 'grade_dept' && String(r.grade || '').trim() === name) {
+        updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: 'grade_dept', name: String(r.name || '').trim(), sort: Number(r.sort) || 0, grade: newName });
       }
     }
-    cascadeRename_(type, name, newName);
+    cascadeRename_('grade', name, newName);
   } else if (op === 'delete') {
     if (list.indexOf(name) < 0) fail_('not_found', "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
     var stCount = 0, sfCount = 0;
-    readStudents_().forEach(function (s) { if ((type === 'grade' ? s.grade : s.department) === name) stCount++; });
-    readStaff_().forEach(function (staff) { if ((type === 'grade' ? staff.grade : staff.department) === name) sfCount++; });
+    readStudents_().forEach(function (s) { if (s.grade === name) stCount++; });
+    readStaff_().forEach(function (staff) { if (staff.grade === name) sfCount++; });
     if (stCount + sfCount > 0) {
       fail_('in_use', "'" + name + "' " + label + '에는 학생 ' + stCount + '명 · 담당 구성원 ' + sfCount + '명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ' + label + '(으)로 옮겨 주세요.');
     }
     var td = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
-    for (var j = 0; j < td.rows.length; j++) {
-      var rr = td.rows[j];
-      if (String(rr.type || '').trim().toLowerCase() === type && String(rr.name || '').trim() === name) {
-        td.sheet.deleteRow(rr._row);
-        break;
-      }
-    }
+    var delRows = [];
+    td.rows.forEach(function (rr) {
+      var ty = String(rr.type || '').trim().toLowerCase();
+      if (ty === 'grade' && String(rr.name || '').trim() === name) delRows.push(rr._row);
+      else if (ty === 'grade_dept' && String(rr.grade || '').trim() === name) delRows.push(rr._row);
+    });
+    delRows.sort(function (a, b) { return b - a; }).forEach(function (rowNum) { td.sheet.deleteRow(rowNum); });
   } else {
     fail_('bad_request', '지원하지 않는 op입니다: ' + op);
   }
-  return buildData_(me, body.token);
 }
 
-function cascadeRename_(type, oldName, newName) {
+/* 부서 추가·이름변경·삭제 — grade가 있으면 그 학년의 grade_departments[grade]만 바꾼다.
+ * grade가 비어 있으면 기존 호환(전체 공통 부서)으로 모든 학년에 적용한다. */
+function apiOrgConfigDepartment_(op, name, newName, grade, config) {
+  var label = '부서';
+  var scoped = !!grade;
+  if (scoped && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
+  var targetGrades = scoped ? [grade] : config.grades.slice();
+  var present = targetGrades.filter(function (g) { return gradeDeptList_(config, g).indexOf(name) >= 0; });
+  var scopePrefix = scoped ? "'" + grade + "'에 " : '';
+
+  if (op === 'add') {
+    if (!name) fail_('bad_request', label + ' 이름을 입력해 주세요.');
+    targetGrades.forEach(function (g) {
+      if (gradeDeptList_(config, g).indexOf(name) >= 0) fail_('duplicate', scopePrefix + "'" + name + "' " + label + '은(는) 이미 있습니다.');
+    });
+    targetGrades.forEach(function (g) {
+      var list = gradeDeptList_(config, g).slice();
+      list.push(name);
+      writeGradeDeptRows_(g, list);
+    });
+  } else if (op === 'rename') {
+    if (!present.length) fail_('not_found', scopePrefix + "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
+    if (!newName) fail_('bad_request', '새 이름을 입력해 주세요.');
+    if (newName === name) return;
+    present.forEach(function (g) {
+      if (gradeDeptList_(config, g).indexOf(newName) >= 0) fail_('duplicate', scopePrefix + "'" + newName + "' " + label + '은(는) 이미 있습니다.');
+    });
+    present.forEach(function (g) {
+      var list = gradeDeptList_(config, g).slice().map(function (d) { return d === name ? newName : d; });
+      writeGradeDeptRows_(g, list);
+    });
+    cascadeRename_('department', name, newName, scoped ? grade : '');
+  } else if (op === 'delete') {
+    if (!present.length) fail_('not_found', scopePrefix + "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
+    var stCount = 0, sfCount = 0;
+    readStudents_().forEach(function (s) { if (s.department === name && (!scoped || s.grade === grade)) stCount++; });
+    readStaff_().forEach(function (staff) { if (staff.department === name && (!scoped || staff.grade === grade)) sfCount++; });
+    if (stCount + sfCount > 0) {
+      fail_('in_use', scopePrefix + "'" + name + "' " + label + '에는 학생 ' + stCount + '명 · 담당 구성원 ' + sfCount + '명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ' + label + '(으)로 옮겨 주세요.');
+    }
+    targetGrades.forEach(function (g) {
+      var list = gradeDeptList_(config, g).slice().filter(function (d) { return d !== name; });
+      writeGradeDeptRows_(g, list);
+    });
+  } else {
+    fail_('bad_request', '지원하지 않는 op입니다: ' + op);
+  }
+}
+
+/* 학년·부서 이름 변경 연쇄 반영. gradeScope가 있으면(학년별 부서 이름변경) 그 학년 소속 행만 바꾼다. */
+function cascadeRename_(type, oldName, newName, gradeScope) {
   var field = type === 'grade' ? 'grade' : 'department';
+  var scope = (type === 'department' && gradeScope) ? String(gradeScope).trim() : '';
+  var match = function (row) {
+    if (String(row[field] || '').trim() !== oldName) return false;
+    if (scope && String(row.grade || '').trim() !== scope) return false;
+    return true;
+  };
   var ts = readObjects_(SHEET_STUDENTS, STUDENT_HEADERS);
   var colS = ts.headers.indexOf(field) + 1;
   if (colS > 0) {
     for (var i = 0; i < ts.rows.length; i++) {
-      if (String(ts.rows[i][field] || '').trim() === oldName) {
-        ts.sheet.getRange(ts.rows[i]._row, colS).setValue(newName);
-      }
+      if (match(ts.rows[i])) ts.sheet.getRange(ts.rows[i]._row, colS).setValue(newName);
     }
   }
   var tm = readObjects_(SHEET_STAFF, STAFF_HEADERS);
   var colM = tm.headers.indexOf(field) + 1;
   if (colM > 0) {
     for (var j = 0; j < tm.rows.length; j++) {
-      if (String(tm.rows[j][field] || '').trim() === oldName) {
-        tm.sheet.getRange(tm.rows[j]._row, colM).setValue(newName);
-      }
+      if (match(tm.rows[j])) tm.sheet.getRange(tm.rows[j]._row, colM).setValue(newName);
     }
   }
   /* 출결 시트의 학년·부서 스냅샷도 함께 반영 (시트가 없으면 건너뜀) */
@@ -1493,9 +1639,7 @@ function cascadeRename_(type, oldName, newName) {
       var colA = ta.headers.indexOf(field) + 1;
       if (colA > 0) {
         for (var k = 0; k < ta.rows.length; k++) {
-          if (String(ta.rows[k][field] || '').trim() === oldName) {
-            ta.sheet.getRange(ta.rows[k]._row, colA).setValue(newName);
-          }
+          if (match(ta.rows[k])) ta.sheet.getRange(ta.rows[k]._row, colA).setValue(newName);
         }
       }
     }
@@ -1594,6 +1738,12 @@ function archiveRowObject_(a) {
 }
 
 /* 조직 배치 payload 검증·정규화 (서무 호출 전 공통) */
+function placementDeptAllowed_(config, targetGrade, targetDepartment) {
+  if (!targetDepartment) return true;
+  if (targetGrade) return gradeDeptList_(config, targetGrade).indexOf(targetDepartment) >= 0;
+  return ((config && config.departments) || []).indexOf(targetDepartment) >= 0;
+}
+
 function normalizePlacementPayload_(p, config) {
   var rawIds = Array.isArray(p.studentIds) ? p.studentIds : [];
   var studentIds = [];
@@ -1606,7 +1756,7 @@ function normalizePlacementPayload_(p, config) {
   var targetDepartment = String(p.targetDepartment || '').trim();
   if (!targetGrade && !targetDepartment) fail_('bad_request', '변경할 학년 또는 부서를 하나 이상 선택해 주세요.');
   if (targetGrade && config.grades.indexOf(targetGrade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + targetGrade);
-  if (targetDepartment && config.departments.indexOf(targetDepartment) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + targetDepartment);
+  if (targetDepartment && !placementDeptAllowed_(config, targetGrade, targetDepartment)) fail_('bad_request', '등록되지 않은 부서입니다: ' + targetDepartment);
   var mode = String(p.mode || 'promote').trim();
   if (mode !== 'promote' && mode !== 'transfer') fail_('bad_request', '배치 모드는 promote(새 학년 진급) 또는 transfer(학기 중 이동)만 가능합니다.');
   var effectiveDate = '';
@@ -1913,7 +2063,7 @@ function apiRunScheduledPlacement_(body) {
   if (!ids.length) fail_('not_found', '예약 대상 학생이 남아 있지 않습니다.');
   var config = readConfig_();
   if (item.target_grade && config.grades.indexOf(item.target_grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + item.target_grade);
-  if (item.target_department && config.departments.indexOf(item.target_department) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + item.target_department);
+  if (item.target_department && !placementDeptAllowed_(config, item.target_grade || '', item.target_department)) fail_('bad_request', '등록되지 않은 부서입니다: ' + item.target_department);
   var counts = applyPlacementCore_(me, {
     studentIds: ids, targetGrade: item.target_grade, targetDepartment: item.target_department,
     mode: item.mode === 'transfer' ? 'transfer' : 'promote', effectiveDate: item.effective_date,
@@ -1958,7 +2108,7 @@ function processDuePlacements_() {
         return;
       }
       if (item.target_grade && config.grades.indexOf(item.target_grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + item.target_grade);
-      if (item.target_department && config.departments.indexOf(item.target_department) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + item.target_department);
+      if (item.target_department && !placementDeptAllowed_(config, item.target_grade || '', item.target_department)) fail_('bad_request', '등록되지 않은 부서입니다: ' + item.target_department);
       var counts = applyPlacementCore_({ name: item.created_by || '예약 자동 실행' }, {
         studentIds: ids,
         targetGrade: item.target_grade,
@@ -2030,7 +2180,8 @@ function apiSaveStaff_(body) {
     department = '';
   } else if (role === '교사') {
     if (!department) fail_('bad_request', '교사는 담당 부서를 선택해 주세요.');
-    if (config.departments.indexOf(department) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
+    /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
+    if (!deptAllowedForGrade_(config, grade, department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
     /* 교사의 grade는 담당 학년(선택). 있으면 학년+부서 학생만, 없으면(레거시) 부서 기준으로 열람 */
     if (grade && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
     if (!grade) grade = '';
