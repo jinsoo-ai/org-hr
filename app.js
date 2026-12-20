@@ -51,6 +51,7 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
+const DEMO_SEED_VERSION = 2;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
@@ -83,6 +84,82 @@ const CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
 const CAL_STATUS_PLANNED = '예정';   /* 미진행 (빗금 표시) */
 const CAL_STATUS_DONE = '완료';      /* 진행 완료 (활성화) */
 const CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+
+/* ---------- 0~8단계 성장 체크리스트 (교사시트샘플 설정 탭 문구 그대로, 총 49항목) ---------- */
+const STAGE_DEFS = [
+  { stage: 0, title: '교사에게 마음열기', items: [
+    { id: '0-1', text: '교사와 연락이 된다.' },
+    { id: '0-2', text: '자신의 이야기(개인적,신앙적)를 편하게 이야기 한다.' },
+    { id: '0-3', text: '교사의 말씀데이트 제안에 응해준다.' },
+  ] },
+  { stage: 1, title: '하나님의 존재성', items: [
+    { id: '1-1', text: '보이지 않는 영혼이 있을 수 있겠다고 생각한다.' },
+    { id: '1-2', text: '창조주로서 하나님이 계실 가능성에 대해 이야기한다.(거부감 없이 들음)' },
+    { id: '1-3', text: '창조주 하나님과 피조물인 사람의 관계(연관성)를 인지하고 차이점을 이해한다.' },
+    { id: '1-4', text: '월 1회 이상 교사와의 만남 또는 말씀데이트 약속을 지키고 있다.' },
+  ] },
+  { stage: 2, title: '성경이 사실임을 인정', items: [
+    { id: '2-1', text: '성경이 신의 글이며, 사실일 가능성이 높다고 말한다.' },
+    { id: '2-2', text: '참 종교와 경서를 알아야 하는 이유를 수긍한다.' },
+    { id: '2-3', text: '월 1회 이상 말씀데이트 또는 회관방문 중이다.' },
+  ] },
+  { stage: 3, title: '말씀의 중요성', items: [
+    { id: '3-1', text: '말씀이 곧 하나님임을 이해한다.' },
+    { id: '3-2', text: '말씀이 학교공부만큼 혹은 그 이상 시간을 들일 가치가 있다고 생각한다.' },
+    { id: '3-3', text: '성경 말씀을 알지 못하면 하나님의 자녀가 될 수 없음을 깨닫는다.' },
+    { id: '3-4', text: '하나님의 조직에도 마음을 두어, 회관친구를 사귀고자 한다.' },
+    { id: '3-5', text: '월 1회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '3-6', text: '고정 말씀데이트 시간이 잡혔다.' },
+  ] },
+  { stage: 4, title: '예언과 성취에 대한 믿음', items: [
+    { id: '4-1', text: '성경은 하나님의 약속으로 하나님은 약속하시고 반드시 이루시는 분임을 믿는다.' },
+    { id: '4-2', text: '예수님이 구약의 예언대로 오신 구원자임을 깨닫는다.' },
+    { id: '4-3', text: '6000년 역사를 통해 오늘날이 재창조 계시 시대임을 인정한다. (계시록 성취 때라고 인지한다)' },
+    { id: '4-4', text: '성경이 나와 관련되어 있음을 인지한다.' },
+    { id: '4-5', text: '월 2회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '4-6', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 5, title: '선악 분별 (미혹 승리 믿음)', items: [
+    { id: '5-1', text: '창조주 하나님과 사단의 관계를 이해하고 두 가지 신이 있음을 이해한다' },
+    { id: '5-2', text: '두 가지 신이 들어 역사하는 두 가지 사람(목자)가 있음을 깨닫는다. (영은 육을 들어 역사함을 깨닫는다)' },
+    { id: '5-3', text: '두 가지 신의 역사를 분별하는 방법을 알고(선악 구분의 기준은 말씀과 행함), 나는 어디에 속했는지 돌아본다.' },
+    { id: '5-4', text: '오늘날 신천지가 핍박 받는 이유를 이해한다.' },
+    { id: '5-5', text: '영의 역사를 인지하고 하나님께서 나를 늘 지켜보고 계신다고 생각한다' },
+    { id: '5-6', text: '매주 회관방문 혹은 본예배 출석중이다.' },
+    { id: '5-7', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 6, title: '신앙의 자기발전과 환경극복', items: [
+    { id: '6-1', text: '네 가지 밭의 특징과 속뜻을 깨닫고, 나는 현재 어떤 밭이며 어떤 밭으로 변화되어야 하는지 돌아보고 목표를 세운다.' },
+    { id: '6-2', text: '말씀을 들을 때 사단의 방해를 이겨야 함을 깨닫고 자신의 환경을 스스로 만들어 인내로 결실하도록 다짐한다.' },
+    { id: '6-3', text: '신앙의 습관을 만들어가고 있다. (성경 묵상, 기도 등)' },
+    { id: '6-4', text: '타인(교사, 가족, 친구)에 의한 신앙이 아닌 독립적(자발적)인 신앙이 중요함을 인지하고 있다.' },
+    { id: '6-5', text: '월 1회 이상 부서행사 또는 단합에 참여하고 있다.' },
+    { id: '6-6', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '6-7', text: '주일 예배 지각이 월 2회 미만이다.' },
+    { id: '6-8', text: '동아리에 관심이 있거나 체험중이다.' },
+  ] },
+  { stage: 7, title: '감사와 은혜, 순종과 믿음', items: [
+    { id: '7-1', text: '하나님의 씨로 나서 추수되어 12지파에 소속됨에 감사한다.' },
+    { id: '7-2', text: '작은 사명에도 순종한다. (조장, 봉사 및 청소 등)' },
+    { id: '7-3', text: '분반, 부서 행사, 바이블온에 감사함으로 참여한다.' },
+    { id: '7-4', text: '하나님께 내가 소중한 존재임에 감사하며, 신앙의 지체(가족, 친구)를 소중하게 대하고 도와줘야 함을 알고 실천한다.' },
+    { id: '7-5', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '7-6', text: '학생회에 마음을 두고 동아리 가입하여 문화 발전에 힘쓰고 있다.' },
+  ] },
+  { stage: 8, title: '약속의 목자와 성전에 대한 믿음', items: [
+    { id: '8-1', text: '신천지가 급성장하는 이유는 하나님(말씀)이 함께하시기 때문임을 깨닫는다.' },
+    { id: '8-2', text: '재림 때 약속의 목자를 찾고 믿는 것의 중요성을 깨닫고, 오늘날 약속의 목자는 이긴자 총회장님임을 인정한다.' },
+    { id: '8-3', text: '약속한 성전을 깨닫고, 나 자신도 하나님께서 거하실 수 있는 성전이 되기 위해 노력한다. (자발적 사명자 지원)' },
+    { id: '8-4', text: '신천지 12지파는 성경대로 이루어진 하나님의 나라임을 인정한다.' },
+    { id: '8-5', text: '월 1회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '8-6', text: '사명에 지원하여 감당하기 위해 노력한다.(혹은 사명자가 되기 위해 노력한다.)' },
+  ] },
+];
+const STAGE_ITEMS = STAGE_DEFS.reduce((acc, def) => acc.concat(def.items.map(it => ({ ...it, stage: def.stage }))), []);
+const STAGE_ITEM_IDS = STAGE_ITEMS.map(it => it.id);
+const STAGE_MAX = 8;
+const STAGE_MEETING_TYPES = ['말씀데이트', '심방'];
+const STAGE_START_MONTH = '2026-10';
 
 /* ---------- 룸 신청 · 문화부 협조 ---------- */
 const ROOM_TIME_START_MIN = 8 * 60;            /* 08:00 */
@@ -123,6 +200,7 @@ function defaultPlacementState() {
 
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
+  "seedVersion": 2,
   "grades": [
     "중1",
     "중2",
@@ -479,6 +557,534 @@ const DEMO_SEED = {
       "department": "2부",
       "pin": "1023",
       "sort": 24,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M25",
+      "name": "서하준",
+      "role": "교사",
+      "grade": "중1",
+      "department": "3부",
+      "pin": "1100",
+      "sort": 25,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M26",
+      "name": "권나윤",
+      "role": "교사",
+      "grade": "중1",
+      "department": "4부",
+      "pin": "1101",
+      "sort": 26,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M27",
+      "name": "황시은",
+      "role": "교사",
+      "grade": "중1",
+      "department": "5부",
+      "pin": "1102",
+      "sort": 27,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M28",
+      "name": "문지호",
+      "role": "교사",
+      "grade": "중1",
+      "department": "6부",
+      "pin": "1103",
+      "sort": 28,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M29",
+      "name": "백서연",
+      "role": "교사",
+      "grade": "중1",
+      "department": "7부",
+      "pin": "1104",
+      "sort": 29,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M30",
+      "name": "유하람",
+      "role": "교사",
+      "grade": "중1",
+      "department": "8부",
+      "pin": "1105",
+      "sort": 30,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M31",
+      "name": "전민서",
+      "role": "교사",
+      "grade": "중1",
+      "department": "9부",
+      "pin": "1106",
+      "sort": 31,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M32",
+      "name": "홍도현",
+      "role": "교사",
+      "grade": "중1",
+      "department": "10부",
+      "pin": "1107",
+      "sort": 32,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M33",
+      "name": "신우진",
+      "role": "교사",
+      "grade": "중2",
+      "department": "3부",
+      "pin": "1108",
+      "sort": 33,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M34",
+      "name": "오채원",
+      "role": "교사",
+      "grade": "중2",
+      "department": "4부",
+      "pin": "1109",
+      "sort": 34,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M35",
+      "name": "배지훈",
+      "role": "교사",
+      "grade": "중2",
+      "department": "5부",
+      "pin": "1110",
+      "sort": 35,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M36",
+      "name": "하은서",
+      "role": "교사",
+      "grade": "중2",
+      "department": "6부",
+      "pin": "1111",
+      "sort": 36,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M37",
+      "name": "임재현",
+      "role": "교사",
+      "grade": "중2",
+      "department": "7부",
+      "pin": "1112",
+      "sort": 37,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M38",
+      "name": "공유나",
+      "role": "교사",
+      "grade": "중2",
+      "department": "8부",
+      "pin": "1113",
+      "sort": 38,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M39",
+      "name": "송다인",
+      "role": "교사",
+      "grade": "중2",
+      "department": "9부",
+      "pin": "1114",
+      "sort": 39,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M40",
+      "name": "진서우",
+      "role": "교사",
+      "grade": "중2",
+      "department": "10부",
+      "pin": "1115",
+      "sort": 40,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M41",
+      "name": "차예준",
+      "role": "교사",
+      "grade": "중3",
+      "department": "3부",
+      "pin": "1116",
+      "sort": 41,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M42",
+      "name": "노아름",
+      "role": "교사",
+      "grade": "중3",
+      "department": "4부",
+      "pin": "1117",
+      "sort": 42,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M43",
+      "name": "남기훈",
+      "role": "교사",
+      "grade": "중3",
+      "department": "5부",
+      "pin": "1118",
+      "sort": 43,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M44",
+      "name": "하윤서",
+      "role": "교사",
+      "grade": "중3",
+      "department": "6부",
+      "pin": "1119",
+      "sort": 44,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M45",
+      "name": "유건우",
+      "role": "교사",
+      "grade": "중3",
+      "department": "7부",
+      "pin": "1120",
+      "sort": 45,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M46",
+      "name": "장세아",
+      "role": "교사",
+      "grade": "중3",
+      "department": "8부",
+      "pin": "1121",
+      "sort": 46,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M47",
+      "name": "안도영",
+      "role": "교사",
+      "grade": "중3",
+      "department": "9부",
+      "pin": "1122",
+      "sort": 47,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M48",
+      "name": "원가온",
+      "role": "교사",
+      "grade": "중3",
+      "department": "10부",
+      "pin": "1123",
+      "sort": 48,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M49",
+      "name": "구민준",
+      "role": "교사",
+      "grade": "고1",
+      "department": "3부",
+      "pin": "1124",
+      "sort": 49,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M50",
+      "name": "문소율",
+      "role": "교사",
+      "grade": "고1",
+      "department": "4부",
+      "pin": "1125",
+      "sort": 50,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M51",
+      "name": "양지환",
+      "role": "교사",
+      "grade": "고1",
+      "department": "5부",
+      "pin": "1126",
+      "sort": 51,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M52",
+      "name": "손하은",
+      "role": "교사",
+      "grade": "고1",
+      "department": "6부",
+      "pin": "1127",
+      "sort": 52,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M53",
+      "name": "엄태윤",
+      "role": "교사",
+      "grade": "고1",
+      "department": "7부",
+      "pin": "1128",
+      "sort": 53,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M54",
+      "name": "여서진",
+      "role": "교사",
+      "grade": "고1",
+      "department": "8부",
+      "pin": "1129",
+      "sort": 54,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M55",
+      "name": "추민혁",
+      "role": "교사",
+      "grade": "고1",
+      "department": "9부",
+      "pin": "1130",
+      "sort": 55,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M56",
+      "name": "설아린",
+      "role": "교사",
+      "grade": "고1",
+      "department": "10부",
+      "pin": "1131",
+      "sort": 56,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M57",
+      "name": "표정우",
+      "role": "교사",
+      "grade": "고2",
+      "department": "3부",
+      "pin": "1132",
+      "sort": 57,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M58",
+      "name": "하지안",
+      "role": "교사",
+      "grade": "고2",
+      "department": "4부",
+      "pin": "1133",
+      "sort": 58,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M59",
+      "name": "봉예서",
+      "role": "교사",
+      "grade": "고2",
+      "department": "5부",
+      "pin": "1134",
+      "sort": 59,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M60",
+      "name": "장윤호",
+      "role": "교사",
+      "grade": "고2",
+      "department": "6부",
+      "pin": "1135",
+      "sort": 60,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M61",
+      "name": "국서아",
+      "role": "교사",
+      "grade": "고2",
+      "department": "7부",
+      "pin": "1136",
+      "sort": 61,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M62",
+      "name": "은도윤",
+      "role": "교사",
+      "grade": "고2",
+      "department": "8부",
+      "pin": "1137",
+      "sort": 62,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M63",
+      "name": "명재하",
+      "role": "교사",
+      "grade": "고2",
+      "department": "9부",
+      "pin": "1138",
+      "sort": 63,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M64",
+      "name": "범수아",
+      "role": "교사",
+      "grade": "고2",
+      "department": "10부",
+      "pin": "1139",
+      "sort": 64,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M65",
+      "name": "탁이준",
+      "role": "교사",
+      "grade": "고3",
+      "department": "3부",
+      "pin": "1140",
+      "sort": 65,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M66",
+      "name": "편나경",
+      "role": "교사",
+      "grade": "고3",
+      "department": "4부",
+      "pin": "1141",
+      "sort": 66,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M67",
+      "name": "연서준",
+      "role": "교사",
+      "grade": "고3",
+      "department": "5부",
+      "pin": "1142",
+      "sort": 67,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M68",
+      "name": "어시현",
+      "role": "교사",
+      "grade": "고3",
+      "department": "6부",
+      "pin": "1143",
+      "sort": 68,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M69",
+      "name": "남궁민",
+      "role": "교사",
+      "grade": "고3",
+      "department": "7부",
+      "pin": "1144",
+      "sort": 69,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M70",
+      "name": "계하은",
+      "role": "교사",
+      "grade": "고3",
+      "department": "8부",
+      "pin": "1145",
+      "sort": 70,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M71",
+      "name": "반지성",
+      "role": "교사",
+      "grade": "고3",
+      "department": "9부",
+      "pin": "1146",
+      "sort": 71,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M72",
+      "name": "도영서",
+      "role": "교사",
+      "grade": "고3",
+      "department": "10부",
+      "pin": "1147",
+      "sort": 72,
       "can_manage_rooms": false,
       "can_manage_culture": false
     }
@@ -2052,6 +2658,380 @@ const DEMO_SEED = {
       "completed_at": "2026-12-15T20:50:00.000Z",
       "updated_by": "오세훈",
       "updated_at": "2026-12-15T20:50:00.000Z"
+    },
+    {
+      "id": "T11",
+      "teacher_id": "M18",
+      "teacher_name": "조성민",
+      "date": "2026-10-05",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 한예린",
+      "student_ids": [
+        "S05"
+      ],
+      "student_names": [
+        "한예린"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "창세기 1장 말씀 나눔 · QT 나눔",
+      "completed_at": "2026-10-05T20:00:00.000Z",
+      "updated_by": "조성민",
+      "updated_at": "2026-10-05T20:00:00.000Z"
+    },
+    {
+      "id": "T12",
+      "teacher_id": "M18",
+      "teacher_name": "조성민",
+      "date": "2026-10-19",
+      "start_time": "15:00",
+      "end_time": "16:00",
+      "type": "심방",
+      "title": "한예린 가정 심방",
+      "student_ids": [
+        "S05"
+      ],
+      "student_names": [
+        "한예린"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 부모님과 신앙 대화 나눔",
+      "completed_at": "2026-10-19T16:00:00.000Z",
+      "updated_by": "조성민",
+      "updated_at": "2026-10-19T16:00:00.000Z"
+    },
+    {
+      "id": "T13",
+      "teacher_id": "M19",
+      "teacher_name": "한유진",
+      "date": "2026-10-04",
+      "start_time": "14:00",
+      "end_time": "15:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 윤지아",
+      "student_ids": [
+        "S07"
+      ],
+      "student_names": [
+        "윤지아"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "출애굽기 3장 말씀 나눔 · 기도제목 나눔",
+      "completed_at": "2026-10-04T15:00:00.000Z",
+      "updated_by": "한유진",
+      "updated_at": "2026-10-04T15:00:00.000Z"
+    },
+    {
+      "id": "T14",
+      "teacher_id": "M19",
+      "teacher_name": "한유진",
+      "date": "2026-10-27",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 윤지아",
+      "student_ids": [
+        "S07"
+      ],
+      "student_names": [
+        "윤지아"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "요한복음 1장 말씀 나눔 · 신앙 질문 나눔",
+      "completed_at": "2026-10-27T20:00:00.000Z",
+      "updated_by": "한유진",
+      "updated_at": "2026-10-27T20:00:00.000Z"
+    },
+    {
+      "id": "T15",
+      "teacher_id": "M20",
+      "teacher_name": "김민석",
+      "date": "2026-10-11",
+      "start_time": "13:00",
+      "end_time": "14:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 서준호",
+      "student_ids": [
+        "S08"
+      ],
+      "student_names": [
+        "서준호"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "창세기 12장 말씀 나눔 · QT 노트 확인",
+      "completed_at": "2026-10-11T14:00:00.000Z",
+      "updated_by": "김민석",
+      "updated_at": "2026-10-11T14:00:00.000Z"
+    },
+    {
+      "id": "T16",
+      "teacher_id": "M21",
+      "teacher_name": "김하늘",
+      "date": "2026-10-03",
+      "start_time": "11:00",
+      "end_time": "12:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 임하윤",
+      "student_ids": [
+        "S09"
+      ],
+      "student_names": [
+        "임하윤"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "시편 23편 말씀 나눔 · 기도제목 나눔",
+      "completed_at": "2026-10-03T12:00:00.000Z",
+      "updated_by": "김하늘",
+      "updated_at": "2026-10-03T12:00:00.000Z"
+    },
+    {
+      "id": "T17",
+      "teacher_id": "M21",
+      "teacher_name": "김하늘",
+      "date": "2026-10-18",
+      "start_time": "15:00",
+      "end_time": "16:00",
+      "type": "심방",
+      "title": "임하윤 가정 심방",
+      "student_ids": [
+        "S09"
+      ],
+      "student_names": [
+        "임하윤"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 부모님과 신앙 대화 나눔",
+      "completed_at": "2026-10-18T16:00:00.000Z",
+      "updated_by": "김하늘",
+      "updated_at": "2026-10-18T16:00:00.000Z"
+    },
+    {
+      "id": "T18",
+      "teacher_id": "M22",
+      "teacher_name": "박서영",
+      "date": "2026-10-10",
+      "start_time": "14:00",
+      "end_time": "15:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 한시윤",
+      "student_ids": [
+        "S10"
+      ],
+      "student_names": [
+        "한시윤"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "마태복음 5장 말씀 나눔 · QT 노트 확인",
+      "completed_at": "2026-10-10T15:00:00.000Z",
+      "updated_by": "박서영",
+      "updated_at": "2026-10-10T15:00:00.000Z"
+    },
+    {
+      "id": "T19",
+      "teacher_id": "M23",
+      "teacher_name": "이서연",
+      "date": "2026-10-12",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 정민재",
+      "student_ids": [
+        "S11"
+      ],
+      "student_names": [
+        "정민재"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "로마서 8장 말씀 나눔 · 기도제목 나눔",
+      "completed_at": "2026-10-12T20:00:00.000Z",
+      "updated_by": "이서연",
+      "updated_at": "2026-10-12T20:00:00.000Z"
+    },
+    {
+      "id": "T20",
+      "teacher_id": "M24",
+      "teacher_name": "최준혁",
+      "date": "2026-10-17",
+      "start_time": "13:00",
+      "end_time": "14:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 오하린",
+      "student_ids": [
+        "S12"
+      ],
+      "student_names": [
+        "오하린"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "사도행전 2장 말씀 나눔 · QT 노트 확인",
+      "completed_at": "2026-10-17T14:00:00.000Z",
+      "updated_by": "최준혁",
+      "updated_at": "2026-10-17T14:00:00.000Z"
+    },
+    {
+      "id": "T21",
+      "teacher_id": "M18",
+      "teacher_name": "조성민",
+      "date": "2026-11-09",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 한예린",
+      "student_ids": [
+        "S05"
+      ],
+      "student_names": [
+        "한예린"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "출애굽기 20장 말씀 나눔 · 신앙 습관 나눔",
+      "completed_at": "2026-11-09T20:00:00.000Z",
+      "updated_by": "조성민",
+      "updated_at": "2026-11-09T20:00:00.000Z"
+    },
+    {
+      "id": "T22",
+      "teacher_id": "M20",
+      "teacher_name": "김민석",
+      "date": "2026-11-08",
+      "start_time": "13:00",
+      "end_time": "14:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 서준호",
+      "student_ids": [
+        "S08"
+      ],
+      "student_names": [
+        "서준호"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "여호수아 1장 말씀 나눔 · 기도제목 나눔",
+      "completed_at": "2026-11-08T14:00:00.000Z",
+      "updated_by": "김민석",
+      "updated_at": "2026-11-08T14:00:00.000Z"
+    },
+    {
+      "id": "T23",
+      "teacher_id": "M20",
+      "teacher_name": "김민석",
+      "date": "2026-11-22",
+      "start_time": "15:00",
+      "end_time": "16:00",
+      "type": "심방",
+      "title": "서준호 가정 심방",
+      "student_ids": [
+        "S08"
+      ],
+      "student_names": [
+        "서준호"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 가족과 신앙 대화 나눔",
+      "completed_at": "2026-11-22T16:00:00.000Z",
+      "updated_by": "김민석",
+      "updated_at": "2026-11-22T16:00:00.000Z"
+    },
+    {
+      "id": "T24",
+      "teacher_id": "M22",
+      "teacher_name": "박서영",
+      "date": "2026-11-15",
+      "start_time": "14:00",
+      "end_time": "15:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 한시윤",
+      "student_ids": [
+        "S10"
+      ],
+      "student_names": [
+        "한시윤"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "마태복음 6장 말씀 나눔 · QT 노트 확인",
+      "completed_at": "2026-11-15T15:00:00.000Z",
+      "updated_by": "박서영",
+      "updated_at": "2026-11-15T15:00:00.000Z"
+    },
+    {
+      "id": "T25",
+      "teacher_id": "M23",
+      "teacher_name": "이서연",
+      "date": "2026-11-03",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 정민재",
+      "student_ids": [
+        "S11"
+      ],
+      "student_names": [
+        "정민재"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "고린도전서 13장 말씀 나눔 · 기도제목 나눔",
+      "completed_at": "2026-11-03T20:00:00.000Z",
+      "updated_by": "이서연",
+      "updated_at": "2026-11-03T20:00:00.000Z"
+    },
+    {
+      "id": "T26",
+      "teacher_id": "M23",
+      "teacher_name": "이서연",
+      "date": "2026-11-17",
+      "start_time": "15:00",
+      "end_time": "16:00",
+      "type": "심방",
+      "title": "정민재 가정 심방",
+      "student_ids": [
+        "S11"
+      ],
+      "student_names": [
+        "정민재"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 부모님과 신앙 대화 나눔",
+      "completed_at": "2026-11-17T16:00:00.000Z",
+      "updated_by": "이서연",
+      "updated_at": "2026-11-17T16:00:00.000Z"
+    },
+    {
+      "id": "T27",
+      "teacher_id": "M24",
+      "teacher_name": "최준혁",
+      "date": "2026-11-21",
+      "start_time": "13:00",
+      "end_time": "14:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 오하린",
+      "student_ids": [
+        "S12"
+      ],
+      "student_names": [
+        "오하린"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "사도행전 16장 말씀 나눔 · QT 노트 확인",
+      "completed_at": "2026-11-21T14:00:00.000Z",
+      "updated_by": "최준혁",
+      "updated_at": "2026-11-21T14:00:00.000Z"
     }
   ],
   "rooms": [
@@ -2285,6 +3265,670 @@ const DEMO_SEED = {
       "reviewed_status": "완료",
       "reviewed_at": "2026-12-16T09:00:00.000Z"
     }
+  ],
+  "stageChecks": [
+    {
+      "student_id": "S01",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "한지민"
+    },
+    {
+      "student_id": "S01",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "한지민"
+    },
+    {
+      "student_id": "S01",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true,
+        "5-1": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "한지민"
+    },
+    {
+      "student_id": "S02",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "이준호"
+    },
+    {
+      "student_id": "S02",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "이준호"
+    },
+    {
+      "student_id": "S02",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "이준호"
+    },
+    {
+      "student_id": "S03",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "정예린"
+    },
+    {
+      "student_id": "S03",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "정예린"
+    },
+    {
+      "student_id": "S04",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "강수빈"
+    },
+    {
+      "student_id": "S04",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "강수빈"
+    },
+    {
+      "student_id": "S04",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "강수빈"
+    },
+    {
+      "student_id": "S05",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "조성민"
+    },
+    {
+      "student_id": "S05",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "조성민"
+    },
+    {
+      "student_id": "S05",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "조성민"
+    },
+    {
+      "student_id": "S06",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "오세훈"
+    },
+    {
+      "student_id": "S06",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true,
+        "5-1": true,
+        "5-2": true,
+        "5-3": true,
+        "5-4": true,
+        "5-5": true,
+        "5-6": true,
+        "5-7": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "오세훈"
+    },
+    {
+      "student_id": "S06",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true,
+        "5-1": true,
+        "5-2": true,
+        "5-3": true,
+        "5-4": true,
+        "5-5": true,
+        "5-6": true,
+        "5-7": true,
+        "6-1": true,
+        "6-2": true,
+        "6-3": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "오세훈"
+    },
+    {
+      "student_id": "S07",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "한유진"
+    },
+    {
+      "student_id": "S07",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "한유진"
+    },
+    {
+      "student_id": "S07",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "한유진"
+    },
+    {
+      "student_id": "S08",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "김민석"
+    },
+    {
+      "student_id": "S08",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "김민석"
+    },
+    {
+      "student_id": "S08",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "김민석"
+    },
+    {
+      "student_id": "S09",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "김하늘"
+    },
+    {
+      "student_id": "S09",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "김하늘"
+    },
+    {
+      "student_id": "S09",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "김하늘"
+    },
+    {
+      "student_id": "S10",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "박서영"
+    },
+    {
+      "student_id": "S10",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "박서영"
+    },
+    {
+      "student_id": "S10",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "박서영"
+    },
+    {
+      "student_id": "S11",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "이서연"
+    },
+    {
+      "student_id": "S11",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "이서연"
+    },
+    {
+      "student_id": "S11",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true,
+        "0-2": true,
+        "0-3": true,
+        "1-1": true,
+        "1-2": true,
+        "1-3": true,
+        "1-4": true,
+        "2-1": true,
+        "2-2": true,
+        "2-3": true,
+        "3-1": true,
+        "3-2": true,
+        "3-3": true,
+        "3-4": true,
+        "3-5": true,
+        "3-6": true,
+        "4-1": true,
+        "4-2": true,
+        "4-3": true,
+        "4-4": true,
+        "4-5": true,
+        "4-6": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "이서연"
+    },
+    {
+      "student_id": "S12",
+      "month": "2026-10",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-10-31T10:00:00.000Z",
+      "updated_by": "최준혁"
+    },
+    {
+      "student_id": "S12",
+      "month": "2026-11",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-11-30T10:00:00.000Z",
+      "updated_by": "최준혁"
+    },
+    {
+      "student_id": "S12",
+      "month": "2026-12",
+      "checked_items": {
+        "0-1": true
+      },
+      "updated_at": "2026-12-20T10:00:00.000Z",
+      "updated_by": "최준혁"
+    }
   ]
 };
 
@@ -2318,7 +3962,9 @@ const ICONS = {
   door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M6 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14"/><circle cx="11" cy="12" r=".5"/>',
   megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
-  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  trendUp: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+  listCheck: '<line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -2546,6 +4192,13 @@ const state = {
   calAnchor: '',             /* 달력 기준일 (YYYY-MM-DD) */
   calReportAnchor: '',       /* 주간보고서 기준일 (그 주의 날짜) */
   calModal: null,
+  /* 0~8단계 성장 체크리스트 · 만남 자동 집계 */
+  stageChecks: [],
+  stageMonth: '',            /* 학생 프로필 체크리스트 선택 월 (YYYY-MM) */
+  stageCollapsed: {},        /* 단계 접기 상태 키: `${studentId}:${stage}` */
+  stageAnchor: '',           /* 성장 추이 기준 월 (YYYY-MM) */
+  stageGrade: '', stageDept: '', stageQ: '',
+  stageTrendStudentId: '',   /* 성장 추이 그래프 선택 학생 */
   /* 룸 신청 · 문화부 협조 */
   rooms: [],
   roomBookings: [],
@@ -3047,6 +4700,170 @@ function buildWeeklyReportText(report) {
 }
 
 /* =========================================================
+   4-3-1. 0~8단계 성장 체크리스트 · 만남(말씀데이트·심방) 자동 집계 헬퍼
+   ========================================================= */
+function normalizeStageChecked(src) {
+  let obj = src;
+  if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) obj = {};
+  const out = {};
+  STAGE_ITEM_IDS.forEach(id => { out[id] = obj[id] === true || obj[id] === 'true' || obj[id] === 'TRUE'; });
+  return out;
+}
+function stageTrueMap(checked) {
+  const out = {};
+  STAGE_ITEM_IDS.forEach(id => { if (checked && checked[id] === true) out[id] = true; });
+  return out;
+}
+function stageCheckRecordFor(studentId, month) {
+  return (state.stageChecks || []).find(r => r && r.student_id === studentId && r.month === month) || null;
+}
+function stageCheckedMap(studentId, month) {
+  const rec = stageCheckRecordFor(studentId, month);
+  return normalizeStageChecked(rec ? rec.checked_items : null);
+}
+function stageCheckedCountOf(checked) {
+  let n = 0;
+  STAGE_ITEM_IDS.forEach(id => { if (checked && checked[id]) n++; });
+  return n;
+}
+function stageAchievedList(checked) {
+  const out = [];
+  STAGE_DEFS.forEach(def => {
+    if (def.items.every(it => checked && checked[it.id])) out.push(def.stage);
+  });
+  return out;
+}
+function stageRecordFor(studentId, month) {
+  const rec = stageCheckRecordFor(studentId, month);
+  const checked = normalizeStageChecked(rec ? rec.checked_items : null);
+  return { rec, checked, checks: stageCheckedCountOf(checked), achieved: stageAchievedList(checked) };
+}
+/* 말씀데이트 · 심방 완료 일정 = 만남 기록 (이중 입력 없이 교사 캘린더에서 자동 집계) */
+function stageMeetingEvents(studentId) {
+  return (state.calendar || []).filter(ev => ev && ev.status === CAL_STATUS_DONE && STAGE_MEETING_TYPES.includes(ev.type)
+    && Array.isArray(ev.student_ids) && ev.student_ids.includes(studentId));
+}
+function stageMeetingCount(studentId, month) {
+  const prefix = String(month || '') + '-';
+  return stageMeetingEvents(studentId).filter(ev => String(ev.date || '').startsWith(prefix)).length;
+}
+function stageLastMeeting(studentId) {
+  const dates = stageMeetingEvents(studentId).map(ev => String(ev.date || '')).filter(Boolean).sort();
+  return dates.length ? dates[dates.length - 1] : '';
+}
+function stageDaysBetween(fromYmd, toYmd) {
+  const a = parseYmd(fromYmd), b = parseYmd(toYmd);
+  if (!a || !b) return null;
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+function stageDaysSinceLastMeeting(studentId) {
+  const last = stageLastMeeting(studentId);
+  if (!last) return null;
+  const d = stageDaysBetween(last, todayYmd());
+  return d === null ? null : Math.max(0, d);
+}
+function prevMonthOf(month) { return shiftMonth(month, -1); }
+/* 월별 단계 상태: 그 달에 체크된 항목도 없고 만나 한 번도 없으면 빈칸(null, 미측정) */
+function stageMonthStatus(studentId, month) {
+  const r = stageRecordFor(studentId, month);
+  const meetings = stageMeetingCount(studentId, month);
+  const blank = r.checks === 0 && meetings === 0;
+  const stage = blank ? null : (r.achieved.length ? Math.max.apply(null, r.achieved) : 0);
+  return { month, stage, checks: r.checks, meetings, blank, achieved: r.achieved, rec: r.rec };
+}
+function stageChangeOf(studentId, month) {
+  const cur = stageMonthStatus(studentId, month);
+  const prev = stageMonthStatus(studentId, prevMonthOf(month));
+  if (cur.stage === null || prev.stage === null) return '';
+  if (cur.stage > prev.stage) return 'up';
+  if (cur.stage < prev.stage) return 'down';
+  return 'same';
+}
+function stageChangeLabel(kind) { return kind === 'up' ? '▲ 상향' : kind === 'down' ? '▼ 하향' : kind === 'same' ? '= 유지' : ''; }
+function stageChangeClass(kind) { return kind === 'up' ? 'up' : kind === 'down' ? 'down' : kind === 'same' ? 'same' : 'none'; }
+function stageMeetingSummary(studentId, month) {
+  const thisCount = stageMeetingCount(studentId, month);
+  const prevCount = stageMeetingCount(studentId, prevMonthOf(month));
+  const lastDate = stageLastMeeting(studentId);
+  const elapsed = stageDaysSinceLastMeeting(studentId);
+  return { thisCount, prevCount, lastDate, elapsed, consecutiveZero: thisCount === 0 && prevCount === 0 };
+}
+function stageSummarize(month) {
+  const list = (state.students || []).map(s => {
+    const st = stageMonthStatus(s.id, month);
+    const change = stageChangeOf(s.id, month);
+    const meet = stageMeetingSummary(s.id, month);
+    return { student: s, stage: st.stage, blank: st.blank, change, meet };
+  });
+  const measured = list.filter(x => x.stage !== null);
+  const avg = measured.length ? Math.round((measured.reduce((a, x) => a + x.stage, 0) / measured.length) * 10) / 10 : null;
+  return {
+    month, list, measured, avg,
+    up: list.filter(x => x.change === 'up').length,
+    down: list.filter(x => x.change === 'down').length,
+    missed: list.filter(x => x.meet.consecutiveZero)
+  };
+}
+/* 추이 그래프용 월 목록: 기준 월에서 거슬러 올라가되 데모 시작 월(2026-10) 이전은 표시하지 않음 */
+function stageTrendMonths(anchor, maxCount) {
+  const out = [];
+  let m = anchor;
+  for (let i = 0; i < (maxCount || 6); i++) {
+    out.unshift(m);
+    if (m <= STAGE_START_MONTH) break;
+    m = shiftMonth(m, -1);
+  }
+  return out;
+}
+function stageTrendSeries(studentId, anchor, maxCount) {
+  return stageTrendMonths(anchor, maxCount).map(m => ({ month: m, stage: stageMonthStatus(studentId, m).stage }));
+}
+/* 월별 단계 추이 SVG 꺾은선 그래프 */
+function buildStageTrendSvg(series, opts) {
+  const o = opts || {};
+  const W = 560, H = 220, padL = 58, padR = 26, padT = 28, padB = 38;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const n = Math.max(1, series.length);
+  const xOf = i => n === 1 ? padL + innerW / 2 : padL + (innerW * i) / (n - 1);
+  const yOf = v => padT + innerH - (innerH * Math.max(0, Math.min(STAGE_MAX, v)) / STAGE_MAX);
+  let grid = '';
+  for (let v = 0; v <= STAGE_MAX; v++) {
+    const y = yOf(v).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${v === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
+    grid += `<text x="${padL - 8}" y="${Number(y) + 3.5}" text-anchor="end" class="stage-trend-tick">${v}</text>`;
+  }
+  let labels = '';
+  series.forEach((p, i) => {
+    const x = xOf(i).toFixed(1);
+    const mm = Number(String(p.month).slice(5, 7));
+    labels += `<text x="${x}" y="${H - 14}" text-anchor="middle" class="stage-trend-month">${mm}월</text>`;
+  });
+  let paths = '';
+  let cur = [];
+  const flush = () => {
+    if (!cur.length) return;
+    paths += `<path d="${cur.map((s, k) => `${k ? 'L' : 'M'}${s.x.toFixed(1)} ${s.y.toFixed(1)}`).join(' ')}" class="stage-trend-line"/>`;
+    cur = [];
+  };
+  let dots = '';
+  let blanks = '';
+  series.forEach((p, i) => {
+    const x = xOf(i);
+    if (p.stage === null || p.stage === undefined) {
+      flush();
+      blanks += `<text x="${x.toFixed(1)}" y="${(padT + innerH - 6).toFixed(1)}" text-anchor="middle" class="stage-trend-blank">미측정</text>`;
+      return;
+    }
+    const y = yOf(p.stage);
+    cur.push({ x, y });
+    dots += `<g class="stage-trend-pt" data-month="${escAttr(p.month)}" data-stage="${p.stage}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/><text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" text-anchor="middle" class="stage-trend-val">${p.stage}단계</text></g>`;
+  });
+  flush();
+  return `<svg class="stage-trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(o.label || '단계향상 추이')}" data-testid="${escAttr(o.testid || 'stage-trend-svg')}"${o.studentId ? ` data-student-id="${escAttr(o.studentId)}"` : ''}>${grid}${labels}${paths}${dots}${blanks}</svg>`;
+}
+
+/* =========================================================
    4-4. 룸 신청 · 문화부 협조 헬퍼
    ========================================================= */
 function timeToMin(t) {
@@ -3088,8 +4905,18 @@ const DemoStore = {
     if (this._data) return this._data;
     let d = null;
     try { d = JSON.parse(localStorage.getItem(STORE_KEYS.demoData) || 'null'); } catch (e) { d = null; }
-    if (!d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments)) {
+    /* 구버전 시드(seedVersion 불일치)나 깨진 저장 데이터는 최신 DEMO_SEED로 깨끗이 재초기화한다. */
+    const invalid = !d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments);
+    if (invalid || d.seedVersion !== DEMO_SEED_VERSION) {
       d = deepClone(DEMO_SEED);
+      d.seedVersion = DEMO_SEED_VERSION;
+      (d.staff || []).forEach(s => {
+        if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
+        if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
+      });
+      this._data = d;
+      this.save();
+      return d;
     }
     /* 기존 저장 데이터(출결·아카이브 추가 전)에는 샘플을 채워 넣어 마이그레이션 */
     if (!Array.isArray(d.attendance)) d.attendance = deepClone(DEMO_SEED.attendance);
@@ -3101,6 +4928,7 @@ const DemoStore = {
     if (!Array.isArray(d.rooms)) d.rooms = deepClone(DEMO_SEED.rooms || []);
     if (!Array.isArray(d.roomBookings)) d.roomBookings = deepClone(DEMO_SEED.roomBookings || []);
     if (!Array.isArray(d.cultureRequests)) d.cultureRequests = deepClone(DEMO_SEED.cultureRequests || []);
+    if (!Array.isArray(d.stageChecks)) d.stageChecks = deepClone(DEMO_SEED.stageChecks || []);
     (d.staff || []).forEach(s => {
       if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
       if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
@@ -3113,7 +4941,7 @@ const DemoStore = {
     return d;
   },
   save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
-  reset() { this._data = deepClone(DEMO_SEED); this.save(); },
+  reset() { this._data = deepClone(DEMO_SEED); this._data.seedVersion = DEMO_SEED_VERSION; this.save(); },
   _publicStaff(s) {
     return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
       can_manage_rooms: s.role === '서무' || s.can_manage_rooms === true,
@@ -3157,6 +4985,12 @@ const DemoStore = {
     return calendarEventsVisible(me, d.teacherCalendar || [], d.students, d.staff).map(ev => deepClone(ev))
       .sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
   },
+  _visibleStageChecks(me, d) {
+    const visible = new Set(d.students.filter(s => canViewStudent(me, s)).map(s => s.id));
+    return (d.stageChecks || []).filter(r => r && visible.has(r.student_id))
+      .map(r => ({ student_id: r.student_id, month: r.month, checked_items: stageTrueMap(normalizeStageChecked(r.checked_items)), updated_at: r.updated_at || '', updated_by: r.updated_by || '' }))
+      .sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.student_id).localeCompare(String(b.student_id)));
+  },
   _payload(me, token) {
     const d = this.load();
     const out = {
@@ -3170,6 +5004,7 @@ const DemoStore = {
       archives: this._visibleArchives(me, d),
       dues: this._visibleDues(me, d),
       teacherCalendar: this._visibleCalendar(me, d),
+      stageChecks: this._visibleStageChecks(me, d),
       rooms: deepClone(d.rooms || []),
       roomBookings: deepClone(d.roomBookings || []).sort((a, b) => String(a.date + a.start_time).localeCompare(String(b.date + b.start_time))),
       cultureRequests: deepClone(d.cultureRequests || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
@@ -3289,6 +5124,7 @@ const DemoStore = {
     d.attendance = (d.attendance || []).filter(r => r.student_id !== id);  /* 삭제한 학생의 출결 기록 정리 */
     d.archives = (d.archives || []).filter(a => a.student_id !== id);      /* 삭제한 학생의 아카이브 기록 정리 */
     d.dues = (d.dues || []).filter(x => x.student_id !== id);              /* 삭제한 학생의 회비 기록 정리 */
+    d.stageChecks = (d.stageChecks || []).filter(x => x.student_id !== id); /* 삭제한 학생의 성장 체크리스트 정리 */
     this.save();
     return { ok: true, id };
   },
@@ -3329,9 +5165,12 @@ const DemoStore = {
         if (d.grades.includes(nn)) fail('duplicate', `'${nn}' ${label}은(는) 이미 있습니다.`);
         d.grades[d.grades.indexOf(nm)] = nn;
         if (Array.isArray(gd[nm])) { gd[nn] = gd[nm]; delete gd[nm]; } else { gd[nn] = d.departments.slice(); }
-        d.students.forEach(s => { if (s.grade === nm) s.grade = nn; });
-        d.staff.forEach(m => { if (m.grade === nm) m.grade = nn; });
-        (d.attendance || []).forEach(r => { if (r.grade === nm) r.grade = nn; });
+        const matchGrade = obj => obj.grade === nm;
+        d.students.forEach(s => { if (matchGrade(s)) s.grade = nn; });
+        d.staff.forEach(m => { if (matchGrade(m)) m.grade = nn; });
+        (d.attendance || []).forEach(r => { if (matchGrade(r)) r.grade = nn; });
+        (d.archives || []).forEach(a => { if (a.grade === nm) a.grade = nn; if (a.next_grade === nm) a.next_grade = nn; });
+        (d.scheduledPlacements || []).forEach(x => { if (x.target_grade === nm) x.target_grade = nn; });
         if (state.orgDeptGrade === nm) state.orgDeptGrade = nn;
       } else if (op === 'delete') {
         if (!d.grades.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
@@ -3361,13 +5200,27 @@ const DemoStore = {
         if (nn === nm) return this._payload(me, token);
         present.forEach(g => { if (listOf(g).includes(nn)) fail('duplicate', `${prefix}'${nn}' ${label}은(는) 이미 있습니다.`); });
         present.forEach(g => { gd[g] = listOf(g).slice().map(x => x === nm ? nn : x); });
-        const match = obj => obj.department === nm && (!scoped || obj.grade === gr);
+        /* 학년별 부서 이름변경: 해당 학년 소속 + grade가 비어 있는 레거시 레코드까지 함께 따라가게 한다 */
+        const match = obj => obj.department === nm && (!scoped || !obj.grade || obj.grade === gr);
         d.students.forEach(s => { if (match(s)) s.department = nn; });
         d.staff.forEach(m => { if (match(m)) m.department = nn; });
         (d.attendance || []).forEach(r => { if (match(r)) r.department = nn; });
+        (d.archives || []).forEach(a => {
+          if (a.department === nm && (!scoped || !a.grade || a.grade === gr)) a.department = nn;
+          if (a.next_department === nm && (!scoped || !a.next_grade || a.next_grade === gr)) a.next_department = nn;
+        });
+        (d.scheduledPlacements || []).forEach(x => {
+          if (x.target_department === nm && (!scoped || !x.target_grade || x.target_grade === gr)) x.target_department = nn;
+        });
+        if (!scoped) (d.roomBookings || []).forEach(b => { if (b.department === nm) b.department = nn; });
+        /* 레거시(grade가 빈 값) 교사·학생은 이 학년 소속 부서로 귀속해 소속이 끊기지 않게 한다 */
+        if (scoped) {
+          d.staff.forEach(m => { if (m.role === '교사' && !String(m.grade || '').trim() && m.department === nn) m.grade = gr; });
+          d.students.forEach(s => { if (!String(s.grade || '').trim() && s.department === nn) s.grade = gr; });
+        }
       } else if (op === 'delete') {
         if (!present.length) fail('not_found', `${prefix}'${nm}' ${label}을(를) 찾을 수 없습니다.`);
-        const match = obj => obj.department === nm && (!scoped || obj.grade === gr);
+        const match = obj => obj.department === nm && (!scoped || !obj.grade || obj.grade === gr);
         const stCount = d.students.filter(match).length;
         const sfCount = d.staff.filter(match).length;
         if (stCount + sfCount > 0) fail('in_use', `${prefix}'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
@@ -3701,6 +5554,31 @@ const DemoStore = {
     d.teacherCalendar = d.teacherCalendar.filter(x => x.id !== ev.id);
     this.save();
     return this._payload(me, token);
+  },
+  /* ---------- 0~8단계 성장 체크리스트 ---------- */
+  async getStageChecks(token) {
+    const me = this._meFromToken(token);
+    return { ok: true, stageChecks: this._visibleStageChecks(me, this.load()) };
+  },
+  async saveStageCheck(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const sid = String((input && input.student_id) || '').trim();
+    const target = d.students.find(s => s.id === sid);
+    if (!target) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (!canViewStudent(me, target)) fail('forbidden', '이 학생의 성장 체크리스트에 대한 접근 권한이 없습니다.');
+    const month = String((input && input.month) || '').trim();
+    if (!isValidMonth(month)) fail('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
+    const raw = input && input.checked_items;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('bad_request', '체크 항목 데이터가 올바르지 않습니다.');
+    const checked_items = stageTrueMap(normalizeStageChecked(raw));
+    if (!Array.isArray(d.stageChecks)) d.stageChecks = [];
+    let rec = d.stageChecks.find(x => x.student_id === sid && x.month === month);
+    const now = nowISO();
+    if (rec) Object.assign(rec, { checked_items, updated_by: me.name, updated_at: now });
+    else { rec = { student_id: sid, month, checked_items, updated_by: me.name, updated_at: now }; d.stageChecks.push(rec); }
+    this.save();
+    return { ...this._payload(me, token), savedStageMonth: month };
   },
   /* ---------- 룸 신청 · 룸 관리 ---------- */
   async saveRoom(token, input) {
@@ -4038,6 +5916,15 @@ const Api = {
     if (appMode() === 'demo') return DemoStore.deleteCalendarEvent(token, id);
     return callRemote({ action: 'deleteCalendarEvent', token, id });
   },
+  /* ---------- 0~8단계 성장 체크리스트 ---------- */
+  async getStageChecks(token) {
+    if (appMode() === 'demo') return DemoStore.getStageChecks(token);
+    return callRemote({ action: 'getStageChecks', token });
+  },
+  async saveStageCheck(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveStageCheck(token, input);
+    return callRemote({ action: 'saveStageCheck', token, stageCheck: input });
+  },
   /* ---------- 룸 신청 · 룸 관리 ---------- */
   async saveRoom(token, input) {
     if (appMode() === 'demo') return DemoStore.saveRoom(token, input);
@@ -4305,6 +6192,12 @@ function applyAuth(data) {
   state.calAnchor = todayYmd();
   state.calReportAnchor = todayYmd();
   state.calModal = null;
+  state.stageChecks = data.stageChecks || [];
+  state.stageMonth = todayMonth();
+  state.stageCollapsed = {};
+  state.stageAnchor = todayMonth();
+  state.stageGrade = ''; state.stageDept = ''; state.stageQ = '';
+  state.stageTrendStudentId = '';
   state.roomDate = todayYmd();
   state.roomBookingEditId = null;
   state.roomHistoryFilter = '';
@@ -4327,10 +6220,12 @@ function applyDataPayload(data) {
   if (data.scheduledPlacements) state.scheduledPlacements = data.scheduledPlacements;
   if (data.dues) state.dues = data.dues;
   if (data.teacherCalendar) state.calendar = data.teacherCalendar;
+  if (data.stageChecks) state.stageChecks = data.stageChecks;
   if (data.rooms) state.rooms = data.rooms;
   if (data.roomBookings) state.roomBookings = data.roomBookings;
   if (data.cultureRequests) state.cultureRequests = data.cultureRequests;
   if (data.token) state.token = data.token;
+  sanitizeOrgStateRefs();
 }
 
 function enterApp(data) {
@@ -4384,6 +6279,10 @@ function routeFromHash() {
     if (!state.calAnchor) state.calAnchor = todayYmd();
     if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
     state.view = 'calendar';
+    render();
+  } else if (p0 === 'stages') {
+    if (!isValidMonth(state.stageAnchor)) state.stageAnchor = todayMonth();
+    state.view = 'stages';
     render();
   } else if (p0 === 'rooms') {
     if (!state.roomDate) state.roomDate = todayYmd();
@@ -4680,7 +6579,20 @@ function render() {
   if (!state.token || !state.me) { showLogin(); return; }
   app.innerHTML = renderShell();
   window.scrollTo(0, 0);
+  ensureBottomNavActiveVisible();
   if (state.view === 'org') { applyOrgChartScale(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyOrgChartScale); }
+}
+
+/* 모바일 하단 내비게이션(가로 스크롤)에서 현재 탭이 잘리지 않도록 화면 안으로 가져온다 */
+function ensureBottomNavActiveVisible() {
+  const nav = document.querySelector('.bottomnav');
+  const act = nav && nav.querySelector('.bottomnav-item.active');
+  if (!nav || !act) return;
+  const navRect = nav.getBoundingClientRect();
+  const r = act.getBoundingClientRect();
+  if (r.left < navRect.left || r.right > navRect.right) {
+    try { nav.scrollLeft = Math.max(0, act.offsetLeft - (nav.clientWidth - act.clientWidth) / 2); } catch (e) {}
+  }
 }
 
 /* 모바일(<=820px) 조직도: .org-chart-scroll 내부에서만 축소(fit)·가로 스크롤(zoom)을 처리해
@@ -4727,6 +6639,7 @@ function renderShell() {
     { id: 'attendance', label: '출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' },
     { id: 'dues', label: '회비', icon: 'wallet', href: '#/dues', active: state.view === 'dues' },
     { id: 'calendar', label: '교사 캘린더', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
+    { id: 'stages', label: '성장 추이', icon: 'trendUp', href: '#/stages', active: state.view === 'stages' },
     { id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' },
     { id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' }
   ];
@@ -4743,6 +6656,7 @@ function renderShell() {
     state.view === 'attendance' ? renderAttendanceView() :
     state.view === 'dues' ? renderDuesView() :
     state.view === 'calendar' ? renderCalendarView() :
+    state.view === 'stages' ? renderStagesView() :
     state.view === 'rooms' ? renderRoomsView() :
     state.view === 'culture' ? renderCultureView() :
     state.view === 'approvals' ? renderApprovalsView() :
@@ -4792,26 +6706,24 @@ function targetScopeCount(staff) {
 function renderPersonCard(s, compact) {
   const me = state.me;
   const inScope = isStaffInViewerScope(me, s);
-  const info = staffScopeInfo(s);
   const count = targetScopeCount(s);
   const isMe = s.id === me.id;
-  const showCount = inScope && info.type !== 'none';
-  const scopeText = compact && s.role === '교사' && s.department ? `${s.department} 담당` : info.scope;
+  const isStudentFacing = s.role === '주교사' || s.role === '교사';
+  const roleLabel = s.role === '교사'
+    ? (s.department ? `${s.department} 교사` : '교사')
+    : s.role;
+  const roleCls = roleClass(s.role);
+  const aria = isStudentFacing
+    ? `${s.name} ${roleLabel} 학생 ${count}명 보기`
+    : `${s.name} ${s.role} 프로필 보기`;
   return `
-  <button class="person-card org-node role-${roleClass(s.role)} ${compact ? 'org-node-compact' : ''} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
-    <span class="org-node-top">
-      ${avatarHTML(s.name, '', compact ? 32 : 40)}
-      <span class="person-main">
-        <span class="person-name"><b>${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
-        <span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>
-      </span>
+  <button class="person-card org-node org-node-slim ${isStudentFacing ? 'org-node-staff' : 'org-node-manager'} ${compact ? 'org-node-compact' : ''} role-${roleCls} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(aria)}">
+    <span class="org-slim-name-row"><b class="org-slim-name">${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
+    <span class="org-slim-meta">
+      <span class="role-badge role-${roleCls}">${esc(roleLabel)}</span>
+      ${isStudentFacing && inScope ? `<span class="person-count">학생 ${count}명</span>` : ''}
     </span>
-    <span class="person-scope">${esc(scopeText)}</span>
-    <span class="person-foot">
-      ${showCount ? `<span class="person-count">학생 ${count}명</span>` : ''}
-      ${!inScope ? `<span class="lock-chip">${icon('lock', 11)} 조회 범위 밖</span>` : ''}
-    </span>
-    ${icon('chevron', 16, 'chev')}
+    ${!inScope ? `<span class="lock-chip">${icon('lock', 10)} 조회 범위 밖</span>` : ''}
   </button>`;
 }
 
@@ -4924,17 +6836,7 @@ function renderOrgView() {
   </section>`;
 
   let scopeCard = '';
-  if (isManagerUp(me)) {
-    const gradeChips = state.org.grades.map(g => `<button class="scope-chip" data-action="list-grade" data-value="${escAttr(g)}" data-testid="scope-grade-${escAttr(g)}">${esc(g)} <b>${state.students.filter(s => s.grade === g).length}</b></button>`).join('');
-    const deptChips = state.org.departments.map(d => `<button class="scope-chip" data-action="list-dept" data-value="${escAttr(d)}" data-testid="scope-dept-${escAttr(d)}">${esc(d)} <b>${state.students.filter(s => s.department === d).length}</b></button>`).join('');
-    scopeCard = `
-    <section class="scope-card" data-testid="scope-card">
-      <h2>${icon('grid', 15)} 학년 · 부서별 빠른 탐색</h2>
-      <div class="scope-chips">
-        ${gradeChips}${deptChips}
-      </div>
-    </section>`;
-  }
+  /* 조직도는 도형 트리만 깔끔하게 보여 준다 — 하단의 학년·부서 빠른 탐색/출석 프로필 카드는 제거(필요한 기능은 출결 탭·학생 목록 필터에서 사용) */
 
   return `
   <div class="page" data-testid="org-view">
@@ -4958,8 +6860,6 @@ function renderOrgView() {
     <div class="org-chart-scroll ${state.orgZoom === 'zoom' ? 'is-zoom' : 'is-fit'}" data-testid="org-chart-scroll" data-zoom="${state.orgZoom === 'zoom' ? 'zoom' : 'fit'}">
       <div class="org-chart" data-testid="org-chart">${tiersHtml}${branchesHtml}${connector(6)}${studentTier}</div>
     </div>
-    ${scopeCard}
-    ${renderOrgProfileSection()}
   </div>`;
 }
 
@@ -5127,7 +7027,7 @@ function renderStudentCards(list) {
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
-        ${avatarHTML(s.name, s.photo_url, 54)}
+        ${avatarHTML(s.name, '', 54)}
         <span class="student-card-id">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -5391,7 +7291,7 @@ function renderProfileView() {
     <article class="profile-card" data-testid="profile-card">
       <div class="profile-cover"></div>
       <div class="profile-head">
-        <div class="profile-photo-wrap">${avatarHTML(student.name, student.photo_url, 112, 'profile-photo')}</div>
+        <div class="profile-photo-wrap">${avatarHTML(student.name, '', 112, 'profile-photo')}</div>
         <div class="profile-title">
           <div class="profile-name-row">
             <h1 data-testid="profile-name">${esc(student.name)}</h1>
@@ -5410,6 +7310,7 @@ function renderProfileView() {
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
+    ${renderStudentStagesSection(student)}
     ${renderStudentAttendanceSection(student)}
     ${renderStudentDuesSection(student)}
     ${renderStudentActivitySection(student)}
@@ -5441,10 +7342,7 @@ function renderProfileEdit(draft, photoUrl, ctx) {
         <div class="profile-cover"></div>
         <div class="profile-head edit">
           <div class="profile-photo-edit">
-            <div class="profile-photo-wrap" id="photo-preview">${avatarHTML(draft.name || '?', photoUrl, 104, 'profile-photo')}</div>
-            <label class="photo-upload-btn" for="photo-input">${icon('camera', 14)} 사진 ${photoUrl ? '변경' : '업로드'}</label>
-            <input type="file" id="photo-input" accept="image/*" data-testid="photo-input" hidden>
-            <small class="photo-hint">정사각형 400px JPEG로 자동 압축</small>
+            <div class="profile-photo-wrap" id="photo-preview">${avatarHTML(draft.name || '?', '', 104, 'profile-photo')}</div>
           </div>
           <div class="edit-fields">
             <div class="field">
@@ -5715,7 +7613,7 @@ function renderAdminView() {
 }
 
 function configUsage(type, name, grade) {
-  const match = obj => type === 'grade' ? obj.grade === name : (grade ? obj.grade === grade && obj.department === name : obj.department === name);
+  const match = obj => type === 'grade' ? obj.grade === name : (grade ? (!obj.grade || obj.grade === grade) && obj.department === name : obj.department === name);
   const students = state.students.filter(match).length;
   const staff = state.staff.filter(match).length;
   return { students, staff, inUse: students + staff > 0 };
@@ -6446,6 +8344,70 @@ async function handleOrgAddNextDept(grade) {
   }
 }
 
+/* 학년·부서 이름이 바뀐 뒤 화면 상태(필터·목록 문맥·선택값)의 옛 이름 참조를 새 이름으로 옮긴다.
+ * 옛 이름이 남아 있으면 필터가 아무 학생도 보여주지 않아 “학생이 사라진 것처럼” 보이기 때문. */
+function remapOrgNamesInState(type, oldName, newName, gradeScope, oldStillExistsOverride) {
+  if (!oldName || !newName || oldName === newName) return;
+  if (type === 'department') {
+    const gr = String(gradeScope || '').trim();
+    const oldStillExists = oldStillExistsOverride !== undefined ? !!oldStillExistsOverride : ((state.org && state.org.departments) || []).includes(oldName);
+    const matchGrade = g => !gr || g === gr || (!g && !oldStillExists);
+    if (state.filters && state.filters.dept === oldName && matchGrade(state.filters.grade)) state.filters.dept = newName;
+    if (state.listCtx && state.listCtx.type === 'dept' && state.listCtx.value === oldName && matchGrade(state.listCtx.grade || '')) {
+      state.listCtx = { ...state.listCtx, value: newName, title: state.listCtx.grade ? `${state.listCtx.grade} ${newName} 학생` : `${newName} 학생` };
+    }
+    if (state.attDept === oldName && matchGrade(state.attGrade)) state.attDept = newName;
+    if (state.duesDept === oldName && matchGrade(state.duesGrade)) state.duesDept = newName;
+    if (state.stageDept === oldName && matchGrade(state.stageGrade)) state.stageDept = newName;
+    if (state.placement) {
+      if (state.placement.dept === oldName && matchGrade(state.placement.grade)) state.placement.dept = newName;
+      if (state.placement.targetDepartment === oldName && matchGrade(state.placement.targetGrade)) state.placement.targetDepartment = newName;
+    }
+  } else if (type === 'grade') {
+    if (state.filters && state.filters.grade === oldName) state.filters.grade = newName;
+    if (state.listCtx) {
+      if (state.listCtx.type === 'grade' && state.listCtx.value === oldName) state.listCtx = { ...state.listCtx, value: newName, title: `${newName} 학생` };
+      if (state.listCtx.grade === oldName) state.listCtx = { ...state.listCtx, grade: newName, title: `${newName} ${state.listCtx.value} 학생` };
+    }
+    if (state.attGrade === oldName) state.attGrade = newName;
+    if (state.duesGrade === oldName) state.duesGrade = newName;
+    if (state.stageGrade === oldName) state.stageGrade = newName;
+    if (state.orgDeptGrade === oldName) state.orgDeptGrade = newName;
+    if (state.placement) {
+      if (state.placement.grade === oldName) state.placement.grade = newName;
+      if (state.placement.targetGrade === oldName) state.placement.targetGrade = newName;
+    }
+  }
+}
+
+/* 이름 변경·삭제 등으로 조직 목록이 바뀐 뒤, 존재하지 않는 이름을 계속 가리키는 필터·목록 문맥을 정리한다 */
+function sanitizeOrgStateRefs() {
+  const deptUnion = (state.org && state.org.departments) || [];
+  const gradeList = (state.org && state.org.grades) || [];
+  const hasDeptName = d => deptUnion.includes(d) || state.students.some(s => s.department === d) || state.staff.some(m => m.department === d);
+  if (state.filters && state.filters.dept && !hasDeptName(state.filters.dept)) state.filters.dept = '';
+  if (state.filters && state.filters.grade && !gradeList.includes(state.filters.grade)) state.filters.grade = '';
+  if (state.listCtx && state.listCtx.type === 'dept' && state.listCtx.value && !hasDeptName(state.listCtx.value)) {
+    state.listCtx = defaultListCtx();
+  }
+  if (state.listCtx && state.listCtx.type === 'grade' && state.listCtx.value && !gradeList.includes(state.listCtx.value)) {
+    state.listCtx = defaultListCtx();
+  }
+  if (state.listCtx && state.listCtx.grade && !gradeList.includes(state.listCtx.grade)) state.listCtx = defaultListCtx();
+  if (state.attDept && !hasDeptName(state.attDept)) state.attDept = '';
+  if (state.duesDept && !hasDeptName(state.duesDept)) state.duesDept = '';
+  if (state.stageDept && !hasDeptName(state.stageDept)) state.stageDept = '';
+  if (state.stageGrade && !gradeList.includes(state.stageGrade)) state.stageGrade = '';
+  if (state.attGrade && !gradeList.includes(state.attGrade)) state.attGrade = '';
+  if (state.duesGrade && !gradeList.includes(state.duesGrade)) state.duesGrade = '';
+  if (state.placement) {
+    if (state.placement.grade && !gradeList.includes(state.placement.grade)) state.placement.grade = '';
+    if (state.placement.targetGrade && !gradeList.includes(state.placement.targetGrade)) state.placement.targetGrade = '';
+    if (state.placement.dept && !hasDeptName(state.placement.dept)) state.placement.dept = '';
+    if (state.placement.targetDepartment && !hasDeptName(state.placement.targetDepartment)) state.placement.targetDepartment = '';
+  }
+}
+
 async function handleOrgRename(type, oldName, grade) {
   const input = document.getElementById('org-rename-input');
   const newName = input ? input.value.trim() : '';
@@ -6455,6 +8417,8 @@ async function handleOrgRename(type, oldName, grade) {
   if (newName === oldName) { state.orgEditing = null; render(); return; }
   try {
     const data = await Api.orgConfig(state.token, 'rename', type, oldName, newName, gr);
+    const oldStill = !!(data.org && (data.org.departments || []).includes(oldName));
+    remapOrgNamesInState(type, oldName, newName, gr, oldStill);
     applyDataPayload(data);
     state.orgEditing = null;
     toast(gr ? `'${gr}'의 '${oldName}' 부서을(를) '${newName}'(으)로 변경했습니다.` : `'${oldName}' ${label}을(를) '${newName}'(으)로 변경했습니다.`, 'success');
@@ -6819,7 +8783,7 @@ function renderAttendanceView() {
     return `
     <div class="att-row ${rec ? 'saved' : ''}" data-testid="att-row-${escAttr(s.id)}" data-student-id="${escAttr(s.id)}">
       <div class="att-row-who">
-        ${avatarHTML(s.name, s.photo_url, 40)}
+        ${avatarHTML(s.name, '', 40)}
         <div class="att-row-name">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -7167,7 +9131,7 @@ function renderScopeProfileView(type, name) {
           const st = attStats(recs);
           const rec = attFindRecord(s.id, state.attDate || attDefaultSelection().date, state.attService || attDefaultSelection().service_type);
           return `<button type="button" class="att-mini-student" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="${prefix}-student-${escAttr(s.id)}">
-            ${avatarHTML(s.name, s.photo_url, 36)}
+            ${avatarHTML(s.name, '', 36)}
             <span class="att-mini-student-body"><b>${esc(s.name)}</b><small>${esc(s.grade)} · ${esc(s.department)}</small></span>
             <span class="att-mini-student-rate"><b>${st.total ? fmtRate(st.mainRate) : '–'}</b><small>본예배 ${st.counts[ATT_MAIN_STATUS]}/${st.total}</small></span>
             ${rec ? renderAttBadge(rec.status) : '<span class="att-unsaved-chip">미기록</span>'}
@@ -7254,7 +9218,7 @@ function renderDuesView() {
     return `
     <div class="dues-row" data-testid="dues-row-${escAttr(s.id)}" data-status="${escAttr(status)}">
       <div class="dues-row-who">
-        ${avatarHTML(s.name, s.photo_url, 40)}
+        ${avatarHTML(s.name, '', 40)}
         <div class="dues-row-name">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -7649,7 +9613,7 @@ function openCalendarModal(eventId, opts) {
             return `<label class="cal-stu-check ${ck ? 'selected' : ''}"><input type="checkbox" name="student_ids" value="${escAttr(s.id)}" ${ck ? 'checked' : ''} data-testid="cal-student-${escAttr(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.grade)} · ${esc(s.department)}</small></label>`;
           }).join('') : '<span class="att-empty">연결할 수 있는 담당 학생이 없습니다.</span>'}
         </div>
-        <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>에 날짜 · 유형 · 담당 교사 · 진행 내용이 자동으로 저장됩니다.</small>
+        <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>과 <b>성장 추이</b>(만남 횟수·최근 만남일)에 자동으로 반영됩니다. 말씀데이트·심방은 만남 기록으로 집계됩니다.</small>
       </div>
       <div class="cal-status-row">
         <div class="field"><label for="cal-status">진행 상태</label>
@@ -7696,7 +9660,7 @@ async function handleCalendarSave(form) {
     const data = await Api.saveCalendarEvent(state.token, payload);
     applyDataPayload(data);
     closeModal();
-    toast(status === CAL_STATUS_DONE ? '일정을 진행 완료로 저장했습니다. 완료 표시가 활성화됩니다.' : '일정을 저장했습니다.', 'success');
+    toast(status === CAL_STATUS_DONE ? `일정을 진행 완료로 저장했습니다. 완료 표시가 활성화됩니다.${STAGE_MEETING_TYPES.includes(type) && student_ids.length ? ' 학생 성장 추이의 만남 횟수에 자동 반영됩니다.' : ''}` : '일정을 저장했습니다.', 'success');
     render();
   } catch (errApi) {
     if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 저장`; }
@@ -7759,6 +9723,310 @@ function renderStudentActivitySection(student) {
         ${ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : ''}
       </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}
   </section>`;
+}
+
+/* =========================================================
+   15-3-1. 0~8단계 성장 체크리스트 (학생 프로필 섹션 + 전용 취합 메뉴 #/stages)
+   ========================================================= */
+function stageMonthValue() { return isValidMonth(state.stageMonth) ? state.stageMonth : todayMonth(); }
+function stageAnchorValue() { return isValidMonth(state.stageAnchor) ? state.stageAnchor : todayMonth(); }
+function rerenderKeepScroll() {
+  const y = window.scrollY || 0;
+  render();
+  if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
+}
+
+function stageGroupCollapsed(studentId, stage, curStage) {
+  const key = `${studentId}:${stage}`;
+  if (Object.prototype.hasOwnProperty.call(state.stageCollapsed, key)) return !!state.stageCollapsed[key];
+  return curStage !== null ? stage > curStage + 1 : stage > 0;
+}
+
+function renderStudentStagesSection(student) {
+  const month = stageMonthValue();
+  const st = stageMonthStatus(student.id, month);
+  const change = stageChangeOf(student.id, month);
+  const meet = stageMeetingSummary(student.id, month);
+  const checked = stageCheckedMap(student.id, month);
+  const curStage = st.stage;
+  const changeHtml = change
+    ? `<span class="stage-change stage-change-${stageChangeClass(change)}" data-testid="profile-stage-change">${stageChangeLabel(change)}</span>`
+    : `<span class="stage-change stage-change-none" data-testid="profile-stage-change">비교 없음</span>`;
+  const groupsHtml = STAGE_DEFS.map(def => {
+    const total = def.items.length;
+    const done = def.items.filter(it => checked[it.id]).length;
+    const complete = done === total;
+    const collapsed = stageGroupCollapsed(student.id, def.stage, curStage);
+    return `<div class="stage-group ${complete ? 'is-complete' : ''} ${collapsed ? 'is-collapsed' : ''}" data-testid="stage-group-${def.stage}" data-complete="${complete ? '1' : '0'}">
+      <button type="button" class="stage-group-head" data-action="stage-toggle" data-stage="${def.stage}" aria-expanded="${!collapsed}" data-testid="stage-toggle-${def.stage}">
+        <span class="stage-tw">${collapsed ? '+' : '−'}</span>
+        <span class="stage-no">${def.stage}단계</span>
+        <span class="stage-title">${esc(def.title)}</span>
+        <span class="stage-progress">${done}/${total}</span>
+        <span class="stage-done-chip ${complete ? 'on' : ''}" data-testid="stage-done-${def.stage}">${complete ? '✔ 완료' : ''}</span>
+      </button>
+      <div class="stage-items" data-testid="stage-items-${def.stage}" ${collapsed ? 'hidden' : ''}>
+        ${def.items.map(it => `<label class="stage-item ${checked[it.id] ? 'is-checked' : ''}" data-testid="stage-item-${escAttr(it.id)}">
+          <input type="checkbox" data-stage-item="${escAttr(it.id)}" data-testid="stage-check-${escAttr(it.id)}" ${checked[it.id] ? 'checked' : ''}>
+          <span class="stage-item-code">${esc(it.id)}</span>
+          <span class="stage-item-text">${esc(it.text)}</span>
+        </label>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  const series = stageTrendSeries(student.id, month, 6);
+  const rec = st.rec;
+  return `<section class="stage-section" data-testid="student-stages" data-student-id="${escAttr(student.id)}" data-month="${escAttr(month)}">
+    <header class="att-section-head">
+      <div><h2>${icon('listCheck', 17)} 0~8단계 성장 체크리스트</h2><p>한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 현재 단계는 달성한 단계 중 가장 높은 단계이며, 체크는 자동 저장됩니다.</p></div>
+      <span class="att-scope-chip">${esc(student.name)} · ${esc(monthLabel(month))}</span>
+    </header>
+    <div class="stage-summary" data-testid="stage-summary">
+      <span class="stage-summary-item"><small>현재 단계</small><b class="stage-badge" data-testid="profile-stage-badge" data-stage="${curStage === null ? '' : curStage}">${curStage === null ? '미측정' : curStage + '단계'}</b></span>
+      <span class="stage-summary-item"><small>전월 대비</small>${changeHtml}</span>
+      <span class="stage-summary-item"><small>이번 달 만남</small><b class="${meet.thisCount === 0 ? 'stage-meet-zero' : ''}" data-testid="profile-meet-this-month">${meet.thisCount}회</b></span>
+      <span class="stage-summary-item"><small>최근 만남일</small><b data-testid="profile-meet-last">${meet.lastDate ? `${esc(meet.lastDate)}${meet.elapsed !== null ? ` (${meet.elapsed}일 전)` : ''}` : '없음'}</b></span>
+    </div>
+    <div class="stage-toolbar">
+      <div class="stage-month-nav">
+        <button type="button" class="icon-btn" data-action="stage-month-prev" data-testid="stage-month-prev" aria-label="이전 달">${icon('back', 16)}</button>
+        <input type="month" id="stage-month-input" class="text-input stage-month-input" value="${escAttr(month)}" data-testid="stage-month-input" aria-label="체크리스트 월">
+        <button type="button" class="icon-btn" data-action="stage-month-next" data-testid="stage-month-next" aria-label="다음 달">${icon('chevron', 16)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="stage-month-now" data-testid="stage-month-now">이번 달</button>
+      </div>
+      <div class="stage-toolbar-right">
+        <span class="stage-saved" data-testid="stage-saved-at">${rec && rec.updated_at ? `${esc(rec.updated_by || '')} · ${esc(formatDateTime(rec.updated_at))} 저장` : '아직 체크 기록 없음'}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-action="stage-copy-prev" data-testid="stage-copy-prev">${icon('copy', 14)} 지난달 체크 불러오기</button>
+      </div>
+    </div>
+    <div class="stage-groups">${groupsHtml}</div>
+    <div class="stage-trend-box">
+      <h3>${icon('trendUp', 15)} ${esc(student.name)} 단계향상 추이</h3>
+      ${buildStageTrendSvg(series, { testid: 'stage-trend-svg', studentId: student.id, label: `${student.name} 단계향상 추이` })}
+    </div>
+    <p class="stage-foot-note">${icon('info', 13)} 교사 캘린더에서 <b>말씀데이트</b>·<b>심방</b> 일정을 <b>진행 완료</b>로 저장하면 이번 달 만남·최근 만남일에 자동 반영됩니다.</p>
+  </section>`;
+}
+
+function refreshStudentStagesDom(studentId) {
+  const s = state.students.find(x => x.id === studentId);
+  const host = document.querySelector('[data-testid="student-stages"]');
+  if (!s || !host) return;
+  const y = window.scrollY || 0;
+  host.outerHTML = renderStudentStagesSection(s);
+  if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
+}
+
+function applyLocalStageRecord(studentId, month, trueMap) {
+  const list = state.stageChecks || (state.stageChecks = []);
+  const now = nowISO();
+  const meName = state.me ? state.me.name : '';
+  let rec = list.find(r => r.student_id === studentId && r.month === month);
+  const before = rec ? { checked_items: stageTrueMap(normalizeStageChecked(rec.checked_items)), updated_by: rec.updated_by, updated_at: rec.updated_at } : null;
+  if (rec) Object.assign(rec, { checked_items: trueMap, updated_by: meName, updated_at: now });
+  else { rec = { student_id: studentId, month, checked_items: trueMap, updated_by: meName, updated_at: now }; list.push(rec); }
+  return { before, rec };
+}
+
+async function handleStageItemToggle(itemId, checked) {
+  const studentId = state.currentStudentId;
+  const month = stageMonthValue();
+  if (!studentId || !STAGE_ITEM_IDS.includes(itemId)) return;
+  const map = stageCheckedMap(studentId, month);
+  map[itemId] = checked === true;
+  const trueMap = stageTrueMap(map);
+  const snapshot = applyLocalStageRecord(studentId, month, trueMap);
+  refreshStudentStagesDom(studentId);
+  try {
+    const data = await Api.saveStageCheck(state.token, { student_id: studentId, month, checked_items: trueMap });
+    applyDataPayload(data);
+    refreshStudentStagesDom(studentId);
+  } catch (err) {
+    const list = state.stageChecks || [];
+    if (snapshot.before) Object.assign(snapshot.rec, snapshot.before);
+    else { const idx = list.indexOf(snapshot.rec); if (idx >= 0) list.splice(idx, 1); }
+    refreshStudentStagesDom(studentId);
+    handleApiError(err, '성장 체크리스트를 저장하지 못했습니다.');
+  }
+}
+
+async function handleStageCopyPrev() {
+  const studentId = state.currentStudentId;
+  const month = stageMonthValue();
+  const prev = prevMonthOf(month);
+  const prevRec = stageCheckRecordFor(studentId, prev);
+  const prevMap = normalizeStageChecked(prevRec ? prevRec.checked_items : null);
+  const trueMap = stageTrueMap(prevMap);
+  const count = Object.keys(trueMap).length;
+  if (!count) { toast(`${monthLabel(prev)}에는 불러올 체크 기록이 없습니다.`, 'info'); return; }
+  try {
+    const data = await Api.saveStageCheck(state.token, { student_id: studentId, month, checked_items: trueMap });
+    applyDataPayload(data);
+    refreshStudentStagesDom(studentId);
+    toast(`${monthLabel(prev)} 체크 ${count}개 항목을 불러왔습니다.`, 'success');
+  } catch (err) {
+    handleApiError(err, '지난달 체크를 불러오지 못했습니다.');
+  }
+}
+
+function stageFilteredStudents() {
+  const q = String(state.stageQ || '').trim().toLowerCase();
+  return (state.students || []).filter(s => {
+    if (state.stageGrade && s.grade !== state.stageGrade) return false;
+    if (state.stageDept && s.department !== state.stageDept) return false;
+    if (q) {
+      const hay = `${s.name} ${s.grade} ${s.department}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function stageKpiCard(testid, label, value, unit, tone) {
+  return `<div class="stage-kpi ${tone || ''}" data-testid="${testid}"><small>${esc(label)}</small><b>${esc(String(value))}${unit ? `<span>${esc(unit)}</span>` : ''}</b></div>`;
+}
+
+function renderStagesDynamic() {
+  const anchor = stageAnchorValue();
+  const months = [shiftMonth(anchor, -2), shiftMonth(anchor, -1), anchor];
+  const filtered = stageFilteredStudents();
+  let trendId = state.stageTrendStudentId;
+  if (!trendId || !filtered.some(s => s.id === trendId)) {
+    trendId = filtered[0] ? filtered[0].id : '';
+    state.stageTrendStudentId = trendId;
+  }
+  const rowsHtml = filtered.length ? filtered.map(s => {
+    const cells = months.map(m => {
+      const st = stageMonthStatus(s.id, m);
+      const ch = stageChangeOf(s.id, m);
+      return `<td class="stage-cell ${st.meetings === 0 ? 'meet-zero-cell' : ''}" data-testid="stage-cell-${escAttr(s.id)}-${escAttr(m)}" data-stage="${st.stage === null ? '' : st.stage}" data-meetings="${st.meetings}">
+        <span class="stage-cell-main">${st.stage === null ? '<span class="stage-blank">–</span>' : `<b>${st.stage}단계</b>`}</span>
+        ${ch ? `<span class="stage-change stage-change-${stageChangeClass(ch)}">${stageChangeLabel(ch)}</span>` : ''}
+        <span class="stage-cell-meet ${st.meetings === 0 ? 'is-zero' : ''}">만남 ${st.meetings}회</span>
+      </td>`;
+    }).join('');
+    const change = stageChangeOf(s.id, anchor);
+    const meet = stageMeetingSummary(s.id, anchor);
+    return `<tr class="stage-table-row ${trendId === s.id ? 'is-selected' : ''}" data-action="stage-pick-student" data-id="${escAttr(s.id)}" data-testid="stage-table-row-${escAttr(s.id)}">
+      <td class="stage-name-cell"><b>${esc(s.name)}</b></td>
+      <td class="stage-scope-cell"><span class="mini-chip">${esc(s.grade)}</span> <span class="mini-chip">${esc(s.department)}</span></td>
+      ${cells}
+      <td data-testid="stage-row-change-${escAttr(s.id)}"><span class="stage-change stage-change-${stageChangeClass(change)}">${change ? stageChangeLabel(change) : '–'}</span></td>
+      <td data-testid="stage-row-last-${escAttr(s.id)}">${meet.lastDate ? `${esc(meet.lastDate)} <small>(${meet.elapsed}일 전)</small>` : '<span class="stage-blank">–</span>'}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="${months.length + 4}" class="att-empty">조건에 맞는 학생이 없습니다.</td></tr>`;
+  const dist = [];
+  for (let n = 0; n <= STAGE_MAX; n++) dist.push(filtered.filter(s => stageMonthStatus(s.id, anchor).stage === n).length);
+  const unmeasured = filtered.filter(s => stageMonthStatus(s.id, anchor).stage === null).length;
+  const maxDist = Math.max(1, ...dist);
+  const distHtml = dist.map((c, n) => `<div class="stage-dist-card ${c ? '' : 'is-empty'}" data-testid="stage-dist-${n}" data-count="${c}">
+      <span class="stage-dist-no">${n}단계</span>
+      <b class="stage-dist-count">${c}<small>명</small></b>
+      <span class="stage-dist-bar"><i style="width:${Math.round((c / maxDist) * 100)}%"></i></span>
+    </div>`).join('');
+  const trendStudent = state.students.find(s => s.id === trendId) || null;
+  const trendSeries = trendId ? stageTrendSeries(trendId, anchor, 6) : [];
+  const trendOptions = filtered.map(s => `<option value="${escAttr(s.id)}" ${s.id === trendId ? 'selected' : ''}>${esc(s.name)} (${esc(s.grade)} · ${esc(s.department)})</option>`).join('');
+  const trendHtml = trendStudent
+    ? `<div class="stage-trend-box" data-testid="stage-trend-box">
+        <div class="stage-trend-head">
+          <h3>${icon('trendUp', 15)} ${esc(trendStudent.name)} 단계향상 추이</h3>
+          <select id="stage-trend-select" class="select stage-trend-select" data-testid="stage-trend-select" aria-label="추이 학생 선택">${trendOptions}</select>
+        </div>
+        ${buildStageTrendSvg(trendSeries, { testid: 'stage-trend-svg', studentId: trendId, label: `${trendStudent.name} 단계향상 추이` })}
+      </div>`
+    : '<p class="att-empty" data-testid="stage-trend-empty">표시할 학생이 없습니다.</p>';
+  return `<div class="stage-table-wrap" data-testid="stage-table-wrap">
+    <table class="stage-table" data-testid="stage-table">
+      <thead><tr>
+        <th rowspan="2">학생</th><th rowspan="2">학년·부서</th>
+        ${months.map(m => `<th class="stage-month-th" data-testid="stage-month-th-${escAttr(m)}">${esc(monthLabel(m))}</th>`).join('')}
+        <th rowspan="2">전월 대비</th><th rowspan="2">최근 만남일</th>
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>
+  <section class="stage-dist-section" data-testid="stage-dist-section">
+    <h3>${icon('students', 15)} ${esc(monthLabel(anchor))} 현재 단계별 학생 수</h3>
+    <div class="stage-dist-grid">${distHtml}</div>
+    ${unmeasured ? `<p class="stage-foot-note" data-testid="stage-dist-unmeasured">미측정 ${unmeasured}명 (체크·만남 기록 없음)</p>` : ''}
+  </section>
+  ${trendHtml}`;
+}
+
+function updateStagesDynamic() {
+  const host = document.querySelector('[data-testid="stage-dynamic"]');
+  if (!host) return;
+  host.innerHTML = renderStagesDynamic();
+  const cnt = document.querySelector('[data-testid="stage-filter-count"]');
+  if (cnt) cnt.innerHTML = `표시 <b>${stageFilteredStudents().length}</b>명`;
+}
+
+function renderStagesView() {
+  const anchor = stageAnchorValue();
+  const sum = stageSummarize(anchor);
+  const filtered = stageFilteredStudents();
+  const gradeOpts = state.org.grades.filter(g => (state.students || []).some(s => s.grade === g));
+  const deptOpts = state.stageGrade ? gradeDepts(state.stageGrade) : state.org.departments;
+  const missedHtml = sum.missed.length ? `<div class="stage-table-wrap"><table class="stage-table stage-missed-table" data-testid="stage-missed-table">
+    <thead><tr><th>학생</th><th>학년·부서</th><th>최근 만남일</th><th>경과일</th><th>이번 달 만남</th></tr></thead>
+    <tbody>${sum.missed.map(x => `<tr data-testid="stage-missed-row-${escAttr(x.student.id)}" data-elapsed="${x.meet.elapsed === null ? '' : x.meet.elapsed}">
+      <td><b>${esc(x.student.name)}</b></td>
+      <td>${esc(x.student.grade)} · ${esc(x.student.department)}</td>
+      <td data-testid="stage-missed-last-${escAttr(x.student.id)}">${x.meet.lastDate ? esc(x.meet.lastDate) : '–'}</td>
+      <td data-testid="stage-missed-days-${escAttr(x.student.id)}">${x.meet.elapsed !== null ? `${x.meet.elapsed}일` : '–'}</td>
+      <td><span class="stage-meet-zero">0회</span></td>
+    </tr>`).join('')}</tbody></table></div>`
+    : `<p class="att-empty" data-testid="stage-missed-empty">${icon('check', 14)} 두 달 연속 미만남 학생이 없습니다.</p>`;
+  return `<div class="page stages-page" data-testid="stages-view">
+    <div class="page-head">
+      <div>
+        <h1>${icon('trendUp', 22)} 성장 추이</h1>
+        <p>학생별 0~8단계 성장 체크리스트 달성 단계와 <b>교사 캘린더의 말씀데이트·심방 완료 일정</b>을 자동 집계합니다. 내 권한 범위 학생 ${sum.list.length}명 기준이며, 두 달 연속 만남이 없는 학생을 함께 살펴볼 수 있습니다.</p>
+      </div>
+      <div class="stage-anchor-nav" data-testid="stage-anchor-nav">
+        <button type="button" class="icon-btn" data-action="stage-anchor-prev" data-testid="stage-anchor-prev" aria-label="이전 달">${icon('back', 18)}</button>
+        <b class="stage-anchor-label" data-testid="stage-anchor-label">${esc(monthLabel(anchor))}</b>
+        <button type="button" class="icon-btn" data-action="stage-anchor-next" data-testid="stage-anchor-next" aria-label="다음 달">${icon('chevron', 18)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="stage-anchor-now" data-testid="stage-anchor-now">이번 달</button>
+      </div>
+    </div>
+    <div class="stage-kpi-grid" data-testid="stage-kpi-grid">
+      ${stageKpiCard('stage-kpi-avg', `${monthLabel(anchor)} 평균 단계`, sum.avg === null ? '–' : sum.avg.toFixed(1), sum.avg === null ? '' : '단계', 'avg')}
+      ${stageKpiCard('stage-kpi-up', '전월 대비 ▲ 상향', sum.up, '명', 'up')}
+      ${stageKpiCard('stage-kpi-down', '전월 대비 ▼ 하향', sum.down, '명', 'down')}
+      ${stageKpiCard('stage-kpi-missed', '두 달 연속 미만남', sum.missed.length, '명', sum.missed.length ? 'warn' : '')}
+    </div>
+    <section class="stage-warn-section" data-testid="stage-warn-section">
+      <h2>${icon('info', 16)} 두 달 연속 미만남 주의 학생 <span class="count-badge">${sum.missed.length}</span></h2>
+      <p class="stage-warn-desc">${esc(monthLabel(prevMonthOf(anchor)))}·${esc(monthLabel(anchor))} 모두 말씀데이트·심방 완료 기록이 0회인 학생입니다. 경과일은 최근 만남일로부터 오늘까지의 날짜입니다.</p>
+      ${missedHtml}
+    </section>
+    <section class="stage-filter-bar" data-testid="stage-filter-bar">
+      <div class="att-filter-field"><label for="stage-filter-grade">학년</label>
+        <select id="stage-filter-grade" class="select" data-testid="stage-filter-grade">
+          <option value="">전체 학년</option>
+          ${gradeOpts.map(g => `<option value="${escAttr(g)}" ${state.stageGrade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="att-filter-field"><label for="stage-filter-dept">부서</label>
+        <select id="stage-filter-dept" class="select" data-testid="stage-filter-dept">
+          <option value="">전체 부서</option>
+          ${deptOpts.map(d => `<option value="${escAttr(d)}" ${state.stageDept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="att-filter-field stage-search-field"><label for="stage-search">검색</label>
+        <input id="stage-search" class="text-input" type="search" placeholder="이름·학년·부서" value="${escAttr(state.stageQ || '')}" data-testid="stage-search" autocomplete="off">
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="stage-filter-reset" data-testid="stage-filter-reset">${icon('refresh', 13)} 초기화</button>
+      <span class="att-filter-count" data-testid="stage-filter-count">표시 <b>${filtered.length}</b>명</span>
+    </section>
+    <section class="stage-main-section" data-testid="stage-main-section">
+      <h2>${icon('listCheck', 16)} 학생별 월별 단계 · 전월 대비 변화 · 만남 횟수</h2>
+      <p class="stage-main-desc">월별 칸에는 그 달의 <b>현재 단계</b>, <b>전월 대비 변화</b>, <b>만남 횟수(말씀데이트·심방 완료)</b>가 함께 표시됩니다. 만남 0회는 붉게 강조되며, 행을 누르면 아래 추이 그래프가 바뀝니다.</p>
+      <div data-testid="stage-dynamic">${renderStagesDynamic()}</div>
+    </section>
+  </div>`;
 }
 
 /* =========================================================
@@ -8444,6 +10712,26 @@ document.addEventListener('click', (e) => {
       case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
       case 'cal-report-last': state.calReportAnchor = addDaysYmd(todayYmd(), -7); render(); break;
       case 'cal-report-copy': handleCalReportCopy(); break;
+      /* 0~8단계 성장 체크리스트 · 성장 추이 */
+      case 'stage-toggle': {
+        const stg = Number(el.dataset.stage);
+        const sid = state.currentStudentId || '';
+        if (!Number.isNaN(stg)) {
+          const cur = stageMonthStatus(sid, stageMonthValue()).stage;
+          state.stageCollapsed[`${sid}:${stg}`] = !stageGroupCollapsed(sid, stg, cur);
+          rerenderKeepScroll();
+        }
+        break;
+      }
+      case 'stage-month-prev': state.stageMonth = shiftMonth(stageMonthValue(), -1); rerenderKeepScroll(); break;
+      case 'stage-month-next': state.stageMonth = shiftMonth(stageMonthValue(), 1); rerenderKeepScroll(); break;
+      case 'stage-month-now': state.stageMonth = todayMonth(); rerenderKeepScroll(); break;
+      case 'stage-copy-prev': handleStageCopyPrev(); break;
+      case 'stage-anchor-prev': state.stageAnchor = shiftMonth(stageAnchorValue(), -1); rerenderKeepScroll(); break;
+      case 'stage-anchor-next': state.stageAnchor = shiftMonth(stageAnchorValue(), 1); rerenderKeepScroll(); break;
+      case 'stage-anchor-now': state.stageAnchor = todayMonth(); rerenderKeepScroll(); break;
+      case 'stage-pick-student': state.stageTrendStudentId = el.dataset.id || ''; rerenderKeepScroll(); break;
+      case 'stage-filter-reset': state.stageGrade = ''; state.stageDept = ''; state.stageQ = ''; rerenderKeepScroll(); break;
       /* 룸 신청 */
       case 'room-date-prev': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), -1); render(); break;
       case 'room-date-next': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), 1); render(); break;
@@ -8500,6 +10788,10 @@ document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'placement-effective-date') {
     state.placement.effectiveDate = e.target.value;
     refreshPlacementButtons();
+  }
+  if (e.target && e.target.id === 'stage-search') {
+    state.stageQ = e.target.value;
+    updateStagesDynamic();
   }
 });
 
@@ -8623,6 +10915,17 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'cal-report-date') {
     if (parseYmd(t.value)) { state.calReportAnchor = t.value; render(); }
   }
+  else if (t.id === 'stage-month-input') {
+    if (isValidMonth(t.value)) { state.stageMonth = t.value; rerenderKeepScroll(); }
+  }
+  else if (t.id === 'stage-filter-grade') {
+    state.stageGrade = t.value;
+    if (!gradeHasDept(state.stageGrade, state.stageDept)) state.stageDept = '';
+    rerenderKeepScroll();
+  }
+  else if (t.id === 'stage-filter-dept') { state.stageDept = t.value; rerenderKeepScroll(); }
+  else if (t.id === 'stage-trend-select') { state.stageTrendStudentId = t.value; updateStagesDynamic(); }
+  else if (t.hasAttribute && t.hasAttribute('data-stage-item')) { handleStageItemToggle(t.getAttribute('data-stage-item'), t.checked); }
   else if (t.id === 'room-date-input') {
     if (parseYmd(t.value)) { state.roomDate = t.value; render(); }
   }

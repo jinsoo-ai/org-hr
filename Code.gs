@@ -98,6 +98,84 @@ var CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
 var CAL_STATUS_PLANNED = '예정';
 var CAL_STATUS_DONE = '완료';
 var CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+
+var SHEET_STAGE = 'stage_checks';
+var STAGE_HEADERS = ['student_id', 'month', 'checked_items_json', 'updated_at', 'updated_by'];
+/* 0~8단계 성장 체크리스트 (교사시트샘플 설정 탭 문구 그대로, 총 49항목) */
+var STAGE_DEFS = [
+  { stage: 0, title: '교사에게 마음열기', items: [
+    { id: '0-1', text: '교사와 연락이 된다.' },
+    { id: '0-2', text: '자신의 이야기(개인적,신앙적)를 편하게 이야기 한다.' },
+    { id: '0-3', text: '교사의 말씀데이트 제안에 응해준다.' },
+  ] },
+  { stage: 1, title: '하나님의 존재성', items: [
+    { id: '1-1', text: '보이지 않는 영혼이 있을 수 있겠다고 생각한다.' },
+    { id: '1-2', text: '창조주로서 하나님이 계실 가능성에 대해 이야기한다.(거부감 없이 들음)' },
+    { id: '1-3', text: '창조주 하나님과 피조물인 사람의 관계(연관성)를 인지하고 차이점을 이해한다.' },
+    { id: '1-4', text: '월 1회 이상 교사와의 만남 또는 말씀데이트 약속을 지키고 있다.' },
+  ] },
+  { stage: 2, title: '성경이 사실임을 인정', items: [
+    { id: '2-1', text: '성경이 신의 글이며, 사실일 가능성이 높다고 말한다.' },
+    { id: '2-2', text: '참 종교와 경서를 알아야 하는 이유를 수긍한다.' },
+    { id: '2-3', text: '월 1회 이상 말씀데이트 또는 회관방문 중이다.' },
+  ] },
+  { stage: 3, title: '말씀의 중요성', items: [
+    { id: '3-1', text: '말씀이 곧 하나님임을 이해한다.' },
+    { id: '3-2', text: '말씀이 학교공부만큼 혹은 그 이상 시간을 들일 가치가 있다고 생각한다.' },
+    { id: '3-3', text: '성경 말씀을 알지 못하면 하나님의 자녀가 될 수 없음을 깨닫는다.' },
+    { id: '3-4', text: '하나님의 조직에도 마음을 두어, 회관친구를 사귀고자 한다.' },
+    { id: '3-5', text: '월 1회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '3-6', text: '고정 말씀데이트 시간이 잡혔다.' },
+  ] },
+  { stage: 4, title: '예언과 성취에 대한 믿음', items: [
+    { id: '4-1', text: '성경은 하나님의 약속으로 하나님은 약속하시고 반드시 이루시는 분임을 믿는다.' },
+    { id: '4-2', text: '예수님이 구약의 예언대로 오신 구원자임을 깨닫는다.' },
+    { id: '4-3', text: '6000년 역사를 통해 오늘날이 재창조 계시 시대임을 인정한다. (계시록 성취 때라고 인지한다)' },
+    { id: '4-4', text: '성경이 나와 관련되어 있음을 인지한다.' },
+    { id: '4-5', text: '월 2회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '4-6', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 5, title: '선악 분별 (미혹 승리 믿음)', items: [
+    { id: '5-1', text: '창조주 하나님과 사단의 관계를 이해하고 두 가지 신이 있음을 이해한다' },
+    { id: '5-2', text: '두 가지 신이 들어 역사하는 두 가지 사람(목자)가 있음을 깨닫는다. (영은 육을 들어 역사함을 깨닫는다)' },
+    { id: '5-3', text: '두 가지 신의 역사를 분별하는 방법을 알고(선악 구분의 기준은 말씀과 행함), 나는 어디에 속했는지 돌아본다.' },
+    { id: '5-4', text: '오늘날 신천지가 핍박 받는 이유를 이해한다.' },
+    { id: '5-5', text: '영의 역사를 인지하고 하나님께서 나를 늘 지켜보고 계신다고 생각한다' },
+    { id: '5-6', text: '매주 회관방문 혹은 본예배 출석중이다.' },
+    { id: '5-7', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 6, title: '신앙의 자기발전과 환경극복', items: [
+    { id: '6-1', text: '네 가지 밭의 특징과 속뜻을 깨닫고, 나는 현재 어떤 밭이며 어떤 밭으로 변화되어야 하는지 돌아보고 목표를 세운다.' },
+    { id: '6-2', text: '말씀을 들을 때 사단의 방해를 이겨야 함을 깨닫고 자신의 환경을 스스로 만들어 인내로 결실하도록 다짐한다.' },
+    { id: '6-3', text: '신앙의 습관을 만들어가고 있다. (성경 묵상, 기도 등)' },
+    { id: '6-4', text: '타인(교사, 가족, 친구)에 의한 신앙이 아닌 독립적(자발적)인 신앙이 중요함을 인지하고 있다.' },
+    { id: '6-5', text: '월 1회 이상 부서행사 또는 단합에 참여하고 있다.' },
+    { id: '6-6', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '6-7', text: '주일 예배 지각이 월 2회 미만이다.' },
+    { id: '6-8', text: '동아리에 관심이 있거나 체험중이다.' },
+  ] },
+  { stage: 7, title: '감사와 은혜, 순종과 믿음', items: [
+    { id: '7-1', text: '하나님의 씨로 나서 추수되어 12지파에 소속됨에 감사한다.' },
+    { id: '7-2', text: '작은 사명에도 순종한다. (조장, 봉사 및 청소 등)' },
+    { id: '7-3', text: '분반, 부서 행사, 바이블온에 감사함으로 참여한다.' },
+    { id: '7-4', text: '하나님께 내가 소중한 존재임에 감사하며, 신앙의 지체(가족, 친구)를 소중하게 대하고 도와줘야 함을 알고 실천한다.' },
+    { id: '7-5', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '7-6', text: '학생회에 마음을 두고 동아리 가입하여 문화 발전에 힘쓰고 있다.' },
+  ] },
+  { stage: 8, title: '약속의 목자와 성전에 대한 믿음', items: [
+    { id: '8-1', text: '신천지가 급성장하는 이유는 하나님(말씀)이 함께하시기 때문임을 깨닫는다.' },
+    { id: '8-2', text: '재림 때 약속의 목자를 찾고 믿는 것의 중요성을 깨닫고, 오늘날 약속의 목자는 이긴자 총회장님임을 인정한다.' },
+    { id: '8-3', text: '약속한 성전을 깨닫고, 나 자신도 하나님께서 거하실 수 있는 성전이 되기 위해 노력한다. (자발적 사명자 지원)' },
+    { id: '8-4', text: '신천지 12지파는 성경대로 이루어진 하나님의 나라임을 인정한다.' },
+    { id: '8-5', text: '월 1회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '8-6', text: '사명에 지원하여 감당하기 위해 노력한다.(혹은 사명자가 되기 위해 노력한다.)' },
+  ] },
+];
+var STAGE_ITEM_IDS = [];
+STAGE_DEFS.forEach(function (d) { d.items.forEach(function (it) { STAGE_ITEM_IDS.push(it.id); }); });
+var STAGE_MAX = 8;
+var STAGE_MEETING_TYPES = ['말씀데이트', '심방'];
+var STAGE_START_MONTH = '2026-10';
 var ROOM_BOOKING_STATUSES = ['대기', '승인', '반려'];
 var CULTURE_STATUSES = ['요청', '수정요청', '진행중', '완료'];
 var ATT_START_DATE = '2026-12-01';
@@ -109,7 +187,7 @@ var SCORE_KEYS = [
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
-var TEXT_COLUMNS = ['birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime'];
+var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime'];
 var ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장', '주교사', '교사'];
 var MANAGER_ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장'];
 var ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '교육과장': 3, '심방과장': 3, '문화과장': 3, '주교사': 4, '교사': 5 };
@@ -145,7 +223,55 @@ var DEMO_STAFF = [
   ['M21', '김하늘', '교사', '고2', '1부', 1020, 21, 0, 0],
   ['M22', '박서영', '교사', '고2', '2부', 1021, 22, 0, 0],
   ['M23', '이서연', '교사', '고3', '1부', 1022, 23, 0, 0],
-  ['M24', '최준혁', '교사', '고3', '2부', 1023, 24, 0, 0]
+  ['M24', '최준혁', '교사', '고3', '2부', 1023, 24, 0, 0],
+  ['M25', '서하준', '교사', '중1', '3부', 1100, 25, 0, 0],
+  ['M26', '권나윤', '교사', '중1', '4부', 1101, 26, 0, 0],
+  ['M27', '황시은', '교사', '중1', '5부', 1102, 27, 0, 0],
+  ['M28', '문지호', '교사', '중1', '6부', 1103, 28, 0, 0],
+  ['M29', '백서연', '교사', '중1', '7부', 1104, 29, 0, 0],
+  ['M30', '유하람', '교사', '중1', '8부', 1105, 30, 0, 0],
+  ['M31', '전민서', '교사', '중1', '9부', 1106, 31, 0, 0],
+  ['M32', '홍도현', '교사', '중1', '10부', 1107, 32, 0, 0],
+  ['M33', '신우진', '교사', '중2', '3부', 1108, 33, 0, 0],
+  ['M34', '오채원', '교사', '중2', '4부', 1109, 34, 0, 0],
+  ['M35', '배지훈', '교사', '중2', '5부', 1110, 35, 0, 0],
+  ['M36', '하은서', '교사', '중2', '6부', 1111, 36, 0, 0],
+  ['M37', '임재현', '교사', '중2', '7부', 1112, 37, 0, 0],
+  ['M38', '공유나', '교사', '중2', '8부', 1113, 38, 0, 0],
+  ['M39', '송다인', '교사', '중2', '9부', 1114, 39, 0, 0],
+  ['M40', '진서우', '교사', '중2', '10부', 1115, 40, 0, 0],
+  ['M41', '차예준', '교사', '중3', '3부', 1116, 41, 0, 0],
+  ['M42', '노아름', '교사', '중3', '4부', 1117, 42, 0, 0],
+  ['M43', '남기훈', '교사', '중3', '5부', 1118, 43, 0, 0],
+  ['M44', '하윤서', '교사', '중3', '6부', 1119, 44, 0, 0],
+  ['M45', '유건우', '교사', '중3', '7부', 1120, 45, 0, 0],
+  ['M46', '장세아', '교사', '중3', '8부', 1121, 46, 0, 0],
+  ['M47', '안도영', '교사', '중3', '9부', 1122, 47, 0, 0],
+  ['M48', '원가온', '교사', '중3', '10부', 1123, 48, 0, 0],
+  ['M49', '구민준', '교사', '고1', '3부', 1124, 49, 0, 0],
+  ['M50', '문소율', '교사', '고1', '4부', 1125, 50, 0, 0],
+  ['M51', '양지환', '교사', '고1', '5부', 1126, 51, 0, 0],
+  ['M52', '손하은', '교사', '고1', '6부', 1127, 52, 0, 0],
+  ['M53', '엄태윤', '교사', '고1', '7부', 1128, 53, 0, 0],
+  ['M54', '여서진', '교사', '고1', '8부', 1129, 54, 0, 0],
+  ['M55', '추민혁', '교사', '고1', '9부', 1130, 55, 0, 0],
+  ['M56', '설아린', '교사', '고1', '10부', 1131, 56, 0, 0],
+  ['M57', '표정우', '교사', '고2', '3부', 1132, 57, 0, 0],
+  ['M58', '하지안', '교사', '고2', '4부', 1133, 58, 0, 0],
+  ['M59', '봉예서', '교사', '고2', '5부', 1134, 59, 0, 0],
+  ['M60', '장윤호', '교사', '고2', '6부', 1135, 60, 0, 0],
+  ['M61', '국서아', '교사', '고2', '7부', 1136, 61, 0, 0],
+  ['M62', '은도윤', '교사', '고2', '8부', 1137, 62, 0, 0],
+  ['M63', '명재하', '교사', '고2', '9부', 1138, 63, 0, 0],
+  ['M64', '범수아', '교사', '고2', '10부', 1139, 64, 0, 0],
+  ['M65', '탁이준', '교사', '고3', '3부', 1140, 65, 0, 0],
+  ['M66', '편나경', '교사', '고3', '4부', 1141, 66, 0, 0],
+  ['M67', '연서준', '교사', '고3', '5부', 1142, 67, 0, 0],
+  ['M68', '어시현', '교사', '고3', '6부', 1143, 68, 0, 0],
+  ['M69', '남궁민', '교사', '고3', '7부', 1144, 69, 0, 0],
+  ['M70', '계하은', '교사', '고3', '8부', 1145, 70, 0, 0],
+  ['M71', '반지성', '교사', '고3', '9부', 1146, 71, 0, 0],
+  ['M72', '도영서', '교사', '고3', '10부', 1147, 72, 0, 0],
 ];
 var DEMO_STUDENTS = [
   ['S01', '김하은', '중1', '1부', '2013-04-12', '찬양동아리', '', 4, 4, 5, 4, 3, 4, 4, 4, 5, 4, 4, 4, 3, 3, '2026-12-19T06:10:00.000Z'],
@@ -260,7 +386,24 @@ var DEMO_CALENDAR = [
   ['T07', 'M07', '한지민', '2026-12-22', '17:00', '18:00', '상담', '진로 상담 — 김하은', 'S01', '김하은', '', '예정', '', '', '한지민', '2026-12-19T20:10:00.000Z'],
   ['T08', 'M06', '윤서연', '2026-12-11', '15:00', '16:00', '심방', '최시우 가정 심방', 'S04', '최시우', '', '완료', '가정 심방 — 가족과 친밀한 대화, 주일 출석 격려', '2026-12-11T16:20:00.000Z', '윤서연', '2026-12-11T16:20:00.000Z'],
   ['T09', 'M06', '윤서연', '2026-12-17', '16:00', '16:50', '상담', '리더십 고민 상담', 'S03', '이채원', '', '완료', '반장 리더십 고민 상담 · 경청과 격려, 기도제목 나눔', '2026-12-17T17:00:00.000Z', '윤서연', '2026-12-17T17:00:00.000Z'],
-  ['T10', 'M08', '오세훈', '2026-12-15', '19:30', '20:30', '심방', '강도윤 가정 심방', 'S06', '강도윤', '', '완료', '가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔', '2026-12-15T20:50:00.000Z', '오세훈', '2026-12-15T20:50:00.000Z']
+  ['T10', 'M08', '오세훈', '2026-12-15', '19:30', '20:30', '심방', '강도윤 가정 심방', 'S06', '강도윤', '', '완료', '가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔', '2026-12-15T20:50:00.000Z', '오세훈', '2026-12-15T20:50:00.000Z'],
+  ['T11', 'M18', '조성민', '2026-10-05', '19:00', '20:00', '말씀데이트', '말씀데이트 — 한예린', 'S05', '한예린', '', '완료', '창세기 1장 말씀 나눔 · QT 나눔', '2026-10-05T20:00:00.000Z', '조성민', '2026-10-05T20:00:00.000Z'],
+  ['T12', 'M18', '조성민', '2026-10-19', '15:00', '16:00', '심방', '한예린 가정 심방', 'S05', '한예린', '', '완료', '가정 심방 — 부모님과 신앙 대화 나눔', '2026-10-19T16:00:00.000Z', '조성민', '2026-10-19T16:00:00.000Z'],
+  ['T13', 'M19', '한유진', '2026-10-04', '14:00', '15:00', '말씀데이트', '말씀데이트 — 윤지아', 'S07', '윤지아', '', '완료', '출애굽기 3장 말씀 나눔 · 기도제목 나눔', '2026-10-04T15:00:00.000Z', '한유진', '2026-10-04T15:00:00.000Z'],
+  ['T14', 'M19', '한유진', '2026-10-27', '19:00', '20:00', '말씀데이트', '말씀데이트 — 윤지아', 'S07', '윤지아', '', '완료', '요한복음 1장 말씀 나눔 · 신앙 질문 나눔', '2026-10-27T20:00:00.000Z', '한유진', '2026-10-27T20:00:00.000Z'],
+  ['T15', 'M20', '김민석', '2026-10-11', '13:00', '14:00', '말씀데이트', '말씀데이트 — 서준호', 'S08', '서준호', '', '완료', '창세기 12장 말씀 나눔 · QT 노트 확인', '2026-10-11T14:00:00.000Z', '김민석', '2026-10-11T14:00:00.000Z'],
+  ['T16', 'M21', '김하늘', '2026-10-03', '11:00', '12:00', '말씀데이트', '말씀데이트 — 임하윤', 'S09', '임하윤', '', '완료', '시편 23편 말씀 나눔 · 기도제목 나눔', '2026-10-03T12:00:00.000Z', '김하늘', '2026-10-03T12:00:00.000Z'],
+  ['T17', 'M21', '김하늘', '2026-10-18', '15:00', '16:00', '심방', '임하윤 가정 심방', 'S09', '임하윤', '', '완료', '가정 심방 — 부모님과 신앙 대화 나눔', '2026-10-18T16:00:00.000Z', '김하늘', '2026-10-18T16:00:00.000Z'],
+  ['T18', 'M22', '박서영', '2026-10-10', '14:00', '15:00', '말씀데이트', '말씀데이트 — 한시윤', 'S10', '한시윤', '', '완료', '마태복음 5장 말씀 나눔 · QT 노트 확인', '2026-10-10T15:00:00.000Z', '박서영', '2026-10-10T15:00:00.000Z'],
+  ['T19', 'M23', '이서연', '2026-10-12', '19:00', '20:00', '말씀데이트', '말씀데이트 — 정민재', 'S11', '정민재', '', '완료', '로마서 8장 말씀 나눔 · 기도제목 나눔', '2026-10-12T20:00:00.000Z', '이서연', '2026-10-12T20:00:00.000Z'],
+  ['T20', 'M24', '최준혁', '2026-10-17', '13:00', '14:00', '말씀데이트', '말씀데이트 — 오하린', 'S12', '오하린', '', '완료', '사도행전 2장 말씀 나눔 · QT 노트 확인', '2026-10-17T14:00:00.000Z', '최준혁', '2026-10-17T14:00:00.000Z'],
+  ['T21', 'M18', '조성민', '2026-11-09', '19:00', '20:00', '말씀데이트', '말씀데이트 — 한예린', 'S05', '한예린', '', '완료', '출애굽기 20장 말씀 나눔 · 신앙 습관 나눔', '2026-11-09T20:00:00.000Z', '조성민', '2026-11-09T20:00:00.000Z'],
+  ['T22', 'M20', '김민석', '2026-11-08', '13:00', '14:00', '말씀데이트', '말씀데이트 — 서준호', 'S08', '서준호', '', '완료', '여호수아 1장 말씀 나눔 · 기도제목 나눔', '2026-11-08T14:00:00.000Z', '김민석', '2026-11-08T14:00:00.000Z'],
+  ['T23', 'M20', '김민석', '2026-11-22', '15:00', '16:00', '심방', '서준호 가정 심방', 'S08', '서준호', '', '완료', '가정 심방 — 가족과 신앙 대화 나눔', '2026-11-22T16:00:00.000Z', '김민석', '2026-11-22T16:00:00.000Z'],
+  ['T24', 'M22', '박서영', '2026-11-15', '14:00', '15:00', '말씀데이트', '말씀데이트 — 한시윤', 'S10', '한시윤', '', '완료', '마태복음 6장 말씀 나눔 · QT 노트 확인', '2026-11-15T15:00:00.000Z', '박서영', '2026-11-15T15:00:00.000Z'],
+  ['T25', 'M23', '이서연', '2026-11-03', '19:00', '20:00', '말씀데이트', '말씀데이트 — 정민재', 'S11', '정민재', '', '완료', '고린도전서 13장 말씀 나눔 · 기도제목 나눔', '2026-11-03T20:00:00.000Z', '이서연', '2026-11-03T20:00:00.000Z'],
+  ['T26', 'M23', '이서연', '2026-11-17', '15:00', '16:00', '심방', '정민재 가정 심방', 'S11', '정민재', '', '완료', '가정 심방 — 부모님과 신앙 대화 나눔', '2026-11-17T16:00:00.000Z', '이서연', '2026-11-17T16:00:00.000Z'],
+  ['T27', 'M24', '최준혁', '2026-11-21', '13:00', '14:00', '말씀데이트', '말씀데이트 — 오하린', 'S12', '오하린', '', '완료', '사도행전 16장 말씀 나눔 · QT 노트 확인', '2026-11-21T14:00:00.000Z', '최준혁', '2026-11-21T14:00:00.000Z'],
 ];
 
 /* 룸 목록 샘플 — 마지막 1개는 비활성 */
@@ -286,6 +429,46 @@ var DEMO_CULTURE = [
   ['C02', '성탄 축하 카드 디자인 · 인쇄', '2026-12-22 12:00', '각 부서 · 성탄주일', '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', '수정요청', 'M06', '윤서연', '[{"at": "2026-12-18T13:20:00.000Z", "by": "김은혜", "by_role": "서무", "status": "수정요청", "note": "카드 문구를 교회 표준 인사 문구로 통일해 주세요."}]', '2026-12-17T10:00:00.000Z', '김은혜', '2026-12-18T13:20:00.000Z', '김은혜', '서무', '수정요청', '2026-12-18T13:20:00.000Z'],
   ['C03', '주일 찬양팀 악보 복사', '2026-12-20 08:00', '본당 1층 · 주일예배', '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', '진행중', 'M07', '한지민', '[{"at": "2026-12-18T15:00:00.000Z", "by": "김은혜", "by_role": "서무", "status": "진행중", "note": "악보 복사 진행 중입니다."}]', '2026-12-17T14:00:00.000Z', '김은혜', '2026-12-18T15:00:00.000Z', '김은혜', '서무', '진행중', '2026-12-18T15:00:00.000Z'],
   ['C04', '수요예배 PPT 제작', '2026-12-16 19:00', '본당 1층 · 수요예배', '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', '완료', 'M08', '오세훈', '[{"at": "2026-12-15T18:00:00.000Z", "by": "김은혜", "by_role": "서무", "status": "완료", "note": "PPT 제작 완료하여 공유드렸습니다."}]', '2026-12-14T09:00:00.000Z', '김은혜', '2026-12-16T09:00:00.000Z', '김은혜', '서무', '완료', '2026-12-16T09:00:00.000Z']
+];
+
+
+/* 0~8단계 성장 체크리스트 샘플 (2026-10 ~ 2026-12, app.js DEMO_SEED.stageChecks와 동일) */
+var DEMO_STAGE_CHECKS = [
+  ['S01', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-10-31T10:00:00.000Z', '한지민'],
+  ['S01', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true}', '2026-11-30T10:00:00.000Z', '한지민'],
+  ['S01', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true, "5-1": true}', '2026-12-20T10:00:00.000Z', '한지민'],
+  ['S02', '2026-10', '{"0-1": true}', '2026-10-31T10:00:00.000Z', '이준호'],
+  ['S02', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-11-30T10:00:00.000Z', '이준호'],
+  ['S02', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true}', '2026-12-20T10:00:00.000Z', '이준호'],
+  ['S03', '2026-11', '{"0-1": true}', '2026-11-30T10:00:00.000Z', '정예린'],
+  ['S03', '2026-12', '{"0-1": true}', '2026-12-20T10:00:00.000Z', '정예린'],
+  ['S04', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true}', '2026-10-31T10:00:00.000Z', '강수빈'],
+  ['S04', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true}', '2026-11-30T10:00:00.000Z', '강수빈'],
+  ['S04', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true}', '2026-12-20T10:00:00.000Z', '강수빈'],
+  ['S05', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-10-31T10:00:00.000Z', '조성민'],
+  ['S05', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-11-30T10:00:00.000Z', '조성민'],
+  ['S05', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-12-20T10:00:00.000Z', '조성민'],
+  ['S06', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true}', '2026-10-31T10:00:00.000Z', '오세훈'],
+  ['S06', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true, "5-1": true, "5-2": true, "5-3": true, "5-4": true, "5-5": true, "5-6": true, "5-7": true}', '2026-11-30T10:00:00.000Z', '오세훈'],
+  ['S06', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true, "5-1": true, "5-2": true, "5-3": true, "5-4": true, "5-5": true, "5-6": true, "5-7": true, "6-1": true, "6-2": true, "6-3": true}', '2026-12-20T10:00:00.000Z', '오세훈'],
+  ['S07', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-10-31T10:00:00.000Z', '한유진'],
+  ['S07', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-11-30T10:00:00.000Z', '한유진'],
+  ['S07', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-12-20T10:00:00.000Z', '한유진'],
+  ['S08', '2026-10', '{"0-1": true, "0-2": true}', '2026-10-31T10:00:00.000Z', '김민석'],
+  ['S08', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-11-30T10:00:00.000Z', '김민석'],
+  ['S08', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-12-20T10:00:00.000Z', '김민석'],
+  ['S09', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-10-31T10:00:00.000Z', '김하늘'],
+  ['S09', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-11-30T10:00:00.000Z', '김하늘'],
+  ['S09', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true}', '2026-12-20T10:00:00.000Z', '김하늘'],
+  ['S10', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-10-31T10:00:00.000Z', '박서영'],
+  ['S10', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true}', '2026-11-30T10:00:00.000Z', '박서영'],
+  ['S10', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true}', '2026-12-20T10:00:00.000Z', '박서영'],
+  ['S11', '2026-10', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true}', '2026-10-31T10:00:00.000Z', '이서연'],
+  ['S11', '2026-11', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true}', '2026-11-30T10:00:00.000Z', '이서연'],
+  ['S11', '2026-12', '{"0-1": true, "0-2": true, "0-3": true, "1-1": true, "1-2": true, "1-3": true, "1-4": true, "2-1": true, "2-2": true, "2-3": true, "3-1": true, "3-2": true, "3-3": true, "3-4": true, "3-5": true, "3-6": true, "4-1": true, "4-2": true, "4-3": true, "4-4": true, "4-5": true, "4-6": true}', '2026-12-20T10:00:00.000Z', '이서연'],
+  ['S12', '2026-10', '{"0-1": true}', '2026-10-31T10:00:00.000Z', '최준혁'],
+  ['S12', '2026-11', '{"0-1": true}', '2026-11-30T10:00:00.000Z', '최준혁'],
+  ['S12', '2026-12', '{"0-1": true}', '2026-12-20T10:00:00.000Z', '최준혁'],
 ];
 
 /* =========================================================
@@ -332,6 +515,7 @@ function setupDemoSheets() {
   writeSheet_(ss, SHEET_ROOMS, ROOM_HEADERS, DEMO_ROOMS);
   writeSheet_(ss, SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS, DEMO_ROOM_BOOKINGS);
   writeSheet_(ss, SHEET_CULTURE, CULTURE_HEADERS, DEMO_CULTURE);
+  writeSheet_(ss, SHEET_STAGE, STAGE_HEADERS, DEMO_STAGE_CHECKS);
   /* 매일 00:05 자동 실행 트리거 등록 (중복 방지) — 실패해도 setup은 계속 */
   try { ensurePlacementTrigger_(); } catch (e) {}
   /* 생년월일·전화번호·PIN·수정시각·출결 날짜 열은 텍스트 서식으로 유지 */
@@ -346,13 +530,15 @@ function setupDemoSheets() {
     formatTextColumns_(ss.getSheetByName(SHEET_ROOMS), ROOM_HEADERS, 200);
     formatTextColumns_(ss.getSheetByName(SHEET_ROOM_BOOKINGS), ROOM_BOOKING_HEADERS, 1000);
     formatTextColumns_(ss.getSheetByName(SHEET_CULTURE), CULTURE_HEADERS, 1000);
+    formatTextColumns_(ss.getSheetByName(SHEET_STAGE), STAGE_HEADERS, 1000);
   } catch (e) {}
   /* 웹 입구 잠금 비밀번호: 아직 없으면 기본값 1234를 스크립트 속성에 등록 (기존 값은 유지) */
   try {
     var gp = PropertiesService.getScriptProperties();
     if (!gp.getProperty(GATE_PASSWORD_PROP)) gp.setProperty(GATE_PASSWORD_PROP, GATE_DEFAULT_PASSWORD);
   } catch (e) {}
-  var msg = '시트 11개(config_org, staff, students, attendance, archives, scheduled_placements, dues, teacher_calendar, rooms, room_bookings, culture_requests)와 테스트 데이터를 준비했습니다.\n'
+  var msg = '시트 12개(config_org, staff, students, attendance, archives, scheduled_placements, dues, teacher_calendar, rooms, room_bookings, culture_requests, stage_checks)와 테스트 데이터를 준비했습니다.\n'
+    + '- 0~8단계 성장 체크리스트: 2026-10 ~ 2026-12 샘플(상향·유지·하향·두 달 연속 미만남 포함)\n'
     + '- 서무 테스트 계정: 김은혜 / PIN 1002\n'
     + '- 교사 테스트 계정: 한지민(중1 1부) / PIN 1006, 오세훈(중3 2부) / PIN 1007\n'
     + '- 주일·수요예배 출결: 2026-12-02 ~ 2026-12-16 샘플 데이터\n'
@@ -475,6 +661,8 @@ function doPost(e) {
       case 'deleteCultureRequest': result = apiDeleteCultureRequest_(body); break;
       case 'reviewCultureRequest': result = apiReviewCultureRequest_(body); break;
       case 'saveStaffPermissions': result = apiSaveStaffPermissions_(body); break;
+      case 'getStageChecks': result = apiGetStageChecks_(body); break;
+      case 'saveStageCheck': result = apiSaveStageCheck_(body); break;
       default: return json_({ ok: false, error: 'unknown_action', message: '지원하지 않는 요청입니다: ' + action });
     }
     return json_(result);
@@ -1295,6 +1483,56 @@ function publicCulture_(c) {
   return { id: c.id, title: c.title, desired_datetime: c.desired_datetime, place: c.place || '', content: c.content, status: c.status, requester_id: c.requester_id, requester_name: c.requester_name, history: c.history || [], created_at: c.created_at || '', updated_by: c.updated_by || '', updated_at: c.updated_at || '', reviewed_by: c.reviewed_by || '', reviewed_by_role: c.reviewed_by_role || '', reviewed_status: c.reviewed_status || '', reviewed_at: c.reviewed_at || '' };
 }
 
+/* =========================================================
+ *  5-2. 0~8단계 성장 체크리스트 읽기/공개 형태 (학생 × 월)
+ * ========================================================= */
+function normalizeStageChecked_(src) {
+  var obj = parseJson_(src, {});
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) obj = {};
+  var out = {};
+  STAGE_ITEM_IDS.forEach(function (id) { out[id] = obj[id] === true || obj[id] === 'true' || obj[id] === 'TRUE'; });
+  return out;
+}
+function stageTrueMap_(checked) {
+  var out = {};
+  STAGE_ITEM_IDS.forEach(function (id) { if (checked && checked[id] === true) out[id] = true; });
+  return out;
+}
+function readStageChecks_() {
+  ensureSheet_(SHEET_STAGE, STAGE_HEADERS);
+  var t = readObjects_(SHEET_STAGE, STAGE_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var r = {
+      _row: o._row,
+      student_id: String(o.student_id || '').trim(),
+      month: cellText_(o.month),
+      checked_items: stageTrueMap_(normalizeStageChecked_(o.checked_items_json)),
+      updated_at: dateTimeText_(o.updated_at),
+      updated_by: String(o.updated_by || '').trim()
+    };
+    if (r.student_id && r.month) out.push(r);
+  });
+  out.sort(function (a, b) { return String(a.month).localeCompare(String(b.month)) || String(a.student_id).localeCompare(String(b.student_id)); });
+  return out;
+}
+function publicStageCheck_(r) {
+  return { student_id: r.student_id, month: r.month, checked_items: r.checked_items || {}, updated_at: r.updated_at || '', updated_by: r.updated_by || '' };
+}
+function visibleStageChecks_(me) {
+  var visible = {};
+  readStudents_().forEach(function (s) { if (canView_(me, s)) visible[s.id] = true; });
+  return readStageChecks_().filter(function (r) { return !!visible[r.student_id]; }).map(publicStageCheck_);
+}
+function deleteStageChecksForStudent_(studentId) {
+  var sh = getSpreadsheet_().getSheetByName(SHEET_STAGE);
+  if (!sh) return;
+  var t = readObjects_(SHEET_STAGE, STAGE_HEADERS);
+  for (var i = t.rows.length - 1; i >= 0; i--) {
+    if (String(t.rows[i].student_id || '').trim() === studentId) sh.deleteRow(t.rows[i]._row);
+  }
+}
+
 function buildData_(me, token) {
   var config = readConfig_();
   var staff = readStaff_().map(publicStaff_).sort(sortStaffPublic_);
@@ -1316,6 +1554,7 @@ function buildData_(me, token) {
     archives: archives,
     dues: readDues_().filter(function (d) { return !!visibleStudentIds[d.student_id]; }).map(publicDues_),
     teacherCalendar: visibleCalendar_(me),
+    stageChecks: visibleStageChecks_(me),
     rooms: readRooms_().map(publicRoom_),
     roomBookings: readRoomBookings_().map(publicRoomBooking_),
     cultureRequests: readCultureRequests_().map(publicCulture_)
@@ -1443,6 +1682,7 @@ function apiDeleteStudent_(body) {
       deleteAttendanceForStudent_(s.id);   /* 삭제한 학생의 출결 기록 정리 */
       deleteArchivesForStudent_(s.id);     /* 삭제한 학생의 아카이브 기록 정리 */
       deleteDuesForStudent_(s.id);         /* 삭제한 학생의 회비 기록 정리 */
+      deleteStageChecksForStudent_(s.id);  /* 삭제한 학생의 성장 체크리스트 정리 */
       return { ok: true, id: id };
     }
   }
@@ -1595,7 +1835,7 @@ function apiOrgConfigDepartment_(op, name, newName, grade, config) {
     if (!present.length) fail_('not_found', scopePrefix + "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
     var stCount = 0, sfCount = 0;
     readStudents_().forEach(function (s) { if (s.department === name && (!scoped || s.grade === grade)) stCount++; });
-    readStaff_().forEach(function (staff) { if (staff.department === name && (!scoped || staff.grade === grade)) sfCount++; });
+    readStaff_().forEach(function (staff) { if (staff.department === name && (!scoped || !staff.grade || staff.grade === grade)) sfCount++; });
     if (stCount + sfCount > 0) {
       fail_('in_use', scopePrefix + "'" + name + "' " + label + '에는 학생 ' + stCount + '명 · 담당 구성원 ' + sfCount + '명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ' + label + '(으)로 옮겨 주세요.');
     }
@@ -1608,42 +1848,78 @@ function apiOrgConfigDepartment_(op, name, newName, grade, config) {
   }
 }
 
-/* 학년·부서 이름 변경 연쇄 반영. gradeScope가 있으면(학년별 부서 이름변경) 그 학년 소속 행만 바꾼다. */
+/* 학년·부서 이름 변경 연쇄 반영 — 관련 시트 전체(students · staff · attendance · archives · scheduled_placements 등)를 갱신한다.
+ * gradeScope가 있으면(학년별 부서 이름변경) 그 학년 소속 행 + grade가 비어 있는 레거시 행까지 함께 바꾼다. */
+function cascadeRenameCol_(sheetName, headers, targetField, gradeField, oldName, newName, scope, allowEmptyGrade) {
+  var ss = getSpreadsheet_();
+  var sh = ss.getSheetByName(sheetName);
+  if (!sh) return 0;
+  var t = readObjects_(sheetName, headers);
+  var col = t.headers.indexOf(targetField) + 1;
+  if (col <= 0) return 0;
+  var gcol = gradeField ? t.headers.indexOf(gradeField) + 1 : 0;
+  var n = 0;
+  for (var i = 0; i < t.rows.length; i++) {
+    var r = t.rows[i];
+    if (String(r[targetField] || '').trim() !== oldName) continue;
+    if (scope) {
+      var g = gcol > 0 ? String(r[gradeField] || '').trim() : '';
+      if (g !== scope && !(allowEmptyGrade && !g)) continue;
+    }
+    t.sheet.getRange(r._row, col).setValue(newName);
+    n++;
+  }
+  return n;
+}
 function cascadeRename_(type, oldName, newName, gradeScope) {
-  var field = type === 'grade' ? 'grade' : 'department';
   var scope = (type === 'department' && gradeScope) ? String(gradeScope).trim() : '';
-  var match = function (row) {
-    if (String(row[field] || '').trim() !== oldName) return false;
-    if (scope && String(row.grade || '').trim() !== scope) return false;
-    return true;
-  };
-  var ts = readObjects_(SHEET_STUDENTS, STUDENT_HEADERS);
-  var colS = ts.headers.indexOf(field) + 1;
-  if (colS > 0) {
-    for (var i = 0; i < ts.rows.length; i++) {
-      if (match(ts.rows[i])) ts.sheet.getRange(ts.rows[i]._row, colS).setValue(newName);
-    }
+  var ss = getSpreadsheet_();
+  if (type === 'grade') {
+    cascadeRenameCol_(SHEET_STUDENTS, STUDENT_HEADERS, 'grade', '', oldName, newName, '', false);
+    cascadeRenameCol_(SHEET_STAFF, STAFF_HEADERS, 'grade', '', oldName, newName, '', false);
+    cascadeRenameCol_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS, 'grade', '', oldName, newName, '', false);
+    cascadeRenameCol_(SHEET_ARCHIVES, ARCHIVE_HEADERS, 'grade', '', oldName, newName, '', false);
+    cascadeRenameCol_(SHEET_ARCHIVES, ARCHIVE_HEADERS, 'next_grade', '', oldName, newName, '', false);
+    cascadeRenameCol_(SHEET_SCHEDULED, SCHEDULE_HEADERS, 'target_grade', '', oldName, newName, '', false);
+    return;
   }
-  var tm = readObjects_(SHEET_STAFF, STAFF_HEADERS);
-  var colM = tm.headers.indexOf(field) + 1;
-  if (colM > 0) {
-    for (var j = 0; j < tm.rows.length; j++) {
-      if (match(tm.rows[j])) tm.sheet.getRange(tm.rows[j]._row, colM).setValue(newName);
-    }
-  }
-  /* 출결 시트의 학년·부서 스냅샷도 함께 반영 (시트가 없으면 건너뜀) */
-  try {
-    var shA = getSpreadsheet_().getSheetByName(SHEET_ATTENDANCE);
-    if (shA) {
-      var ta = readObjects_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS);
-      var colA = ta.headers.indexOf(field) + 1;
-      if (colA > 0) {
-        for (var k = 0; k < ta.rows.length; k++) {
-          if (match(ta.rows[k])) ta.sheet.getRange(ta.rows[k]._row, colA).setValue(newName);
+  /* 부서 이름 변경: 해당 학년 + grade가 빈 레거시 행도 함께 갱신 */
+  cascadeRenameCol_(SHEET_STUDENTS, STUDENT_HEADERS, 'department', 'grade', oldName, newName, scope, true);
+  cascadeRenameCol_(SHEET_STAFF, STAFF_HEADERS, 'department', 'grade', oldName, newName, scope, true);
+  cascadeRenameCol_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS, 'department', 'grade', oldName, newName, scope, true);
+  cascadeRenameCol_(SHEET_ARCHIVES, ARCHIVE_HEADERS, 'department', 'grade', oldName, newName, scope, true);
+  cascadeRenameCol_(SHEET_ARCHIVES, ARCHIVE_HEADERS, 'next_department', 'next_grade', oldName, newName, scope, true);
+  cascadeRenameCol_(SHEET_SCHEDULED, SCHEDULE_HEADERS, 'target_department', 'target_grade', oldName, newName, scope, true);
+  if (!scope) cascadeRenameCol_(SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS, 'department', '', oldName, newName, '', false);
+  /* 레거시(grade가 빈 값) 교사·학생은 이 학년 부서로 귀속해 소속이 끊기지 않게 한다 */
+  if (scope) {
+    try {
+      var shS = ss.getSheetByName(SHEET_STAFF);
+      if (shS) {
+        var ts = readObjects_(SHEET_STAFF, STAFF_HEADERS);
+        var gcolS = ts.headers.indexOf('grade') + 1;
+        var dcolS = ts.headers.indexOf('department') + 1;
+        var rcolS = ts.headers.indexOf('role') + 1;
+        for (var i = 0; i < ts.rows.length; i++) {
+          var rr = ts.rows[i];
+          if (String(rr.department || '').trim() === newName && !String(rr.grade || '').trim() && String(rr.role || '').trim() === '교사') {
+            ts.sheet.getRange(rr._row, gcolS).setValue(scope);
+          }
         }
       }
-    }
-  } catch (e) {}
+      var shSt = ss.getSheetByName(SHEET_STUDENTS);
+      if (shSt) {
+        var tst = readObjects_(SHEET_STUDENTS, STUDENT_HEADERS);
+        var gcolSt = tst.headers.indexOf('grade') + 1;
+        for (var j = 0; j < tst.rows.length; j++) {
+          var rs = tst.rows[j];
+          if (String(rs.department || '').trim() === newName && !String(rs.grade || '').trim()) {
+            tst.sheet.getRange(rs._row, gcolSt).setValue(scope);
+          }
+        }
+      }
+    } catch (e) {}
+  }
 }
 
 /* =========================================================
@@ -2429,6 +2705,42 @@ function apiDeleteCalendarEvent_(body) {
   if (target.teacher_id !== me.id) fail_('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
   getSpreadsheet_().getSheetByName(SHEET_CALENDAR).deleteRow(target._row);
   return buildData_(me, body.token);
+}
+
+/* =========================================================
+ *  6-3-1. 0~8단계 성장 체크리스트 (학생 × 월 · 49항목)
+ * ========================================================= */
+function apiGetStageChecks_(body) {
+  var me = verifyToken_(body.token);
+  return { ok: true, stageChecks: visibleStageChecks_(me) };
+}
+function apiSaveStageCheck_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.stageCheck || body;
+  var sid = String(input.student_id || '').trim();
+  var students = readStudents_();
+  var target = null;
+  for (var i = 0; i < students.length; i++) { if (students[i].id === sid) { target = students[i]; break; } }
+  if (!target) fail_('not_found', '학생 정보를 찾을 수 없습니다.');
+  if (!canEdit_(me, target)) fail_('forbidden', '이 학생의 성장 체크리스트에 대한 접근 권한이 없습니다.');
+  var month = String(input.month || '').trim();
+  if (!isValidMonth_(month)) fail_('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
+  var raw = input.checked_items;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail_('bad_request', '체크 항목 데이터가 올바르지 않습니다.');
+  var checked = stageTrueMap_(normalizeStageChecked_(raw));
+  var rows = readStageChecks_();
+  var existing = null;
+  for (var k = 0; k < rows.length; k++) { if (rows[k].student_id === sid && rows[k].month === month) { existing = rows[k]; break; } }
+  var now = new Date().toISOString();
+  var data = {
+    student_id: sid, month: month, checked_items_json: JSON.stringify(checked),
+    updated_at: now, updated_by: me.name
+  };
+  if (existing) updateRowObject_(SHEET_STAGE, STAGE_HEADERS, existing._row, data);
+  else appendRowObject_(SHEET_STAGE, STAGE_HEADERS, data);
+  var out = buildData_(me, body.token);
+  out.savedStageMonth = month;
+  return out;
 }
 
 /* =========================================================
