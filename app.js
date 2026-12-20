@@ -10,10 +10,11 @@
 /* =========================================================
    1. 상수 · 아이콘
    ========================================================= */
-const ROLES = ['부장', '총무', '서무', '과장', '주교사', '교사'];
-const MANAGER_ROLES = ['부장', '총무', '서무', '과장'];
-const ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '주교사': 4, '교사': 5 };
-const ROLE_CLASS = { '부장': 'head', '총무': 'general', '서무': 'admin', '과장': 'manager', '주교사': 'lead', '교사': 'teacher' };
+const ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장', '주교사', '교사'];
+const MANAGER_ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장'];
+const ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '교육과장': 3, '심방과장': 3, '문화과장': 3, '주교사': 4, '교사': 5 };
+const ROLE_CLASS = { '부장': 'head', '총무': 'general', '서무': 'admin', '과장': 'manager', '교육과장': 'manager', '심방과장': 'manager', '문화과장': 'manager', '주교사': 'lead', '교사': 'teacher' };
+const DIVISION_ROLES = ['교육과장', '심방과장', '문화과장'];
 
 const INTERNAL_ITEMS = [
   { key: 'in_teacher',  label: '교사에 대한 마음',              lines: ['교사에 대한', '마음'] },
@@ -38,7 +39,7 @@ const ALL_ITEMS = INTERNAL_ITEMS.concat(EXTERNAL_ITEMS);
 const TIERS = [
   { step: 1, title: '부장',       roles: ['부장'],         desc: '조직 총괄' },
   { step: 2, title: '총무 · 서무', roles: ['총무', '서무'], desc: '행정 · 주 관리' },
-  { step: 3, title: '과장',       roles: ['과장'],         desc: '과장 이상 전체 관리' }
+  { step: 3, title: '과장',       roles: ['과장', '교육과장', '심방과장', '문화과장'], desc: '교육 · 심방 · 문화과장' }
 ];
 /* 4·5단계(주교사 → 교사)는 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기한다 */
 
@@ -122,137 +123,2094 @@ function defaultPlacementState() {
 
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
-  grades: ['1학년', '2학년', '3학년'],
-  departments: ['사랑부', '소망부'],
-  staff: [
-    { id: 'M01', name: '박정민', role: '부장',   grade: '',       department: '',       pin: '1000', sort: 1, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M02', name: '이수진', role: '총무',   grade: '',       department: '',       pin: '1001', sort: 2, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M03', name: '김은혜', role: '서무',   grade: '',       department: '',       pin: '1002', sort: 3, can_manage_rooms: true,  can_manage_culture: true },
-    { id: 'M04', name: '최민수', role: '과장',   grade: '',       department: '',       pin: '1003', sort: 4, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M05', name: '정하늘', role: '주교사', grade: '1학년',  department: '',       pin: '1004', sort: 5, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M06', name: '윤서연', role: '주교사', grade: '2학년',  department: '',       pin: '1005', sort: 6, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M07', name: '한지민', role: '교사',   grade: '1학년',  department: '사랑부', pin: '1006', sort: 7, can_manage_rooms: false, can_manage_culture: false },
-    { id: 'M08', name: '오세훈', role: '교사',   grade: '2학년',  department: '소망부', pin: '1007', sort: 8, can_manage_rooms: false, can_manage_culture: false }
+  "grades": [
+    "중1",
+    "중2",
+    "중3",
+    "고1",
+    "고2",
+    "고3"
   ],
-  students: [
-    { id: 'S01', name: '김하은', grade: '1학년', department: '사랑부', birthdate: '2013-04-12', club: '찬양동아리',     photo_url: '',
-      in_teacher: 4, in_faith: 4, in_bible: 5, in_hope: 4, in_discern: 3, in_worddate: 4, in_shepherd: 4,
-      ex_teacher: 4, ex_worship: 5, ex_club: 4, ex_event: 4, ex_friend: 4, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T06:10:00.000Z' },
-    { id: 'S02', name: '박준서', grade: '1학년', department: '사랑부', birthdate: '2013-08-03', club: '또래상담동아리', photo_url: '',
-      in_teacher: 3, in_faith: 4, in_bible: 4, in_hope: 3, in_discern: 3, in_worddate: 3, in_shepherd: 4,
-      ex_teacher: 4, ex_worship: 4, ex_club: 3, ex_event: 3, ex_friend: 2, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T05:40:00.000Z' },
-    { id: 'S03', name: '이채원', grade: '1학년', department: '사랑부', birthdate: '2013-11-21', club: '밴드동아리',     photo_url: '',
-      in_teacher: 4, in_faith: 4, in_bible: 4, in_hope: 5, in_discern: 3, in_worddate: 5, in_shepherd: 4,
-      ex_teacher: 5, ex_worship: 4, ex_club: 4, ex_event: 5, ex_friend: 4, ex_hobby: 4, ex_time: 3, updated_at: '2026-12-18T13:05:00.000Z' },
-    { id: 'S04', name: '최시우', grade: '2학년', department: '사랑부', birthdate: '2012-02-17', club: '축구동아리',     photo_url: '',
-      in_teacher: 3, in_faith: 3, in_bible: 4, in_hope: 3, in_discern: 2, in_worddate: 3, in_shepherd: 3,
-      ex_teacher: 4, ex_worship: 3, ex_club: 5, ex_event: 4, ex_friend: 4, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-18T10:20:00.000Z' },
-    { id: 'S05', name: '한예린', grade: '2학년', department: '사랑부', birthdate: '2012-09-09', club: '봉사동아리',     photo_url: '',
-      in_teacher: 5, in_faith: 5, in_bible: 4, in_hope: 5, in_discern: 4, in_worddate: 4, in_shepherd: 5,
-      ex_teacher: 5, ex_worship: 5, ex_club: 3, ex_event: 4, ex_friend: 5, ex_hobby: 4, ex_time: 4, updated_at: '2026-12-19T01:15:00.000Z' },
-    { id: 'S06', name: '강도윤', grade: '2학년', department: '소망부', birthdate: '2012-06-30', club: '코딩동아리',     photo_url: '',
-      in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 2, in_shepherd: 3,
-      ex_teacher: 3, ex_worship: 4, ex_club: 4, ex_event: 3, ex_friend: 3, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-17T14:30:00.000Z' }
+  "departments": [
+    "1부",
+    "2부",
+    "3부",
+    "4부",
+    "5부",
+    "6부",
+    "7부",
+    "8부",
+    "9부",
+    "10부"
   ],
-  /* 2026년 12월 주일·수요예배 샘플 출결 (사랑부 5명 + 격리 확인용 소망부 강도윤 1명) */
-  attendance: [
-    { id: 'A01', date: '2026-12-02', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:30:00.000Z' },
-    { id: 'A02', date: '2026-12-02', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '영상', reason: '학업', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:31:00.000Z' },
-    { id: 'A03', date: '2026-12-02', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:32:00.000Z' },
-    { id: 'A04', date: '2026-12-02', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '결석', reason: '병가', memo: '감기 몸살', recorded_by: '한지민', updated_at: '2026-12-02T11:33:00.000Z' },
-    { id: 'A05', date: '2026-12-02', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-02T11:34:00.000Z' },
-    { id: 'A06', date: '2026-12-02', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '결석', reason: '타지', memo: '본가 방문', recorded_by: '오세훈', updated_at: '2026-12-02T11:35:00.000Z' },
-    { id: 'A07', date: '2026-12-06', service_type: '주일', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:30:00.000Z' },
-    { id: 'A08', date: '2026-12-06', service_type: '주일', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:31:00.000Z' },
-    { id: 'A09', date: '2026-12-06', service_type: '주일', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '당일 회관 교사대체', reason: '가정행사', memo: '가족 행사 참석', recorded_by: '한지민', updated_at: '2026-12-06T11:32:00.000Z' },
-    { id: 'A10', date: '2026-12-06', service_type: '주일', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-06T11:33:00.000Z' },
-    { id: 'A11', date: '2026-12-06', service_type: '주일', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '영상', reason: '유약', memo: '몸이 좋지 않음', recorded_by: '한지민', updated_at: '2026-12-06T11:34:00.000Z' },
-    { id: 'A12', date: '2026-12-06', service_type: '주일', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-06T11:35:00.000Z' },
-    { id: 'A13', date: '2026-12-09', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:30:00.000Z' },
-    { id: 'A14', date: '2026-12-09', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '이외 교사 대체', reason: '타지', memo: '타 지역 방문', recorded_by: '한지민', updated_at: '2026-12-09T11:31:00.000Z' },
-    { id: 'A15', date: '2026-12-09', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:32:00.000Z' },
-    { id: 'A16', date: '2026-12-09', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-09T11:33:00.000Z' },
-    { id: 'A17', date: '2026-12-09', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '결석', reason: '장결', memo: '장기 결석', recorded_by: '한지민', updated_at: '2026-12-09T11:34:00.000Z' },
-    { id: 'A18', date: '2026-12-09', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-09T11:35:00.000Z' },
-    { id: 'A19', date: '2026-12-13', service_type: '주일', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:30:00.000Z' },
-    { id: 'A20', date: '2026-12-13', service_type: '주일', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:31:00.000Z' },
-    { id: 'A21', date: '2026-12-13', service_type: '주일', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:32:00.000Z' },
-    { id: 'A22', date: '2026-12-13', service_type: '주일', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '당일 회관 교사대체', reason: '선입교', memo: '선행 입교 프로그램', recorded_by: '한지민', updated_at: '2026-12-13T11:33:00.000Z' },
-    { id: 'A23', date: '2026-12-13', service_type: '주일', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-13T11:34:00.000Z' },
-    { id: 'A24', date: '2026-12-13', service_type: '주일', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '결석', reason: '가정행사', memo: '가족 행사', recorded_by: '오세훈', updated_at: '2026-12-13T11:35:00.000Z' },
-    { id: 'A25', date: '2026-12-16', service_type: '수요', student_id: 'S01', student_name: '김하은', grade: '1학년', department: '사랑부', status: '이외 교사 대체', reason: '학업', memo: '시험 기간', recorded_by: '한지민', updated_at: '2026-12-16T11:30:00.000Z' },
-    { id: 'A26', date: '2026-12-16', service_type: '수요', student_id: 'S02', student_name: '박준서', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:31:00.000Z' },
-    { id: 'A27', date: '2026-12-16', service_type: '수요', student_id: 'S03', student_name: '이채원', grade: '1학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:32:00.000Z' },
-    { id: 'A28', date: '2026-12-16', service_type: '수요', student_id: 'S04', student_name: '최시우', grade: '2학년', department: '사랑부', status: '결석', reason: '병가', memo: '감기 몸살', recorded_by: '한지민', updated_at: '2026-12-16T11:33:00.000Z' },
-    { id: 'A29', date: '2026-12-16', service_type: '수요', student_id: 'S05', student_name: '한예린', grade: '2학년', department: '사랑부', status: '본예배', reason: '', memo: '', recorded_by: '한지민', updated_at: '2026-12-16T11:34:00.000Z' },
-    { id: 'A30', date: '2026-12-16', service_type: '수요', student_id: 'S06', student_name: '강도윤', grade: '2학년', department: '소망부', status: '본예배', reason: '', memo: '', recorded_by: '오세훈', updated_at: '2026-12-16T11:35:00.000Z' }
+  "staff": [
+    {
+      "id": "M01",
+      "name": "박정민",
+      "role": "부장",
+      "grade": "",
+      "department": "",
+      "pin": "1000",
+      "sort": 1,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M02",
+      "name": "이수진",
+      "role": "총무",
+      "grade": "",
+      "department": "",
+      "pin": "1001",
+      "sort": 2,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M03",
+      "name": "김은혜",
+      "role": "서무",
+      "grade": "",
+      "department": "",
+      "pin": "1002",
+      "sort": 3,
+      "can_manage_rooms": true,
+      "can_manage_culture": true
+    },
+    {
+      "id": "M04",
+      "name": "최민수",
+      "role": "교육과장",
+      "grade": "",
+      "department": "",
+      "pin": "1003",
+      "sort": 4,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M09",
+      "name": "박지훈",
+      "role": "심방과장",
+      "grade": "",
+      "department": "",
+      "pin": "1008",
+      "sort": 5,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M10",
+      "name": "서지영",
+      "role": "문화과장",
+      "grade": "",
+      "department": "",
+      "pin": "1009",
+      "sort": 6,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M05",
+      "name": "정하늘",
+      "role": "주교사",
+      "grade": "중1",
+      "department": "",
+      "pin": "1004",
+      "sort": 7,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M06",
+      "name": "윤서연",
+      "role": "주교사",
+      "grade": "중2",
+      "department": "",
+      "pin": "1005",
+      "sort": 8,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M11",
+      "name": "김도현",
+      "role": "주교사",
+      "grade": "중3",
+      "department": "",
+      "pin": "1010",
+      "sort": 9,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M12",
+      "name": "이하은",
+      "role": "주교사",
+      "grade": "고1",
+      "department": "",
+      "pin": "1011",
+      "sort": 10,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M13",
+      "name": "박서준",
+      "role": "주교사",
+      "grade": "고2",
+      "department": "",
+      "pin": "1012",
+      "sort": 11,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M14",
+      "name": "최유진",
+      "role": "주교사",
+      "grade": "고3",
+      "department": "",
+      "pin": "1013",
+      "sort": 12,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M07",
+      "name": "한지민",
+      "role": "교사",
+      "grade": "중1",
+      "department": "1부",
+      "pin": "1006",
+      "sort": 13,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M15",
+      "name": "이준호",
+      "role": "교사",
+      "grade": "중1",
+      "department": "2부",
+      "pin": "1014",
+      "sort": 14,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M16",
+      "name": "정예린",
+      "role": "교사",
+      "grade": "중2",
+      "department": "1부",
+      "pin": "1015",
+      "sort": 15,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M17",
+      "name": "강수빈",
+      "role": "교사",
+      "grade": "중2",
+      "department": "2부",
+      "pin": "1016",
+      "sort": 16,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M18",
+      "name": "조성민",
+      "role": "교사",
+      "grade": "중3",
+      "department": "1부",
+      "pin": "1017",
+      "sort": 17,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M08",
+      "name": "오세훈",
+      "role": "교사",
+      "grade": "중3",
+      "department": "2부",
+      "pin": "1007",
+      "sort": 18,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M19",
+      "name": "한유진",
+      "role": "교사",
+      "grade": "고1",
+      "department": "1부",
+      "pin": "1018",
+      "sort": 19,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M20",
+      "name": "김민석",
+      "role": "교사",
+      "grade": "고1",
+      "department": "2부",
+      "pin": "1019",
+      "sort": 20,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M21",
+      "name": "김하늘",
+      "role": "교사",
+      "grade": "고2",
+      "department": "1부",
+      "pin": "1020",
+      "sort": 21,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M22",
+      "name": "박서영",
+      "role": "교사",
+      "grade": "고2",
+      "department": "2부",
+      "pin": "1021",
+      "sort": 22,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M23",
+      "name": "이서연",
+      "role": "교사",
+      "grade": "고3",
+      "department": "1부",
+      "pin": "1022",
+      "sort": 23,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    },
+    {
+      "id": "M24",
+      "name": "최준혁",
+      "role": "교사",
+      "grade": "고3",
+      "department": "2부",
+      "pin": "1023",
+      "sort": 24,
+      "can_manage_rooms": false,
+      "can_manage_culture": false
+    }
   ],
-  /* 조직 배치 예약 — 기본은 비어 있음 (예약 등록 시 localStorage에 pending으로 저장) */
-  scheduledPlacements: [],
-  /* 샘플 이전 학년 기록 — 2학년 최시우(S04)의 1학년 시절 아카이브 1건 (Code.gs DEMO_ARCHIVES와 동일) */
-  archives: [
-    { id: 'AR_DEMO_S04_1', type: 'promotion', kind: '진급', student_id: 'S04', student_name: '최시우',
-      grade: '1학년', department: '사랑부', next_grade: '2학년', next_department: '사랑부',
-      effective_date: '', archived_at: '2026-11-30T14:00:00.000Z', archived_by: '김은혜',
-      scores: { in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 3, in_shepherd: 3, ex_teacher: 4, ex_worship: 3, ex_club: 4, ex_event: 3, ex_friend: 4, ex_hobby: 2, ex_time: 2 },
-      internal_avg: 2.86, external_avg: 3.14, total_avg: 3.0,
-      attendance: {
-        total: 24, main: 18, alt: 2, video: 2, absent: 2, rate: 75,
-        reasons: { '병가': 1, '타지': 1, '가정행사': 0, '유약': 0, '학업': 0, '장결': 0, '선입교': 0 },
-        recent: [
-          { date: '2026-11-29', service_type: '주일', status: '본예배', reason: '' },
-          { date: '2026-11-25', service_type: '수요', status: '영상', reason: '유약' },
-          { date: '2026-11-22', service_type: '주일', status: '본예배', reason: '' },
-          { date: '2026-11-18', service_type: '수요', status: '결석', reason: '병가' },
-          { date: '2026-11-15', service_type: '주일', status: '본예배', reason: '' }
+  "students": [
+    {
+      "id": "S01",
+      "name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "birthdate": "2013-04-12",
+      "club": "찬양동아리",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 4,
+      "in_bible": 5,
+      "in_hope": 4,
+      "in_discern": 3,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 5,
+      "ex_club": 4,
+      "ex_event": 4,
+      "ex_friend": 4,
+      "ex_hobby": 3,
+      "ex_time": 3,
+      "updated_at": "2026-12-19T06:10:00.000Z"
+    },
+    {
+      "id": "S02",
+      "name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "birthdate": "2013-08-03",
+      "club": "또래상담동아리",
+      "photo_url": "",
+      "in_teacher": 3,
+      "in_faith": 4,
+      "in_bible": 4,
+      "in_hope": 3,
+      "in_discern": 3,
+      "in_worddate": 3,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 4,
+      "ex_club": 3,
+      "ex_event": 3,
+      "ex_friend": 2,
+      "ex_hobby": 3,
+      "ex_time": 3,
+      "updated_at": "2026-12-19T05:40:00.000Z"
+    },
+    {
+      "id": "S03",
+      "name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "birthdate": "2012-11-21",
+      "club": "밴드동아리",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 4,
+      "in_bible": 4,
+      "in_hope": 5,
+      "in_discern": 3,
+      "in_worddate": 5,
+      "in_shepherd": 4,
+      "ex_teacher": 5,
+      "ex_worship": 4,
+      "ex_club": 4,
+      "ex_event": 5,
+      "ex_friend": 4,
+      "ex_hobby": 4,
+      "ex_time": 3,
+      "updated_at": "2026-12-18T13:05:00.000Z"
+    },
+    {
+      "id": "S04",
+      "name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "birthdate": "2012-02-17",
+      "club": "축구동아리",
+      "photo_url": "",
+      "in_teacher": 3,
+      "in_faith": 3,
+      "in_bible": 4,
+      "in_hope": 3,
+      "in_discern": 2,
+      "in_worddate": 3,
+      "in_shepherd": 3,
+      "ex_teacher": 4,
+      "ex_worship": 3,
+      "ex_club": 5,
+      "ex_event": 4,
+      "ex_friend": 4,
+      "ex_hobby": 2,
+      "ex_time": 2,
+      "updated_at": "2026-12-18T10:20:00.000Z"
+    },
+    {
+      "id": "S05",
+      "name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "birthdate": "2011-09-09",
+      "club": "봉사동아리",
+      "photo_url": "",
+      "in_teacher": 5,
+      "in_faith": 5,
+      "in_bible": 4,
+      "in_hope": 5,
+      "in_discern": 4,
+      "in_worddate": 4,
+      "in_shepherd": 5,
+      "ex_teacher": 5,
+      "ex_worship": 5,
+      "ex_club": 3,
+      "ex_event": 4,
+      "ex_friend": 5,
+      "ex_hobby": 4,
+      "ex_time": 4,
+      "updated_at": "2026-12-19T01:15:00.000Z"
+    },
+    {
+      "id": "S06",
+      "name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "birthdate": "2011-06-30",
+      "club": "코딩동아리",
+      "photo_url": "",
+      "in_teacher": 3,
+      "in_faith": 3,
+      "in_bible": 3,
+      "in_hope": 3,
+      "in_discern": 2,
+      "in_worddate": 2,
+      "in_shepherd": 3,
+      "ex_teacher": 3,
+      "ex_worship": 4,
+      "ex_club": 4,
+      "ex_event": 3,
+      "ex_friend": 3,
+      "ex_hobby": 2,
+      "ex_time": 2,
+      "updated_at": "2026-12-17T14:30:00.000Z"
+    },
+    {
+      "id": "S07",
+      "name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "birthdate": "2010-03-15",
+      "club": "미술동아리",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 4,
+      "in_bible": 4,
+      "in_hope": 4,
+      "in_discern": 3,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 4,
+      "ex_club": 4,
+      "ex_event": 4,
+      "ex_friend": 4,
+      "ex_hobby": 3,
+      "ex_time": 4,
+      "updated_at": "2026-12-18T08:20:00.000Z"
+    },
+    {
+      "id": "S08",
+      "name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "birthdate": "2010-07-22",
+      "club": "농구동아리",
+      "photo_url": "",
+      "in_teacher": 3,
+      "in_faith": 3,
+      "in_bible": 4,
+      "in_hope": 3,
+      "in_discern": 3,
+      "in_worddate": 3,
+      "in_shepherd": 3,
+      "ex_teacher": 4,
+      "ex_worship": 3,
+      "ex_club": 5,
+      "ex_event": 4,
+      "ex_friend": 3,
+      "ex_hobby": 3,
+      "ex_time": 3,
+      "updated_at": "2026-12-18T09:10:00.000Z"
+    },
+    {
+      "id": "S09",
+      "name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "birthdate": "2009-05-09",
+      "club": "오케스트라",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 4,
+      "in_bible": 4,
+      "in_hope": 4,
+      "in_discern": 4,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 5,
+      "ex_club": 4,
+      "ex_event": 4,
+      "ex_friend": 4,
+      "ex_hobby": 4,
+      "ex_time": 4,
+      "updated_at": "2026-12-18T11:30:00.000Z"
+    },
+    {
+      "id": "S10",
+      "name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "birthdate": "2009-10-30",
+      "club": "문학동아리",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 3,
+      "in_bible": 4,
+      "in_hope": 4,
+      "in_discern": 3,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 3,
+      "ex_club": 4,
+      "ex_event": 3,
+      "ex_friend": 4,
+      "ex_hobby": 4,
+      "ex_time": 3,
+      "updated_at": "2026-12-17T10:05:00.000Z"
+    },
+    {
+      "id": "S11",
+      "name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "birthdate": "2008-02-11",
+      "club": "봉사동아리",
+      "photo_url": "",
+      "in_teacher": 4,
+      "in_faith": 4,
+      "in_bible": 5,
+      "in_hope": 4,
+      "in_discern": 4,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 5,
+      "ex_worship": 5,
+      "ex_club": 4,
+      "ex_event": 4,
+      "ex_friend": 5,
+      "ex_hobby": 4,
+      "ex_time": 4,
+      "updated_at": "2026-12-19T03:20:00.000Z"
+    },
+    {
+      "id": "S12",
+      "name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "birthdate": "2008-08-19",
+      "club": "댄스동아리",
+      "photo_url": "",
+      "in_teacher": 3,
+      "in_faith": 4,
+      "in_bible": 4,
+      "in_hope": 3,
+      "in_discern": 3,
+      "in_worddate": 4,
+      "in_shepherd": 4,
+      "ex_teacher": 4,
+      "ex_worship": 4,
+      "ex_club": 4,
+      "ex_event": 4,
+      "ex_friend": 3,
+      "ex_hobby": 4,
+      "ex_time": 3,
+      "updated_at": "2026-12-16T12:45:00.000Z"
+    }
+  ],
+  "attendance": [
+    {
+      "id": "A01",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S01",
+      "student_name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한지민",
+      "updated_at": "2026-12-02T11:31:00.000Z"
+    },
+    {
+      "id": "A02",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S01",
+      "student_name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한지민",
+      "updated_at": "2026-12-06T11:32:00.000Z"
+    },
+    {
+      "id": "A03",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S01",
+      "student_name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한지민",
+      "updated_at": "2026-12-09T11:33:00.000Z"
+    },
+    {
+      "id": "A04",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S01",
+      "student_name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한지민",
+      "updated_at": "2026-12-13T11:34:00.000Z"
+    },
+    {
+      "id": "A05",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S01",
+      "student_name": "김하은",
+      "grade": "중1",
+      "department": "1부",
+      "status": "이외 교사 대체",
+      "reason": "학업",
+      "memo": "시험 기간",
+      "recorded_by": "한지민",
+      "updated_at": "2026-12-16T11:35:00.000Z"
+    },
+    {
+      "id": "A06",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S02",
+      "student_name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "status": "영상",
+      "reason": "학업",
+      "memo": "",
+      "recorded_by": "이준호",
+      "updated_at": "2026-12-02T11:36:00.000Z"
+    },
+    {
+      "id": "A07",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S02",
+      "student_name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이준호",
+      "updated_at": "2026-12-06T11:37:00.000Z"
+    },
+    {
+      "id": "A08",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S02",
+      "student_name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "status": "이외 교사 대체",
+      "reason": "타지",
+      "memo": "타 지역 방문",
+      "recorded_by": "이준호",
+      "updated_at": "2026-12-09T11:38:00.000Z"
+    },
+    {
+      "id": "A09",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S02",
+      "student_name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이준호",
+      "updated_at": "2026-12-13T11:39:00.000Z"
+    },
+    {
+      "id": "A10",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S02",
+      "student_name": "박준서",
+      "grade": "중1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이준호",
+      "updated_at": "2026-12-16T11:40:00.000Z"
+    },
+    {
+      "id": "A11",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S03",
+      "student_name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "정예린",
+      "updated_at": "2026-12-02T11:41:00.000Z"
+    },
+    {
+      "id": "A12",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S03",
+      "student_name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "status": "당일 회관 교사대체",
+      "reason": "가정행사",
+      "memo": "가족 행사 참석",
+      "recorded_by": "정예린",
+      "updated_at": "2026-12-06T11:42:00.000Z"
+    },
+    {
+      "id": "A13",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S03",
+      "student_name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "정예린",
+      "updated_at": "2026-12-09T11:43:00.000Z"
+    },
+    {
+      "id": "A14",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S03",
+      "student_name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "정예린",
+      "updated_at": "2026-12-13T11:44:00.000Z"
+    },
+    {
+      "id": "A15",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S03",
+      "student_name": "이채원",
+      "grade": "중2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "정예린",
+      "updated_at": "2026-12-16T11:45:00.000Z"
+    },
+    {
+      "id": "A16",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "status": "결석",
+      "reason": "병가",
+      "memo": "감기 몸살",
+      "recorded_by": "강수빈",
+      "updated_at": "2026-12-02T11:46:00.000Z"
+    },
+    {
+      "id": "A17",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "강수빈",
+      "updated_at": "2026-12-06T11:47:00.000Z"
+    },
+    {
+      "id": "A18",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "강수빈",
+      "updated_at": "2026-12-09T11:48:00.000Z"
+    },
+    {
+      "id": "A19",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "status": "당일 회관 교사대체",
+      "reason": "선입교",
+      "memo": "선행 입교 프로그램",
+      "recorded_by": "강수빈",
+      "updated_at": "2026-12-13T11:49:00.000Z"
+    },
+    {
+      "id": "A20",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중2",
+      "department": "2부",
+      "status": "결석",
+      "reason": "병가",
+      "memo": "감기 몸살",
+      "recorded_by": "강수빈",
+      "updated_at": "2026-12-16T11:50:00.000Z"
+    },
+    {
+      "id": "A21",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S05",
+      "student_name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "조성민",
+      "updated_at": "2026-12-02T11:51:00.000Z"
+    },
+    {
+      "id": "A22",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S05",
+      "student_name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "status": "영상",
+      "reason": "유약",
+      "memo": "몸이 좋지 않음",
+      "recorded_by": "조성민",
+      "updated_at": "2026-12-06T11:52:00.000Z"
+    },
+    {
+      "id": "A23",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S05",
+      "student_name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "status": "결석",
+      "reason": "장결",
+      "memo": "장기 결석",
+      "recorded_by": "조성민",
+      "updated_at": "2026-12-09T11:53:00.000Z"
+    },
+    {
+      "id": "A24",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S05",
+      "student_name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "조성민",
+      "updated_at": "2026-12-13T11:54:00.000Z"
+    },
+    {
+      "id": "A25",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S05",
+      "student_name": "한예린",
+      "grade": "중3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "조성민",
+      "updated_at": "2026-12-16T11:30:00.000Z"
+    },
+    {
+      "id": "A26",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S06",
+      "student_name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "status": "결석",
+      "reason": "타지",
+      "memo": "본가 방문",
+      "recorded_by": "오세훈",
+      "updated_at": "2026-12-02T11:31:00.000Z"
+    },
+    {
+      "id": "A27",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S06",
+      "student_name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "오세훈",
+      "updated_at": "2026-12-06T11:32:00.000Z"
+    },
+    {
+      "id": "A28",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S06",
+      "student_name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "오세훈",
+      "updated_at": "2026-12-09T11:33:00.000Z"
+    },
+    {
+      "id": "A29",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S06",
+      "student_name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "status": "결석",
+      "reason": "가정행사",
+      "memo": "가족 행사",
+      "recorded_by": "오세훈",
+      "updated_at": "2026-12-13T11:34:00.000Z"
+    },
+    {
+      "id": "A30",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S06",
+      "student_name": "강도윤",
+      "grade": "중3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "오세훈",
+      "updated_at": "2026-12-16T11:35:00.000Z"
+    },
+    {
+      "id": "A31",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S07",
+      "student_name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한유진",
+      "updated_at": "2026-12-02T11:36:00.000Z"
+    },
+    {
+      "id": "A32",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S07",
+      "student_name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한유진",
+      "updated_at": "2026-12-06T11:37:00.000Z"
+    },
+    {
+      "id": "A33",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S07",
+      "student_name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한유진",
+      "updated_at": "2026-12-09T11:38:00.000Z"
+    },
+    {
+      "id": "A34",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S07",
+      "student_name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한유진",
+      "updated_at": "2026-12-13T11:39:00.000Z"
+    },
+    {
+      "id": "A35",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S07",
+      "student_name": "윤지아",
+      "grade": "고1",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "한유진",
+      "updated_at": "2026-12-16T11:40:00.000Z"
+    },
+    {
+      "id": "A36",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S08",
+      "student_name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김민석",
+      "updated_at": "2026-12-02T11:41:00.000Z"
+    },
+    {
+      "id": "A37",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S08",
+      "student_name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "status": "영상",
+      "reason": "유약",
+      "memo": "감기 기운",
+      "recorded_by": "김민석",
+      "updated_at": "2026-12-06T11:42:00.000Z"
+    },
+    {
+      "id": "A38",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S08",
+      "student_name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김민석",
+      "updated_at": "2026-12-09T11:43:00.000Z"
+    },
+    {
+      "id": "A39",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S08",
+      "student_name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김민석",
+      "updated_at": "2026-12-13T11:44:00.000Z"
+    },
+    {
+      "id": "A40",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S08",
+      "student_name": "서준호",
+      "grade": "고1",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김민석",
+      "updated_at": "2026-12-16T11:45:00.000Z"
+    },
+    {
+      "id": "A41",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S09",
+      "student_name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김하늘",
+      "updated_at": "2026-12-02T11:46:00.000Z"
+    },
+    {
+      "id": "A42",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S09",
+      "student_name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김하늘",
+      "updated_at": "2026-12-06T11:47:00.000Z"
+    },
+    {
+      "id": "A43",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S09",
+      "student_name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "status": "이외 교사 대체",
+      "reason": "학업",
+      "memo": "모의고사",
+      "recorded_by": "김하늘",
+      "updated_at": "2026-12-09T11:48:00.000Z"
+    },
+    {
+      "id": "A44",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S09",
+      "student_name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김하늘",
+      "updated_at": "2026-12-13T11:49:00.000Z"
+    },
+    {
+      "id": "A45",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S09",
+      "student_name": "임하윤",
+      "grade": "고2",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "김하늘",
+      "updated_at": "2026-12-16T11:50:00.000Z"
+    },
+    {
+      "id": "A46",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S10",
+      "student_name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "status": "영상",
+      "reason": "가정행사",
+      "memo": "가족 행사",
+      "recorded_by": "박서영",
+      "updated_at": "2026-12-02T11:51:00.000Z"
+    },
+    {
+      "id": "A47",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S10",
+      "student_name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "박서영",
+      "updated_at": "2026-12-06T11:52:00.000Z"
+    },
+    {
+      "id": "A48",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S10",
+      "student_name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "박서영",
+      "updated_at": "2026-12-09T11:53:00.000Z"
+    },
+    {
+      "id": "A49",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S10",
+      "student_name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "status": "결석",
+      "reason": "병가",
+      "memo": "몸살",
+      "recorded_by": "박서영",
+      "updated_at": "2026-12-13T11:54:00.000Z"
+    },
+    {
+      "id": "A50",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S10",
+      "student_name": "한시윤",
+      "grade": "고2",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "박서영",
+      "updated_at": "2026-12-16T11:30:00.000Z"
+    },
+    {
+      "id": "A51",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S11",
+      "student_name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이서연",
+      "updated_at": "2026-12-02T11:31:00.000Z"
+    },
+    {
+      "id": "A52",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S11",
+      "student_name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이서연",
+      "updated_at": "2026-12-06T11:32:00.000Z"
+    },
+    {
+      "id": "A53",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S11",
+      "student_name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이서연",
+      "updated_at": "2026-12-09T11:33:00.000Z"
+    },
+    {
+      "id": "A54",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S11",
+      "student_name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "status": "당일 회관 교사대체",
+      "reason": "선입교",
+      "memo": "선입교 프로그램",
+      "recorded_by": "이서연",
+      "updated_at": "2026-12-13T11:34:00.000Z"
+    },
+    {
+      "id": "A55",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S11",
+      "student_name": "정민재",
+      "grade": "고3",
+      "department": "1부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "이서연",
+      "updated_at": "2026-12-16T11:35:00.000Z"
+    },
+    {
+      "id": "A56",
+      "date": "2026-12-02",
+      "service_type": "수요",
+      "student_id": "S12",
+      "student_name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "status": "결석",
+      "reason": "타지",
+      "memo": "본가 방문",
+      "recorded_by": "최준혁",
+      "updated_at": "2026-12-02T11:36:00.000Z"
+    },
+    {
+      "id": "A57",
+      "date": "2026-12-06",
+      "service_type": "주일",
+      "student_id": "S12",
+      "student_name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "최준혁",
+      "updated_at": "2026-12-06T11:37:00.000Z"
+    },
+    {
+      "id": "A58",
+      "date": "2026-12-09",
+      "service_type": "수요",
+      "student_id": "S12",
+      "student_name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "최준혁",
+      "updated_at": "2026-12-09T11:38:00.000Z"
+    },
+    {
+      "id": "A59",
+      "date": "2026-12-13",
+      "service_type": "주일",
+      "student_id": "S12",
+      "student_name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "status": "본예배",
+      "reason": "",
+      "memo": "",
+      "recorded_by": "최준혁",
+      "updated_at": "2026-12-13T11:39:00.000Z"
+    },
+    {
+      "id": "A60",
+      "date": "2026-12-16",
+      "service_type": "수요",
+      "student_id": "S12",
+      "student_name": "오하린",
+      "grade": "고3",
+      "department": "2부",
+      "status": "영상",
+      "reason": "유약",
+      "memo": "몸이 좋지 않음",
+      "recorded_by": "최준혁",
+      "updated_at": "2026-12-16T11:40:00.000Z"
+    }
+  ],
+  "scheduledPlacements": [],
+  "archives": [
+    {
+      "id": "AR_DEMO_S04_1",
+      "type": "promotion",
+      "kind": "진급",
+      "student_id": "S04",
+      "student_name": "최시우",
+      "grade": "중1",
+      "department": "2부",
+      "next_grade": "중2",
+      "next_department": "2부",
+      "effective_date": "",
+      "archived_at": "2026-11-30T14:00:00.000Z",
+      "archived_by": "김은혜",
+      "scores": {
+        "in_teacher": 3,
+        "in_faith": 3,
+        "in_bible": 3,
+        "in_hope": 3,
+        "in_discern": 2,
+        "in_worddate": 3,
+        "in_shepherd": 3,
+        "ex_teacher": 4,
+        "ex_worship": 3,
+        "ex_club": 4,
+        "ex_event": 3,
+        "ex_friend": 4,
+        "ex_hobby": 2,
+        "ex_time": 2
+      },
+      "internal_avg": 2.86,
+      "external_avg": 3.14,
+      "total_avg": 3.0,
+      "attendance": {
+        "total": 24,
+        "main": 18,
+        "alt": 2,
+        "video": 2,
+        "absent": 2,
+        "rate": 75,
+        "reasons": {
+          "병가": 1,
+          "타지": 1,
+          "가정행사": 0,
+          "유약": 0,
+          "학업": 0,
+          "장결": 0,
+          "선입교": 0
+        },
+        "recent": [
+          {
+            "date": "2026-11-29",
+            "service_type": "주일",
+            "status": "본예배",
+            "reason": ""
+          },
+          {
+            "date": "2026-11-25",
+            "service_type": "수요",
+            "status": "영상",
+            "reason": "유약"
+          },
+          {
+            "date": "2026-11-22",
+            "service_type": "주일",
+            "status": "본예배",
+            "reason": ""
+          },
+          {
+            "date": "2026-11-18",
+            "service_type": "수요",
+            "status": "결석",
+            "reason": "병가"
+          },
+          {
+            "date": "2026-11-15",
+            "service_type": "주일",
+            "status": "본예배",
+            "reason": ""
+          }
         ],
-        from: '2026-03-01', to: '2026-11-29'
+        "from": "2026-03-01",
+        "to": "2026-11-29"
       }
     }
   ],
-  /* 2026년 12월 학생 회비 샘플 (월 10,000원 · 사랑부 5명 + 소망부 1명) */
-  dues: [
-    { id: 'D01', student_id: 'S01', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-06', memo: '', updated_by: '한지민', updated_at: '2026-12-06T12:00:00.000Z' },
-    { id: 'D02', student_id: 'S02', month: '2026-12', amount: 10000, status: '미납', paid_date: '', memo: '다음 주 납부 예정', updated_by: '한지민', updated_at: '2026-12-06T12:01:00.000Z' },
-    { id: 'D03', student_id: 'S03', month: '2026-12', amount: 0,     status: '면제', paid_date: '', memo: '형편상 면제', updated_by: '한지민', updated_at: '2026-12-06T12:02:00.000Z' },
-    { id: 'D04', student_id: 'S04', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-13', memo: '', updated_by: '한지민', updated_at: '2026-12-13T12:00:00.000Z' },
-    { id: 'D05', student_id: 'S05', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-06', memo: '', updated_by: '한지민', updated_at: '2026-12-06T12:04:00.000Z' },
-    { id: 'D06', student_id: 'S06', month: '2026-12', amount: 10000, status: '미납', paid_date: '', memo: '', updated_by: '오세훈', updated_at: '2026-12-06T12:05:00.000Z' }
+  "dues": [
+    {
+      "id": "D01",
+      "student_id": "S01",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-06",
+      "memo": "",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-06T12:00:00.000Z"
+    },
+    {
+      "id": "D02",
+      "student_id": "S02",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "미납",
+      "paid_date": "",
+      "memo": "다음 주 납부 예정",
+      "updated_by": "이준호",
+      "updated_at": "2026-12-06T12:01:00.000Z"
+    },
+    {
+      "id": "D03",
+      "student_id": "S03",
+      "month": "2026-12",
+      "amount": 0,
+      "status": "면제",
+      "paid_date": "",
+      "memo": "형편상 면제",
+      "updated_by": "정예린",
+      "updated_at": "2026-12-06T12:02:00.000Z"
+    },
+    {
+      "id": "D04",
+      "student_id": "S04",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-13",
+      "memo": "",
+      "updated_by": "강수빈",
+      "updated_at": "2026-12-13T12:00:00.000Z"
+    },
+    {
+      "id": "D05",
+      "student_id": "S05",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-06",
+      "memo": "",
+      "updated_by": "조성민",
+      "updated_at": "2026-12-06T12:04:00.000Z"
+    },
+    {
+      "id": "D06",
+      "student_id": "S06",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "미납",
+      "paid_date": "",
+      "memo": "",
+      "updated_by": "오세훈",
+      "updated_at": "2026-12-06T12:05:00.000Z"
+    },
+    {
+      "id": "D07",
+      "student_id": "S07",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-06",
+      "memo": "",
+      "updated_by": "한유진",
+      "updated_at": "2026-12-06T12:06:00.000Z"
+    },
+    {
+      "id": "D08",
+      "student_id": "S08",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-13",
+      "memo": "",
+      "updated_by": "김민석",
+      "updated_at": "2026-12-13T12:07:00.000Z"
+    },
+    {
+      "id": "D09",
+      "student_id": "S09",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "미납",
+      "paid_date": "",
+      "memo": "",
+      "updated_by": "김하늘",
+      "updated_at": "2026-12-06T12:08:00.000Z"
+    },
+    {
+      "id": "D10",
+      "student_id": "S10",
+      "month": "2026-12",
+      "amount": 0,
+      "status": "면제",
+      "paid_date": "",
+      "memo": "교회 장학생",
+      "updated_by": "박서영",
+      "updated_at": "2026-12-06T12:09:00.000Z"
+    },
+    {
+      "id": "D11",
+      "student_id": "S11",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "완납",
+      "paid_date": "2026-12-13",
+      "memo": "",
+      "updated_by": "이서연",
+      "updated_at": "2026-12-13T12:10:00.000Z"
+    },
+    {
+      "id": "D12",
+      "student_id": "S12",
+      "month": "2026-12",
+      "amount": 10000,
+      "status": "미납",
+      "paid_date": "",
+      "memo": "",
+      "updated_by": "최준혁",
+      "updated_at": "2026-12-06T12:11:00.000Z"
+    }
   ],
-  /* 교사 캘린더 샘플 — 예정(빗금 미진행)과 완료(활성화) 일정이 섞여 있음 (2026-12-14~20 이번 주 기준) */
-  teacherCalendar: [
-    { id: 'T01', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-12', start_time: '10:00', end_time: '11:00', type: '상담', title: '진로 고민 상담', student_ids: ['S01'], student_names: ['김하은'], memo: '', status: '완료', activity: '진로 고민 상담 — 간호·보건 계열 희망, 신앙 진로 기도제목 나눔', completed_at: '2026-12-12T11:10:00.000Z', updated_by: '한지민', updated_at: '2026-12-12T11:10:00.000Z' },
-    { id: 'T02', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-16', start_time: '17:00', end_time: '18:00', type: '말씀데이트', title: '말씀데이트 — 김하은', student_ids: ['S01'], student_names: ['김하은'], memo: '주일 설교 본문 나눔 예정', status: '완료', activity: '주일 설교(눅 2:8-20) 말씀 나눔 · QT 노트 확인, 기도제목 나눔', completed_at: '2026-12-16T18:05:00.000Z', updated_by: '한지민', updated_at: '2026-12-16T18:05:00.000Z' },
-    { id: 'T03', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-17', start_time: '19:00', end_time: '21:00', type: '자기개발', title: '성경 읽기 지도법 특강 수강', student_ids: [], student_names: [], memo: '온라인 특강', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-15T09:00:00.000Z' },
-    { id: 'T04', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-18', start_time: '16:30', end_time: '17:30', type: '상담', title: '학업 스트레스 상담', student_ids: ['S02'], student_names: ['박준서'], memo: '', status: '완료', activity: '시험 기간 학업 스트레스 상담 · 공부 계획 함께 세움, 기도제목 나눔', completed_at: '2026-12-18T17:40:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T17:40:00.000Z' },
-    { id: 'T05', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-19', start_time: '14:00', end_time: '15:30', type: '심방', title: '최시우 가정 심방', student_ids: ['S04'], student_names: ['최시우'], memo: '', status: '완료', activity: '가정 심방 — 부모님과 신앙 대화, 가정 예배 회복 나눔', completed_at: '2026-12-19T15:50:00.000Z', updated_by: '한지민', updated_at: '2026-12-19T15:50:00.000Z' },
-    { id: 'T06', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-20', start_time: '13:00', end_time: '14:00', type: '말씀데이트', title: '말씀데이트 — 이채원', student_ids: ['S03'], student_names: ['이채원'], memo: '주일 점심 후 만나기로 함', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-19T20:00:00.000Z' },
-    { id: 'T07', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-22', start_time: '17:00', end_time: '18:00', type: '상담', title: '진로 상담 — 이채원', student_ids: ['S03'], student_names: ['이채원'], memo: '', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-19T20:10:00.000Z' },
-    { id: 'T08', teacher_id: 'M06', teacher_name: '윤서연', date: '2026-12-11', start_time: '15:00', end_time: '16:00', type: '심방', title: '최시우 가정 심방', student_ids: ['S04'], student_names: ['최시우'], memo: '', status: '완료', activity: '가정 심방 — 가족과 친밀한 대화, 주일 출석 격려', completed_at: '2026-12-11T16:20:00.000Z', updated_by: '윤서연', updated_at: '2026-12-11T16:20:00.000Z' },
-    { id: 'T09', teacher_id: 'M06', teacher_name: '윤서연', date: '2026-12-17', start_time: '16:00', end_time: '16:50', type: '상담', title: '리더십 고민 상담', student_ids: ['S05'], student_names: ['한예린'], memo: '', status: '완료', activity: '봉사동아리 리더 고민 상담 · 경청과 격려, 기도제목 나눔', completed_at: '2026-12-17T17:00:00.000Z', updated_by: '윤서연', updated_at: '2026-12-17T17:00:00.000Z' },
-    { id: 'T10', teacher_id: 'M08', teacher_name: '오세훈', date: '2026-12-15', start_time: '19:30', end_time: '20:30', type: '심방', title: '강도윤 가정 심방', student_ids: ['S06'], student_names: ['강도윤'], memo: '', status: '완료', activity: '가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔', completed_at: '2026-12-15T20:50:00.000Z', updated_by: '오세훈', updated_at: '2026-12-15T20:50:00.000Z' }
+  "teacherCalendar": [
+    {
+      "id": "T01",
+      "teacher_id": "M07",
+      "teacher_name": "한지민",
+      "date": "2026-12-12",
+      "start_time": "10:00",
+      "end_time": "11:00",
+      "type": "상담",
+      "title": "진로 고민 상담",
+      "student_ids": [
+        "S01"
+      ],
+      "student_names": [
+        "김하은"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "진로 고민 상담 — 간호·보건 계열 희망, 신앙 진로 기도제목 나눔",
+      "completed_at": "2026-12-12T11:10:00.000Z",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-12T11:10:00.000Z"
+    },
+    {
+      "id": "T02",
+      "teacher_id": "M07",
+      "teacher_name": "한지민",
+      "date": "2026-12-16",
+      "start_time": "17:00",
+      "end_time": "18:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 김하은",
+      "student_ids": [
+        "S01"
+      ],
+      "student_names": [
+        "김하은"
+      ],
+      "memo": "주일 설교 본문 나눔 예정",
+      "status": "완료",
+      "activity": "주일 설교(눅 2:8-20) 말씀 나눔 · QT 노트 확인, 기도제목 나눔",
+      "completed_at": "2026-12-16T18:05:00.000Z",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-16T18:05:00.000Z"
+    },
+    {
+      "id": "T03",
+      "teacher_id": "M07",
+      "teacher_name": "한지민",
+      "date": "2026-12-17",
+      "start_time": "19:00",
+      "end_time": "21:00",
+      "type": "자기개발",
+      "title": "성경 읽기 지도법 특강 수강",
+      "student_ids": [],
+      "student_names": [],
+      "memo": "온라인 특강",
+      "status": "예정",
+      "activity": "",
+      "completed_at": "",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-15T09:00:00.000Z"
+    },
+    {
+      "id": "T04",
+      "teacher_id": "M15",
+      "teacher_name": "이준호",
+      "date": "2026-12-18",
+      "start_time": "16:30",
+      "end_time": "17:30",
+      "type": "상담",
+      "title": "학업 스트레스 상담",
+      "student_ids": [
+        "S02"
+      ],
+      "student_names": [
+        "박준서"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "시험 기간 학업 스트레스 상담 · 공부 계획 함께 세움, 기도제목 나눔",
+      "completed_at": "2026-12-18T17:40:00.000Z",
+      "updated_by": "이준호",
+      "updated_at": "2026-12-18T17:40:00.000Z"
+    },
+    {
+      "id": "T05",
+      "teacher_id": "M15",
+      "teacher_name": "이준호",
+      "date": "2026-12-19",
+      "start_time": "14:00",
+      "end_time": "15:30",
+      "type": "심방",
+      "title": "박준서 가정 심방",
+      "student_ids": [
+        "S02"
+      ],
+      "student_names": [
+        "박준서"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 부모님과 신앙 대화, 가정 예배 회복 나눔",
+      "completed_at": "2026-12-19T15:50:00.000Z",
+      "updated_by": "이준호",
+      "updated_at": "2026-12-19T15:50:00.000Z"
+    },
+    {
+      "id": "T06",
+      "teacher_id": "M07",
+      "teacher_name": "한지민",
+      "date": "2026-12-20",
+      "start_time": "13:00",
+      "end_time": "14:00",
+      "type": "말씀데이트",
+      "title": "말씀데이트 — 김하은",
+      "student_ids": [
+        "S01"
+      ],
+      "student_names": [
+        "김하은"
+      ],
+      "memo": "주일 점심 후 만나기로 함",
+      "status": "예정",
+      "activity": "",
+      "completed_at": "",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-19T20:00:00.000Z"
+    },
+    {
+      "id": "T07",
+      "teacher_id": "M07",
+      "teacher_name": "한지민",
+      "date": "2026-12-22",
+      "start_time": "17:00",
+      "end_time": "18:00",
+      "type": "상담",
+      "title": "진로 상담 — 김하은",
+      "student_ids": [
+        "S01"
+      ],
+      "student_names": [
+        "김하은"
+      ],
+      "memo": "",
+      "status": "예정",
+      "activity": "",
+      "completed_at": "",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-19T20:10:00.000Z"
+    },
+    {
+      "id": "T08",
+      "teacher_id": "M06",
+      "teacher_name": "윤서연",
+      "date": "2026-12-11",
+      "start_time": "15:00",
+      "end_time": "16:00",
+      "type": "심방",
+      "title": "최시우 가정 심방",
+      "student_ids": [
+        "S04"
+      ],
+      "student_names": [
+        "최시우"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 가족과 친밀한 대화, 주일 출석 격려",
+      "completed_at": "2026-12-11T16:20:00.000Z",
+      "updated_by": "윤서연",
+      "updated_at": "2026-12-11T16:20:00.000Z"
+    },
+    {
+      "id": "T09",
+      "teacher_id": "M06",
+      "teacher_name": "윤서연",
+      "date": "2026-12-17",
+      "start_time": "16:00",
+      "end_time": "16:50",
+      "type": "상담",
+      "title": "리더십 고민 상담",
+      "student_ids": [
+        "S03"
+      ],
+      "student_names": [
+        "이채원"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "반장 리더십 고민 상담 · 경청과 격려, 기도제목 나눔",
+      "completed_at": "2026-12-17T17:00:00.000Z",
+      "updated_by": "윤서연",
+      "updated_at": "2026-12-17T17:00:00.000Z"
+    },
+    {
+      "id": "T10",
+      "teacher_id": "M08",
+      "teacher_name": "오세훈",
+      "date": "2026-12-15",
+      "start_time": "19:30",
+      "end_time": "20:30",
+      "type": "심방",
+      "title": "강도윤 가정 심방",
+      "student_ids": [
+        "S06"
+      ],
+      "student_names": [
+        "강도윤"
+      ],
+      "memo": "",
+      "status": "완료",
+      "activity": "가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔",
+      "completed_at": "2026-12-15T20:50:00.000Z",
+      "updated_by": "오세훈",
+      "updated_at": "2026-12-15T20:50:00.000Z"
+    }
   ],
-  /* 룸 목록 샘플 (마지막 1개는 비활성 — 서무/룸 관리 권한자만 관리 화면에서 보임) */
-  rooms: [
-    { id: 'R01', name: '1층 대예배실', capacity: 250, location: '본관 1층', memo: '음향 · 빔프로젝터 완비', active: true,  sort: 1, updated_at: '2026-12-01T00:00:00.000Z' },
-    { id: 'R02', name: '2층 소예배실', capacity: 60,  location: '본관 2층', memo: '피아노 · 마이크 있음', active: true,  sort: 2, updated_at: '2026-12-01T00:00:00.000Z' },
-    { id: 'R03', name: '3층 세미나실 A', capacity: 24, location: '본관 3층', memo: '화이트보드 · TV', active: true,  sort: 3, updated_at: '2026-12-01T00:00:00.000Z' },
-    { id: 'R04', name: '지하 미디어실', capacity: 12,  location: '지하 1층', memo: '녹음 장비 — 승인 후 사용', active: true,  sort: 4, updated_at: '2026-12-01T00:00:00.000Z' },
-    { id: 'R05', name: '구관 유년부실', capacity: 20,  location: '구관 2층', memo: '리모델링으로 사용 중지', active: false, sort: 5, updated_at: '2026-12-01T00:00:00.000Z' }
+  "rooms": [
+    {
+      "id": "R01",
+      "name": "1층 대예배실",
+      "capacity": 250,
+      "location": "본관 1층",
+      "memo": "음향 · 빔프로젝터 완비",
+      "active": true,
+      "sort": 1,
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "id": "R02",
+      "name": "2층 소예배실",
+      "capacity": 60,
+      "location": "본관 2층",
+      "memo": "피아노 · 마이크 있음",
+      "active": true,
+      "sort": 2,
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "id": "R03",
+      "name": "3층 세미나실 A",
+      "capacity": 24,
+      "location": "본관 3층",
+      "memo": "화이트보드 · TV",
+      "active": true,
+      "sort": 3,
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "id": "R04",
+      "name": "지하 미디어실",
+      "capacity": 12,
+      "location": "지하 1층",
+      "memo": "녹음 장비 — 승인 후 사용",
+      "active": true,
+      "sort": 4,
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "id": "R05",
+      "name": "구관 유년부실",
+      "capacity": 20,
+      "location": "구관 2층",
+      "memo": "리모델링으로 사용 중지",
+      "active": false,
+      "sort": 5,
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    }
   ],
-  /* 룸 대여 신청 샘플 */
-  roomBookings: [
-    { id: 'B01', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-20', start_time: '13:00', end_time: '15:00', purpose: '학생부 연합 찬양 연습', department: '사랑부', applicant_id: 'M07', applicant_name: '한지민', memo: '마이크 2개 필요', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-17T10:00:00.000Z', created_at: '2026-12-16T09:00:00.000Z', updated_at: '2026-12-17T10:00:00.000Z' },
-    { id: 'B02', room_id: 'R03', room_name: '3층 세미나실 A', date: '2026-12-21', start_time: '18:00', end_time: '20:00', purpose: '주교사 회의', department: '', applicant_id: 'M05', applicant_name: '정하늘', memo: '', status: '대기', reject_reason: '', reviewed_by: '', reviewed_by_role: '', reviewed_at: '', created_at: '2026-12-18T09:00:00.000Z', updated_at: '2026-12-18T09:00:00.000Z' },
-    { id: 'B03', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-22', start_time: '10:00', end_time: '12:00', purpose: '학부모 간담회', department: '소망부', applicant_id: 'M08', applicant_name: '오세훈', memo: '', status: '반려', reject_reason: '같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-18T14:00:00.000Z', created_at: '2026-12-18T11:00:00.000Z', updated_at: '2026-12-18T14:00:00.000Z' },
-    { id: 'B04', room_id: 'R01', room_name: '1층 대예배실', date: '2026-12-27', start_time: '09:00', end_time: '12:00', purpose: '송년 감사주일 예배', department: '', applicant_id: 'M03', applicant_name: '김은혜', memo: '음향팀 08:30 사전 점검', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-19T09:00:00.000Z', created_at: '2026-12-18T16:00:00.000Z', updated_at: '2026-12-19T09:00:00.000Z' }
+  "roomBookings": [
+    {
+      "id": "B01",
+      "room_id": "R02",
+      "room_name": "2층 소예배실",
+      "date": "2026-12-20",
+      "start_time": "13:00",
+      "end_time": "15:00",
+      "purpose": "학생부 연합 찬양 연습",
+      "department": "1부",
+      "applicant_id": "M07",
+      "applicant_name": "한지민",
+      "memo": "마이크 2개 필요",
+      "status": "승인",
+      "reject_reason": "",
+      "reviewed_by": "김은혜",
+      "reviewed_at": "2026-12-17T10:00:00.000Z",
+      "created_at": "2026-12-16T09:00:00.000Z",
+      "updated_at": "2026-12-17T10:00:00.000Z",
+      "reviewed_by_role": "서무"
+    },
+    {
+      "id": "B02",
+      "room_id": "R03",
+      "room_name": "3층 세미나실 A",
+      "date": "2026-12-21",
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "purpose": "주교사 회의",
+      "department": "",
+      "applicant_id": "M05",
+      "applicant_name": "정하늘",
+      "memo": "",
+      "status": "대기",
+      "reject_reason": "",
+      "reviewed_by": "",
+      "reviewed_at": "",
+      "created_at": "2026-12-18T09:00:00.000Z",
+      "updated_at": "2026-12-18T09:00:00.000Z",
+      "reviewed_by_role": ""
+    },
+    {
+      "id": "B03",
+      "room_id": "R02",
+      "room_name": "2층 소예배실",
+      "date": "2026-12-22",
+      "start_time": "10:00",
+      "end_time": "12:00",
+      "purpose": "학부모 간담회",
+      "department": "2부",
+      "applicant_id": "M08",
+      "applicant_name": "오세훈",
+      "memo": "",
+      "status": "반려",
+      "reject_reason": "같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.",
+      "reviewed_by": "김은혜",
+      "reviewed_at": "2026-12-18T14:00:00.000Z",
+      "created_at": "2026-12-18T11:00:00.000Z",
+      "updated_at": "2026-12-18T14:00:00.000Z",
+      "reviewed_by_role": "서무"
+    },
+    {
+      "id": "B04",
+      "room_id": "R01",
+      "room_name": "1층 대예배실",
+      "date": "2026-12-27",
+      "start_time": "09:00",
+      "end_time": "12:00",
+      "purpose": "송년 감사주일 예배",
+      "department": "",
+      "applicant_id": "M03",
+      "applicant_name": "김은혜",
+      "memo": "음향팀 08:30 사전 점검",
+      "status": "승인",
+      "reject_reason": "",
+      "reviewed_by": "김은혜",
+      "reviewed_at": "2026-12-19T09:00:00.000Z",
+      "created_at": "2026-12-18T16:00:00.000Z",
+      "updated_at": "2026-12-19T09:00:00.000Z",
+      "reviewed_by_role": "서무"
+    }
   ],
-  /* 문화부 협조 요청 샘플 */
-  cultureRequests: [
-    { id: 'C01', title: '송년 감사영상 제작 협조', desired_datetime: '2026-12-27 10:00', place: '본당 1층 대예배실 · 송년감사주일', content: '학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.', status: '요청', requester_id: 'M07', requester_name: '한지민', history: [], created_at: '2026-12-18T09:30:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T09:30:00.000Z', reviewed_by: '', reviewed_by_role: '', reviewed_status: '', reviewed_at: '' },
-    { id: 'C02', title: '성탄 축하 카드 디자인 · 인쇄', desired_datetime: '2026-12-22 12:00', place: '각 부서 · 성탄주일', content: '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', status: '수정요청', requester_id: 'M06', requester_name: '윤서연', history: [{ at: '2026-12-18T13:20:00.000Z', by: '김은혜', by_role: '서무', note: '카드 문구를 교회 표준 인사 문구로 통일해 주세요.' }], created_at: '2026-12-17T10:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T13:20:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '수정요청', reviewed_at: '2026-12-18T13:20:00.000Z' },
-    { id: 'C03', title: '주일 찬양팀 악보 복사', desired_datetime: '2026-12-20 08:00', place: '본당 1층 · 주일예배', content: '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', status: '진행중', requester_id: 'M07', requester_name: '한지민', history: [{ at: '2026-12-18T15:00:00.000Z', by: '김은혜', by_role: '서무', note: '악보 복사 진행 중입니다.' }], created_at: '2026-12-17T14:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T15:00:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '진행중', reviewed_at: '2026-12-18T15:00:00.000Z' },
-    { id: 'C04', title: '수요예배 PPT 제작', desired_datetime: '2026-12-16 19:00', place: '본당 1층 · 수요예배', content: '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', status: '완료', requester_id: 'M08', requester_name: '오세훈', history: [{ at: '2026-12-15T18:00:00.000Z', by: '김은혜', by_role: '서무', note: 'PPT 제작 완료하여 공유드렸습니다.' }], created_at: '2026-12-14T09:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-16T09:00:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '완료', reviewed_at: '2026-12-16T09:00:00.000Z' }
+  "cultureRequests": [
+    {
+      "id": "C01",
+      "title": "송년 감사영상 제작 협조",
+      "desired_datetime": "2026-12-27 10:00",
+      "place": "본당 1층 대예배실 · 송년감사주일",
+      "content": "학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.",
+      "status": "요청",
+      "requester_id": "M07",
+      "requester_name": "한지민",
+      "history": [],
+      "created_at": "2026-12-18T09:30:00.000Z",
+      "updated_by": "한지민",
+      "updated_at": "2026-12-18T09:30:00.000Z",
+      "reviewed_by": "",
+      "reviewed_by_role": "",
+      "reviewed_status": "",
+      "reviewed_at": ""
+    },
+    {
+      "id": "C02",
+      "title": "성탄 축하 카드 디자인 · 인쇄",
+      "desired_datetime": "2026-12-22 12:00",
+      "place": "각 부서 · 성탄주일",
+      "content": "학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.",
+      "status": "수정요청",
+      "requester_id": "M06",
+      "requester_name": "윤서연",
+      "history": [
+        {
+          "at": "2026-12-18T13:20:00.000Z",
+          "by": "김은혜",
+          "by_role": "서무",
+          "status": "수정요청",
+          "note": "카드 문구를 교회 표준 인사 문구로 통일해 주세요."
+        }
+      ],
+      "created_at": "2026-12-17T10:00:00.000Z",
+      "updated_by": "김은혜",
+      "updated_at": "2026-12-18T13:20:00.000Z",
+      "reviewed_by": "김은혜",
+      "reviewed_by_role": "서무",
+      "reviewed_status": "수정요청",
+      "reviewed_at": "2026-12-18T13:20:00.000Z"
+    },
+    {
+      "id": "C03",
+      "title": "주일 찬양팀 악보 복사",
+      "desired_datetime": "2026-12-20 08:00",
+      "place": "본당 1층 · 주일예배",
+      "content": "학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.",
+      "status": "진행중",
+      "requester_id": "M07",
+      "requester_name": "한지민",
+      "history": [
+        {
+          "at": "2026-12-18T15:00:00.000Z",
+          "by": "김은혜",
+          "by_role": "서무",
+          "status": "진행중",
+          "note": "악보 복사 진행 중입니다."
+        }
+      ],
+      "created_at": "2026-12-17T14:00:00.000Z",
+      "updated_by": "김은혜",
+      "updated_at": "2026-12-18T15:00:00.000Z",
+      "reviewed_by": "김은혜",
+      "reviewed_by_role": "서무",
+      "reviewed_status": "진행중",
+      "reviewed_at": "2026-12-18T15:00:00.000Z"
+    },
+    {
+      "id": "C04",
+      "title": "수요예배 PPT 제작",
+      "desired_datetime": "2026-12-16 19:00",
+      "place": "본당 1층 · 수요예배",
+      "content": "수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.",
+      "status": "완료",
+      "requester_id": "M08",
+      "requester_name": "오세훈",
+      "history": [
+        {
+          "at": "2026-12-15T18:00:00.000Z",
+          "by": "김은혜",
+          "by_role": "서무",
+          "status": "완료",
+          "note": "PPT 제작 완료하여 공유드렸습니다."
+        }
+      ],
+      "created_at": "2026-12-14T09:00:00.000Z",
+      "updated_by": "김은혜",
+      "updated_at": "2026-12-16T09:00:00.000Z",
+      "reviewed_by": "김은혜",
+      "reviewed_by_role": "서무",
+      "reviewed_status": "완료",
+      "reviewed_at": "2026-12-16T09:00:00.000Z"
+    }
   ]
 };
 
@@ -389,11 +2347,18 @@ function approvalPendingCounts() {
   return { rooms, culture, total: rooms + culture };
 }
 
+/* 교사 권한 범위 — grade+department가 모두 있으면 두 조건을 모두 만족하는 학생만.
+ * grade가 비어 있는 레거시 교사만 department 기준을 유지한다. */
+function teacherScopeMatches(staff, grade, department) {
+  if (!staff || !staff.department || department !== staff.department) return false;
+  if (staff.grade) return grade === staff.grade;
+  return true;
+}
 function canViewStudent(staff, s) {
   if (!staff || !s) return false;
   if (isManagerUp(staff)) return true;
   if (staff.role === '주교사') return !!staff.grade && s.grade === staff.grade;
-  if (staff.role === '교사') return !!staff.department && s.department === staff.department;
+  if (staff.role === '교사') return teacherScopeMatches(staff, s.grade, s.department);
   return false;
 }
 
@@ -406,7 +2371,7 @@ function staffScopeInfo(s) {
   if (s.role === '주교사') return { scope: s.grade ? `${s.grade} 담당` : '담당 학년 미지정', type: 'grade', value: s.grade || '' };
   if (s.role === '교사') {
     const base = s.department ? `${s.department} 담당` : '담당 부서 미지정';
-    return { scope: s.grade ? `${s.grade} ${base}` : base, type: 'dept', value: s.department || '' };
+    return { scope: s.grade && s.department ? `${s.grade} ${s.department} 담당` : (s.grade ? `${s.grade} ${base}` : base), type: 'dept', value: s.department || '', grade: s.grade || '' };
   }
   return { scope: '', type: 'none', value: '' };
 }
@@ -417,7 +2382,7 @@ function isStaffInViewerScope(me, staff) {
   if (isManagerUp(me)) return true;
   /* 주교사는 자기 학년의 주교사·교사(산하 교사 브랜치)를 같은 범위로 본다 */
   if (me.role === '주교사') return !!me.grade && (staff.role === '주교사' || staff.role === '교사') && staff.grade === me.grade;
-  if (me.role === '교사') return staff.role === '교사' && staff.department === me.department;
+  if (me.role === '교사') return staff.role === '교사' && staff.department === me.department && (!me.grade || staff.grade === me.grade);
   return false;
 }
 
@@ -478,6 +2443,7 @@ const state = {
   pendingPhoto: null,
   adminTab: 'org',
   orgEditing: null,
+  orgZoom: 'fit',   /* 모바일 조직도: fit(한눈에 보기) | zoom(확대 보기) */
   /* 서무 전용 — 학생 일괄 진급·조직 배치 */
   placement: defaultPlacementState(),
   /* 이전 학년 기록 아카이브 · 학기 중 이동 이력 */
@@ -619,15 +2585,15 @@ function recordMatchesScope(staff, rec) {
   if (!staff) return false;
   if (isManagerRole(staff.role)) return true;
   if (staff.role === '주교사') return !!staff.grade && rec.grade === staff.grade;
-  if (staff.role === '교사') return !!staff.department && rec.department === staff.department;
+  if (staff.role === '교사') return teacherScopeMatches(staff, rec.grade, rec.department);
   return false;
 }
 /* 특정 구성원의 담당 범위에 속하는 출결 기록 — 현재 학생이 아니라 기록 스냅샷 기준 */
 function attScopeRecords(staff) {
-  const info = staffScopeInfo(staff);
-  if (info.type === 'grade') return state.attendance.filter(r => attRecordGrade(r) === info.value);
-  if (info.type === 'dept') return state.attendance.filter(r => attRecordDept(r) === info.value);
-  if (info.type === 'all') return state.attendance.slice();
+  if (!staff) return [];
+  if (isManagerRole(staff.role)) return state.attendance.slice();
+  if (staff.role === '주교사') return state.attendance.filter(r => !!staff.grade && attRecordGrade(r) === staff.grade);
+  if (staff.role === '교사') return state.attendance.filter(r => teacherScopeMatches(staff, attRecordGrade(r), attRecordDept(r)));
   return [];
 }
 function attRecordsByStudent(studentId) {
@@ -648,8 +2614,8 @@ function attViewerScopeStudents() {
   return state.students.filter(s => {
     if (!canViewStudent(me, s)) return false;
     if (isManagerUp(me)) return true;
-    if (me.role === '주교사') return s.grade === me.grade;
-    if (me.role === '교사') return s.department === me.department;
+    if (me.role === '주교사') return !!me.grade && s.grade === me.grade;
+    if (me.role === '교사') return teacherScopeMatches(me, s.grade, s.department);
     return false;
   });
 }
@@ -657,7 +2623,7 @@ function attViewerScopeStudents() {
 function attStaffScopeStudents(staff) {
   const info = staffScopeInfo(staff);
   if (info.type === 'grade') return state.students.filter(s => s.grade === info.value);
-  if (info.type === 'dept') return state.students.filter(s => s.department === info.value);
+  if (info.type === 'dept') return state.students.filter(s => s.department === info.value && (!info.grade || s.grade === info.grade));
   if (info.type === 'all') return state.students.slice();
   return [];
 }
@@ -830,12 +2796,13 @@ function calendarEventVisibleFor(me, ev, students, staffList) {
     const teacher = (staffList || []).find(x => x.id === ev.teacher_id);
     if (teacher && teacher.role === '주교사' && teacher.grade === me.grade) return true;
     if (teacher && teacher.role === '교사' && teacher.department) {
+      if (teacher.grade && teacher.grade !== me.grade) return false;
       return (students || []).some(s => s.grade === me.grade && s.department === teacher.department);
     }
     return false;
   }
   if (me.role === '교사') {
-    return !!me.department && ids.some(id => byId[id] && byId[id].department === me.department);
+    return !!me.department && ids.some(id => byId[id] && teacherScopeMatches(me, byId[id].grade, byId[id].department));
   }
   return false;
 }
@@ -1158,7 +3125,11 @@ const DemoStore = {
     }
     if (me.role === '교사') {
       if (!String(raw.department || '').trim()) raw.department = me.department;
-      if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 부서 학생만 저장할 수 있습니다.');
+      if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
+      if (me.grade) {
+        if (!String(raw.grade || '').trim()) raw.grade = me.grade;
+        if (String(raw.grade).trim() !== me.grade) fail('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
+      }
     }
     const data = validateStudentInput(raw, d);
     if (existing) {
@@ -2395,9 +4366,9 @@ function renderLoginView() {
   const mode = appMode();
   const demoButtons = [
     { id: 'M03', role: '서무',   name: '김은혜', desc: '전체 관리 · 조직/시트 설정' },
-    { id: 'M04', role: '과장',   name: '최민수', desc: '전체 학생 열람·관리' },
-    { id: 'M05', role: '주교사', name: '정하늘', desc: '1학년 담당' },
-    { id: 'M07', role: '교사',   name: '한지민', desc: '사랑부 담당' }
+    { id: 'M04', role: '교육과장', name: '최민수', desc: '과장 이상 전체 학생 열람·관리' },
+    { id: 'M05', role: '주교사', name: '정하늘', desc: '중1 담당' },
+    { id: 'M07', role: '교사',   name: '한지민', desc: '중1 1부 담당' }
   ];
   return `
   <div class="login-wrap" data-testid="login-view">
@@ -2522,6 +4493,42 @@ function render() {
   if (!state.token || !state.me) { showLogin(); return; }
   app.innerHTML = renderShell();
   window.scrollTo(0, 0);
+  if (state.view === 'org') { applyOrgChartScale(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyOrgChartScale); }
+}
+
+/* 모바일(<=820px) 조직도: .org-chart-scroll 내부에서만 축소(fit)·가로 스크롤(zoom)을 처리해
+ * 트리 도형과 가지선을 그대로 유지하면서 페이지 전체 가로 넘침을 막는다. */
+function applyOrgChartScale() {
+  const wrap = document.querySelector('[data-testid="org-chart-scroll"]');
+  if (!wrap) return;
+  const chart = wrap.querySelector('.org-chart');
+  if (!chart) return;
+  const mobile = (window.innerWidth || 0) <= 820;
+  if (!mobile) {
+    chart.style.transform = '';
+    wrap.style.height = '';
+    wrap.classList.remove('is-scaled');
+    return;
+  }
+  const mode = state.orgZoom === 'zoom' ? 'zoom' : 'fit';
+  const naturalWidth = chart.scrollWidth || 1120;
+  const naturalHeight = chart.scrollHeight || 0;
+  const avail = wrap.clientWidth || 360;
+  if (mode === 'zoom') {
+    chart.style.transform = 'none';
+    wrap.style.height = '';
+    wrap.classList.remove('is-scaled');
+    if (wrap.dataset.centered !== '1') {
+      wrap.dataset.centered = '1';
+      try { wrap.scrollLeft = Math.max(0, Math.round((naturalWidth - avail) / 2)); } catch (e) {}
+    }
+  } else {
+    const scale = Math.min(1, avail / naturalWidth);
+    chart.style.transformOrigin = 'top left';
+    chart.style.transform = `scale(${scale})`;
+    wrap.style.height = `${Math.ceil(naturalHeight * scale)}px`;
+    wrap.classList.add('is-scaled');
+  }
 }
 
 function renderShell() {
@@ -2556,7 +4563,7 @@ function renderShell() {
     state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
     state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
     state.view === 'admin' ? renderAdminView() : '';
-  const scopeLabel = me.role === '주교사' ? ` · ${esc(me.grade)}` : me.role === '교사' ? ` · ${esc(me.department)}` : '';
+  const scopeLabel = me.role === '주교사' ? ` · ${esc(me.grade)}` : me.role === '교사' ? ` · ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)}` : '';
   return `
   <header class="topbar">
     <div class="topbar-inner">
@@ -2591,33 +4598,46 @@ function targetScopeCount(staff) {
   /* state.students는 이미 권한으로 걸러진 목록 → 범위 밖 인원 수가 새어 나가지 않음 */
   if (isManagerRole(staff.role)) return state.students.length;
   if (staff.role === '주교사') return state.students.filter(s => s.grade === staff.grade).length;
-  if (staff.role === '교사') return state.students.filter(s => s.department === staff.department).length;
+  if (staff.role === '교사') return state.students.filter(s => s.department === staff.department && (!staff.grade || s.grade === staff.grade)).length;
   return 0;
 }
 
-function renderPersonCard(s) {
+function renderPersonCard(s, compact) {
   const me = state.me;
   const inScope = isStaffInViewerScope(me, s);
   const info = staffScopeInfo(s);
   const count = targetScopeCount(s);
   const isMe = s.id === me.id;
   const showCount = inScope && info.type !== 'none';
+  const scopeText = compact && s.role === '교사' && s.department ? `${s.department} 담당` : info.scope;
   return `
-  <button class="person-card org-node role-${roleClass(s.role)} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
+  <button class="person-card org-node role-${roleClass(s.role)} ${compact ? 'org-node-compact' : ''} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
     <span class="org-node-top">
-      ${avatarHTML(s.name, '', 40)}
+      ${avatarHTML(s.name, '', compact ? 32 : 40)}
       <span class="person-main">
         <span class="person-name"><b>${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
         <span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>
       </span>
     </span>
-    <span class="person-scope">${esc(info.scope)}</span>
+    <span class="person-scope">${esc(scopeText)}</span>
     <span class="person-foot">
       ${showCount ? `<span class="person-count">학생 ${count}명</span>` : ''}
       ${!inScope ? `<span class="lock-chip">${icon('lock', 11)} 조회 범위 밖</span>` : ''}
     </span>
     ${icon('chevron', 16, 'chev')}
   </button>`;
+}
+
+/* 미배정 부서 요약 라벨 — ['3부'..'10부'] → '3~10부' */
+function deptRangeLabel(list) {
+  if (!list.length) return '';
+  const nums = list.map(d => { const m = String(d).match(/^(\d+)부$/); return m ? Number(m[1]) : null; });
+  if (list.length > 1 && nums.every(n => n !== null)) {
+    const sorted = nums.slice().sort((a, b) => a - b);
+    const consecutive = sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1);
+    if (consecutive) return sorted.length === 2 ? `${sorted[0]}·${sorted[1]}부` : `${sorted[0]}~${sorted[sorted.length - 1]}부`;
+  }
+  return list.join('·');
 }
 
 /* 학년(주교사)별 산하 교사 브랜치 데이터
@@ -2647,12 +4667,21 @@ function orgGradeBranches() {
 function renderGradeBranch(branch) {
   const key = branch.grade ? escAttr(branch.grade) : 'unassigned';
   const label = branch.grade || '학년 미배정';
+  const departmentNames = state.org.departments.slice();
+  branch.teachers.forEach(t => { if (t.department && !departmentNames.includes(t.department)) departmentNames.push(t.department); });
+  const assignedDepts = new Set(branch.teachers.map(t => t.department).filter(Boolean));
+  const missingDepts = departmentNames.filter(d => !assignedDepts.has(d));
   const leadsHtml = branch.leads.length
     ? branch.leads.map((lead, i) => `${i ? '<div class="grade-branch-link" aria-hidden="true"></div>' : ''}${renderPersonCard(lead)}`).join('')
     : `<div class="org-placeholder org-placeholder-lead" data-testid="grade-lead-empty-${key}">주교사 미배정</div>`;
   const teachersHtml = branch.teachers.length
-    ? branch.teachers.map((t, i) => `${i ? '<div class="grade-branch-link" aria-hidden="true"></div>' : ''}${renderPersonCard(t)}`).join('')
-    : `<div class="org-placeholder org-placeholder-teacher" data-testid="grade-teachers-empty-${key}">배정된 교사 없음</div>`;
+    ? branch.teachers.map((t, i) => `${i ? '<div class="grade-branch-link grade-branch-link-sm" aria-hidden="true"></div>' : ''}${renderPersonCard(t, true)}`).join('')
+    : '';
+  const unassignedChip = missingDepts.length ? `
+      <div class="grade-unassigned-chip ${branch.teachers.length ? '' : 'is-empty'}" data-testid="grade-unassigned-${key}" data-count="${missingDepts.length}" title="미배정 부서: ${escAttr(missingDepts.join(', '))}">
+        ${icon('info', 11)} 미배정 ${missingDepts.length}개 부서 (${esc(deptRangeLabel(missingDepts))})
+      </div>` : `
+      <div class="grade-unassigned-chip all-assigned" data-testid="grade-unassigned-${key}" data-count="0">${icon('check', 11)} 모든 부서 배정 완료</div>`;
   return `
     <section class="grade-branch" data-testid="grade-branch-${key}" data-grade="${escAttr(branch.grade)}" aria-label="${escAttr(label)} 브랜치">
       <div class="grade-branch-head">
@@ -2662,7 +4691,8 @@ function renderGradeBranch(branch) {
       <div class="grade-branch-link" aria-hidden="true"></div>
       <div class="grade-branch-leads">${leadsHtml}</div>
       <div class="grade-branch-link" aria-hidden="true"></div>
-      <div class="grade-branch-teachers">${teachersHtml}</div>
+      <div class="grade-branch-teachers">${teachersHtml || '<div class="grade-branch-empty-teachers" data-testid="grade-teachers-empty-' + key + '">배정된 교사 없음</div>'}</div>
+      ${unassignedChip}
     </section>`;
 }
 
@@ -2689,7 +4719,7 @@ function renderOrgView() {
     ? `<div class="grade-branches ${branches.length > 1 ? 'multi' : 'single'}" data-testid="grade-branches">${branches.map(renderGradeBranch).join('')}</div>`
     : `<div class="grade-branches-empty" data-testid="grade-branches-empty">등록된 학년 · 주교사 · 교사가 없습니다.</div>`;
 
-  const studentTierScope = me.role === '주교사' ? `${esc(me.grade)} 담당` : me.role === '교사' ? `${esc(me.department)} 담당` : '전체';
+  const studentTierScope = me.role === '주교사' ? `${esc(me.grade)} 담당` : me.role === '교사' ? `${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당` : '전체';
   const studentTier = `
   <section class="tier org-tier tier-students tone-6" data-testid="tier-6">
     <div class="tier-rail">
@@ -2730,7 +4760,16 @@ function renderOrgView() {
         <span class="stat-chip">${icon('students', 15)} 내가 볼 수 있는 학생 <b>${visibleCount}</b>명</span>
       </div>
     </div>
-    <div class="org-chart">${tiersHtml}${branchesHtml}${connector(6)}${studentTier}</div>
+    <div class="org-chart-toolbar" data-testid="org-chart-toolbar" role="group" aria-label="조직도 보기 방식">
+      <div class="org-zoom-toggle">
+        <button type="button" class="org-zoom-btn ${(state.orgZoom || 'fit') === 'fit' ? 'active' : ''}" data-action="org-zoom" data-mode="fit" data-testid="org-zoom-fit" aria-pressed="${(state.orgZoom || 'fit') === 'fit'}">${icon('grid', 13)} 한눈에 보기</button>
+        <button type="button" class="org-zoom-btn ${state.orgZoom === 'zoom' ? 'active' : ''}" data-action="org-zoom" data-mode="zoom" data-testid="org-zoom-zoom" aria-pressed="${state.orgZoom === 'zoom'}">${icon('search', 13)} 확대 보기</button>
+      </div>
+      <span class="org-zoom-hint">${state.orgZoom === 'zoom' ? '좌우로 스크롤해 확대된 조직도를 볼 수 있어요.' : '화면 폭에 맞춘 전체 조직도예요. 확대 보기로 크게 볼 수 있어요.'}</span>
+    </div>
+    <div class="org-chart-scroll ${state.orgZoom === 'zoom' ? 'is-zoom' : 'is-fit'}" data-testid="org-chart-scroll" data-zoom="${state.orgZoom === 'zoom' ? 'zoom' : 'fit'}">
+      <div class="org-chart" data-testid="org-chart">${tiersHtml}${branchesHtml}${connector(6)}${studentTier}</div>
+    </div>
     ${scopeCard}
     ${renderOrgProfileSection()}
   </div>`;
@@ -2782,7 +4821,7 @@ function handleOpenStaff(staffId) {
     } else if (info.type === 'grade' && info.value) {
       state.listCtx = { type: 'grade', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 주교사 담당`, staffId: target.id };
     } else if (info.type === 'dept' && info.value) {
-      state.listCtx = { type: 'dept', value: info.value, title: `${info.value} 학생`, subtitle: `${target.name} 교사 담당`, staffId: target.id };
+      state.listCtx = { type: 'dept', value: info.value, grade: info.grade || '', title: info.grade ? `${info.grade} ${info.value} 학생` : `${info.value} 학생`, subtitle: `${target.name} 교사 담당`, staffId: target.id };
     } else {
       state.listCtx = { type: 'all', title: `${target.name} ${target.role}`, subtitle: '전체 학생', staffId: target.id };
     }
@@ -2823,7 +4862,7 @@ function resolveListCtx() {
   let ctx = state.listCtx || defaultListCtx();
   if (!isManagerUp(me)) {
     if (me.role === '주교사' && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
-    else if (me.role === '교사' && ctx.type === 'dept' && ctx.value === me.department) { /* 허용 */ }
+    else if (me.role === '교사' && ctx.type === 'dept' && ctx.value === me.department && (!me.grade || !ctx.grade || ctx.grade === me.grade)) { /* 허용 */ }
     else ctx = { type: 'mine', staffId: ctx.staffId || me.id };
   }
   let title = ctx.title || '';
@@ -2837,12 +4876,16 @@ function resolveListCtx() {
     subtitle = subtitle || '학년 담당 범위';
     filterFn = s => s.grade === ctx.value;
   } else if (ctx.type === 'dept') {
-    title = title || `${ctx.value} 학생`;
+    title = title || (ctx.grade ? `${ctx.grade} ${ctx.value} 학생` : `${ctx.value} 학생`);
     subtitle = subtitle || '부서 담당 범위';
-    filterFn = s => s.department === ctx.value;
+    filterFn = s => s.department === ctx.value && (!ctx.grade || s.grade === ctx.grade);
   } else if (ctx.type === 'mine') {
     if (me.role === '주교사') { title = `${me.grade} 학생`; subtitle = `${me.name} 주교사 담당`; filterFn = s => s.grade === me.grade; }
-    else if (me.role === '교사') { title = `${me.department} 학생`; subtitle = `${me.name} 교사 담당`; filterFn = s => s.department === me.department; }
+    else if (me.role === '교사') {
+      title = me.grade ? `${me.grade} ${me.department} 학생` : `${me.department} 학생`;
+      subtitle = `${me.name} 교사 담당`;
+      filterFn = s => s.department === me.department && (!me.grade || s.grade === me.grade);
+    }
     else { title = '전체 학생'; subtitle = '전체 학년 · 부서'; }
   }
   return { ...ctx, title, subtitle, filterFn };
@@ -2940,7 +4983,7 @@ function renderListView() {
       ${deptSource.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
     </select>` : '';
   const fixedChip = me.role === '주교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade)} 담당</span>`
-    : me.role === '교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.department)} 담당</span>` : '';
+    : me.role === '교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당</span>` : '';
 
   return `
   <div class="page" data-testid="list-view">
@@ -3185,7 +5228,7 @@ function renderProfileView() {
 function renderProfileEdit(draft, photoUrl, ctx) {
   const me = state.me;
   const isNew = !state.currentStudentId;
-  const lockedGrade = me.role === '주교사';
+  const lockedGrade = me.role === '주교사' || (me.role === '교사' && !!me.grade);
   const lockedDept = me.role === '교사';
   const grades = selectOptions(state.org.grades, draft.grade);
   const depts = selectOptions(state.org.departments, draft.department);
@@ -3251,7 +5294,7 @@ function openNewStudent() {
   state.pendingPhoto = null;
   const draft = {
     id: '', name: '',
-    grade: me.role === '주교사' ? me.grade : (state.org.grades[0] || ''),
+    grade: me.role === '주교사' ? me.grade : me.role === '교사' && me.grade ? me.grade : (state.org.grades[0] || ''),
     department: me.role === '교사' ? me.department : (state.org.departments[0] || ''),
     birthdate: '', club: '', photo_url: '', updated_at: ''
   };
@@ -4211,7 +6254,7 @@ function openStaffModal(staffId) {
         <select id="m-dept" name="department" data-testid="staff-input-dept"><option value="">선택</option>${depts.map(d => `<option value="${escAttr(d)}" ${s.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       </div>
       <div class="field" id="staff-teacher-grade-field" ${s.role === '교사' ? '' : 'hidden'}>
-        <label for="m-teacher-grade">소속 학년 <small>(선택 · 조직도 학년 브랜치)</small></label>
+        <label for="m-teacher-grade">담당 학년 <small>(선택 · 비우면 부서 기준으로만 열람 · 조직도 학년 브랜치)</small></label>
         <select id="m-teacher-grade" name="teacher_grade" data-testid="staff-input-teacher-grade"><option value="">미배정</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       </div>
       <div class="field">
@@ -4491,7 +6534,7 @@ function renderAttendanceView() {
   const scopeStudents = attViewerScopeStudents();
   const scopeRecords = isManagerUp(me) ? state.attendance : attScopeRecords(me);
   const stats = attStats(scopeRecords.filter(r => r.date >= range.start && r.date <= range.end));
-  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.department} 담당` : '';
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
   const savedCount = visible.filter(s => attFindRecord(s.id, date, service)).length;
 
   const scopeLinks = [];
@@ -4882,7 +6925,7 @@ function renderDuesView() {
   students.forEach(s => { if (s.department && !deptNames.includes(s.department)) deptNames.push(s.department); });
   const gradeNames = state.org.grades.filter(g => students.some(s => s.grade === g));
   students.forEach(s => { if (s.grade && !gradeNames.includes(s.grade)) gradeNames.push(s.grade); });
-  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.department} 담당` : '';
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
   const canPrev = month > DUES_START_MONTH;
   const rows = students.map(s => {
     const rec = duesRecordFor(s.id, month);
@@ -6013,6 +8056,7 @@ document.addEventListener('click', (e) => {
         break;
       }
       case 'open-staff': handleOpenStaff(el.dataset.id); break;
+      case 'org-zoom': state.orgZoom = el.dataset.mode === 'zoom' ? 'zoom' : 'fit'; render(); break;
       case 'go-students': handleGoAllStudents(); break;
       case 'list-grade': openListCtx({ type: 'grade', value: el.dataset.value, title: `${el.dataset.value} 학생`, subtitle: '학년별 탐색' }); break;
       case 'list-dept': openListCtx({ type: 'dept', value: el.dataset.value, title: `${el.dataset.value} 학생`, subtitle: '부서별 탐색' }); break;
@@ -6206,6 +8250,10 @@ window.addEventListener('hashchange', () => {
   if (!isGatePassed()) { showGate(); return; }
   if (state.token) routeFromHash();
   else showLogin();
+});
+
+window.addEventListener('resize', () => {
+  if (state.view === 'org') applyOrgChartScale();
 });
 
 /* =========================================================
