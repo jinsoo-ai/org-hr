@@ -35,9 +35,14 @@ var SHEET_STUDENTS = 'students';
 var SHEET_ATTENDANCE = 'attendance';
 var SHEET_ARCHIVES = 'archives';
 var SHEET_SCHEDULED = 'scheduled_placements';
+var SHEET_DUES = 'dues';
+var SHEET_CALENDAR = 'teacher_calendar';
+var SHEET_ROOMS = 'rooms';
+var SHEET_ROOM_BOOKINGS = 'room_bookings';
+var SHEET_CULTURE = 'culture_requests';
 
 var CONFIG_HEADERS = ['type', 'name', 'sort'];
-var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort'];
+var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort', 'can_manage_rooms', 'can_manage_culture'];
 var STUDENT_HEADERS = [
   'id', 'name', 'grade', 'department', 'school', 'birthdate', 'phone', 'club', 'photo_url',
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
@@ -62,6 +67,33 @@ var SCHEDULE_HEADERS = [
   'target_grade', 'target_department', 'archive_records', 'reset_scores', 'sync_attendance',
   'created_at', 'created_by', 'executed_at', 'executed_by', 'result_summary'
 ];
+/* dues: 학생별 월 회비 (2026-12부터 월 10,000원) */
+var DUES_HEADERS = ['id', 'student_id', 'month', 'amount', 'status', 'paid_date', 'memo', 'updated_by', 'updated_at'];
+/* teacher_calendar: 교사 일정 · 진행 활동 기록 (예정/완료) */
+var CALENDAR_HEADERS = [
+  'id', 'teacher_id', 'teacher_name', 'date', 'start_time', 'end_time', 'type', 'title',
+  'student_ids', 'student_names', 'memo', 'status', 'activity', 'completed_at', 'updated_by', 'updated_at'
+];
+/* rooms: 룸 목록 */
+var ROOM_HEADERS = ['id', 'name', 'capacity', 'location', 'memo', 'active', 'sort', 'updated_at'];
+/* room_bookings: 룸 대여 신청 · 승인/반려 */
+var ROOM_BOOKING_HEADERS = [
+  'id', 'room_id', 'room_name', 'date', 'start_time', 'end_time', 'purpose', 'department',
+  'applicant_id', 'applicant_name', 'memo', 'status', 'reject_reason', 'reviewed_by', 'reviewed_at', 'created_at', 'updated_at'
+];
+/* culture_requests: 문화부 협조 요청 · 상태 · 수정 지시 이력 */
+var CULTURE_HEADERS = ['id', 'title', 'desired_datetime', 'place', 'content', 'status', 'requester_id', 'requester_name', 'history', 'created_at', 'updated_by', 'updated_at'];
+var DUES_START_MONTH = '2026-12';
+var DUES_DEFAULT_AMOUNT = 10000;
+var DUES_STATUSES = ['완납', '미납', '면제'];
+var CAL_TYPES = ['말씀데이트', '심방', '상담', '자기개발', '개인업무', '기타'];
+var CAL_STUDENT_TYPES = ['말씀데이트', '심방', '상담'];
+var CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
+var CAL_STATUS_PLANNED = '예정';
+var CAL_STATUS_DONE = '완료';
+var CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+var ROOM_BOOKING_STATUSES = ['대기', '승인', '반려'];
+var CULTURE_STATUSES = ['요청', '수정요청', '진행중', '완료'];
 var ATT_START_DATE = '2026-12-01';
 var ATT_SERVICE_TYPES = ['주일', '수요'];
 var ATT_STATUSES = ['본예배', '당일 회관 교사대체', '이외 교사 대체', '영상', '결석'];
@@ -71,7 +103,7 @@ var SCORE_KEYS = [
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
-var TEXT_COLUMNS = ['birthdate', 'phone', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at'];
+var TEXT_COLUMNS = ['birthdate', 'phone', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime'];
 var ROLES = ['부장', '총무', '서무', '과장', '주교사', '교사'];
 var MANAGER_ROLES = ['부장', '총무', '서무', '과장'];
 var ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '주교사': 4, '교사': 5 };
@@ -84,14 +116,14 @@ var GATE_TOKEN_TTL_MS = 30 * 60 * 1000; /* 입장 통과 gateToken 유효시간:
 var DEMO_GRADES = ['1학년', '2학년', '3학년'];
 var DEMO_DEPARTMENTS = ['사랑부', '소망부'];
 var DEMO_STAFF = [
-  ['M01', '박정민', '부장',   '',      '',       1000, 1],
-  ['M02', '이수진', '총무',   '',      '',       1001, 2],
-  ['M03', '김은혜', '서무',   '',      '',       1002, 3],
-  ['M04', '최민수', '과장',   '',      '',       1003, 4],
-  ['M05', '정하늘', '주교사', '1학년', '',       1004, 5],
-  ['M06', '윤서연', '주교사', '2학년', '',       1005, 6],
-  ['M07', '한지민', '교사',   '',      '사랑부', 1006, 7],
-  ['M08', '오세훈', '교사',   '',      '소망부', 1007, 8]
+  ['M01', '박정민', '부장',   '',      '',       1000, 1, 0, 0],
+  ['M02', '이수진', '총무',   '',      '',       1001, 2, 0, 0],
+  ['M03', '김은혜', '서무',   '',      '',       1002, 3, 1, 1],
+  ['M04', '최민수', '과장',   '',      '',       1003, 4, 0, 0],
+  ['M05', '정하늘', '주교사', '1학년', '',       1004, 5, 0, 0],
+  ['M06', '윤서연', '주교사', '2학년', '',       1005, 6, 0, 0],
+  ['M07', '한지민', '교사',   '',      '사랑부', 1006, 7, 0, 0],
+  ['M08', '오세훈', '교사',   '',      '소망부', 1007, 8, 0, 0]
 ];
 var DEMO_STUDENTS = [
   ['S01', '김하은', '1학년', '사랑부', '천안중학교',     '2013-04-12', '010-2345-1101', '찬양동아리',     '',
@@ -162,6 +194,55 @@ var DEMO_ARCHIVES = [
 /* 샘플 예약 — 기본은 비어 있음 (데모에서도 같은 구조) */
 var DEMO_SCHEDULED = [];
 
+/* 2026년 12월 학생 회비 샘플 — app.js DEMO_SEED.dues와 동일 */
+var DEMO_DUES = [
+  ['D01', 'S01', '2026-12', 10000, '완납', '2026-12-06', '',             '한지민', '2026-12-06T12:00:00.000Z'],
+  ['D02', 'S02', '2026-12', 10000, '미납', '',            '다음 주 납부 예정', '한지민', '2026-12-06T12:01:00.000Z'],
+  ['D03', 'S03', '2026-12', 0,     '면제', '',            '형편상 면제',      '한지민', '2026-12-06T12:02:00.000Z'],
+  ['D04', 'S04', '2026-12', 10000, '완납', '2026-12-13', '',             '한지민', '2026-12-13T12:00:00.000Z'],
+  ['D05', 'S05', '2026-12', 10000, '완납', '2026-12-06', '',             '한지민', '2026-12-06T12:04:00.000Z'],
+  ['D06', 'S06', '2026-12', 10000, '미납', '',            '',             '오세훈', '2026-12-06T12:05:00.000Z']
+];
+
+/* 교사 캘린더 샘플 — app.js DEMO_SEED.teacherCalendar와 동일 (예정 빗금 + 완료 활성화) */
+var DEMO_CALENDAR = [
+  ['T01', 'M07', '한지민', '2026-12-12', '10:00', '11:00', '상담', '진로 고민 상담', 'S01', '김하은', '', '완료', '진로 고민 상담 — 간호·보건 계열 희망, 신앙 진로 기도제목 나눔', '2026-12-12T11:10:00.000Z', '한지민', '2026-12-12T11:10:00.000Z'],
+  ['T02', 'M07', '한지민', '2026-12-16', '17:00', '18:00', '말씀데이트', '말씀데이트 — 김하은', 'S01', '김하은', '주일 설교 본문 나눔 예정', '완료', '주일 설교(눅 2:8-20) 말씀 나눔 · QT 노트 확인, 기도제목 나눔', '2026-12-16T18:05:00.000Z', '한지민', '2026-12-16T18:05:00.000Z'],
+  ['T03', 'M07', '한지민', '2026-12-17', '19:00', '21:00', '자기개발', '성경 읽기 지도법 특강 수강', '', '', '온라인 특강', '예정', '', '', '한지민', '2026-12-15T09:00:00.000Z'],
+  ['T04', 'M07', '한지민', '2026-12-18', '16:30', '17:30', '상담', '학업 스트레스 상담', 'S02', '박준서', '', '완료', '시험 기간 학업 스트레스 상담 · 공부 계획 함께 세움, 기도제목 나눔', '2026-12-18T17:40:00.000Z', '한지민', '2026-12-18T17:40:00.000Z'],
+  ['T05', 'M07', '한지민', '2026-12-19', '14:00', '15:30', '심방', '최시우 가정 심방', 'S04', '최시우', '', '완료', '가정 심방 — 부모님과 신앙 대화, 가정 예배 회복 나눔', '2026-12-19T15:50:00.000Z', '한지민', '2026-12-19T15:50:00.000Z'],
+  ['T06', 'M07', '한지민', '2026-12-20', '13:00', '14:00', '말씀데이트', '말씀데이트 — 이채원', 'S03', '이채원', '주일 점심 후 만나기로 함', '예정', '', '', '한지민', '2026-12-19T20:00:00.000Z'],
+  ['T07', 'M07', '한지민', '2026-12-22', '17:00', '18:00', '상담', '진로 상담 — 이채원', 'S03', '이채원', '', '예정', '', '', '한지민', '2026-12-19T20:10:00.000Z'],
+  ['T08', 'M06', '윤서연', '2026-12-11', '15:00', '16:00', '심방', '최시우 가정 심방', 'S04', '최시우', '', '완료', '가정 심방 — 가족과 친밀한 대화, 주일 출석 격려', '2026-12-11T16:20:00.000Z', '윤서연', '2026-12-11T16:20:00.000Z'],
+  ['T09', 'M06', '윤서연', '2026-12-17', '16:00', '16:50', '상담', '리더십 고민 상담', 'S05', '한예린', '', '완료', '봉사동아리 리더 고민 상담 · 경청과 격려, 기도제목 나눔', '2026-12-17T17:00:00.000Z', '윤서연', '2026-12-17T17:00:00.000Z'],
+  ['T10', 'M08', '오세훈', '2026-12-15', '19:30', '20:30', '심방', '강도윤 가정 심방', 'S06', '강도윤', '', '완료', '가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔', '2026-12-15T20:50:00.000Z', '오세훈', '2026-12-15T20:50:00.000Z']
+];
+
+/* 룸 목록 샘플 — 마지막 1개는 비활성 */
+var DEMO_ROOMS = [
+  ['R01', '1층 대예배실', 250, '본관 1층', '음향 · 빔프로젝터 완비', true, 1, '2026-12-01T00:00:00.000Z'],
+  ['R02', '2층 소예배실', 60,  '본관 2층', '피아노 · 마이크 있음', true, 2, '2026-12-01T00:00:00.000Z'],
+  ['R03', '3층 세미나실 A', 24, '본관 3층', '화이트보드 · TV', true, 3, '2026-12-01T00:00:00.000Z'],
+  ['R04', '지하 미디어실', 12,  '지하 1층', '녹음 장비 — 승인 후 사용', true, 4, '2026-12-01T00:00:00.000Z'],
+  ['R05', '구관 유년부실', 20,  '구관 2층', '리모델링으로 사용 중지', false, 5, '2026-12-01T00:00:00.000Z']
+];
+
+/* 룸 대여 신청 샘플 */
+var DEMO_ROOM_BOOKINGS = [
+  ['B01', 'R02', '2층 소예배실', '2026-12-20', '13:00', '15:00', '학생부 연합 찬양 연습', '사랑부', 'M07', '한지민', '마이크 2개 필요', '승인', '', '김은혜', '2026-12-17T10:00:00.000Z', '2026-12-16T09:00:00.000Z', '2026-12-17T10:00:00.000Z'],
+  ['B02', 'R03', '3층 세미나실 A', '2026-12-21', '18:00', '20:00', '주교사 회의', '', 'M05', '정하늘', '', '대기', '', '', '', '2026-12-18T09:00:00.000Z', '2026-12-18T09:00:00.000Z'],
+  ['B03', 'R02', '2층 소예배실', '2026-12-22', '10:00', '12:00', '학부모 간담회', '소망부', 'M08', '오세훈', '', '반려', '같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.', '김은혜', '2026-12-18T14:00:00.000Z', '2026-12-18T11:00:00.000Z', '2026-12-18T14:00:00.000Z'],
+  ['B04', 'R01', '1층 대예배실', '2026-12-27', '09:00', '12:00', '송년 감사주일 예배', '', 'M03', '김은혜', '음향팀 08:30 사전 점검', '승인', '', '김은혜', '2026-12-19T09:00:00.000Z', '2026-12-18T16:00:00.000Z', '2026-12-19T09:00:00.000Z']
+];
+
+/* 문화부 협조 요청 샘플 */
+var DEMO_CULTURE = [
+  ['C01', '송년 감사영상 제작 협조', '2026-12-27 10:00', '본당 1층 대예배실 · 송년감사주일', '학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.', '요청', 'M07', '한지민', '[]', '2026-12-18T09:30:00.000Z', '한지민', '2026-12-18T09:30:00.000Z'],
+  ['C02', '성탄 축하 카드 디자인 · 인쇄', '2026-12-22 12:00', '각 부서 · 성탄주일', '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', '수정요청', 'M06', '윤서연', JSON.stringify([{ at: '2026-12-18T13:20:00.000Z', by: '김은혜', note: '카드 문구를 교회 표준 인사 문구로 통일해 주세요.' }]), '2026-12-17T10:00:00.000Z', '김은혜', '2026-12-18T13:20:00.000Z'],
+  ['C03', '주일 찬양팀 악보 복사', '2026-12-20 08:00', '본당 1층 · 주일예배', '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', '진행중', 'M07', '한지민', JSON.stringify([{ at: '2026-12-18T15:00:00.000Z', by: '김은혜', note: '악보 복사 진행 중입니다.' }]), '2026-12-17T14:00:00.000Z', '김은혜', '2026-12-18T15:00:00.000Z'],
+  ['C04', '수요예배 PPT 제작', '2026-12-16 19:00', '본당 1층 · 수요예배', '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', '완료', 'M08', '오세훈', JSON.stringify([{ at: '2026-12-15T18:00:00.000Z', by: '김은혜', note: 'PPT 제작 완료하여 공유드렸습니다.' }]), '2026-12-14T09:00:00.000Z', '김은혜', '2026-12-16T09:00:00.000Z']
+];
+
 /* =========================================================
  *  1. 스프레드시트 메뉴 · 초기 설정
  * ========================================================= */
@@ -201,6 +282,11 @@ function setupDemoSheets() {
   writeSheet_(ss, SHEET_ATTENDANCE, ATTENDANCE_HEADERS, DEMO_ATTENDANCE);
   writeSheet_(ss, SHEET_ARCHIVES, ARCHIVE_HEADERS, DEMO_ARCHIVES);
   writeSheet_(ss, SHEET_SCHEDULED, SCHEDULE_HEADERS, DEMO_SCHEDULED);
+  writeSheet_(ss, SHEET_DUES, DUES_HEADERS, DEMO_DUES);
+  writeSheet_(ss, SHEET_CALENDAR, CALENDAR_HEADERS, DEMO_CALENDAR);
+  writeSheet_(ss, SHEET_ROOMS, ROOM_HEADERS, DEMO_ROOMS);
+  writeSheet_(ss, SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS, DEMO_ROOM_BOOKINGS);
+  writeSheet_(ss, SHEET_CULTURE, CULTURE_HEADERS, DEMO_CULTURE);
   /* 매일 00:05 자동 실행 트리거 등록 (중복 방지) — 실패해도 setup은 계속 */
   try { ensurePlacementTrigger_(); } catch (e) {}
   /* 생년월일·전화번호·PIN·수정시각·출결 날짜 열은 텍스트 서식으로 유지 */
@@ -210,17 +296,23 @@ function setupDemoSheets() {
     formatTextColumns_(ss.getSheetByName(SHEET_ATTENDANCE), ATTENDANCE_HEADERS, 2000);
     formatTextColumns_(ss.getSheetByName(SHEET_ARCHIVES), ARCHIVE_HEADERS, 500);
     formatTextColumns_(ss.getSheetByName(SHEET_SCHEDULED), SCHEDULE_HEADERS, 500);
+    formatTextColumns_(ss.getSheetByName(SHEET_DUES), DUES_HEADERS, 2000);
+    formatTextColumns_(ss.getSheetByName(SHEET_CALENDAR), CALENDAR_HEADERS, 1000);
+    formatTextColumns_(ss.getSheetByName(SHEET_ROOMS), ROOM_HEADERS, 200);
+    formatTextColumns_(ss.getSheetByName(SHEET_ROOM_BOOKINGS), ROOM_BOOKING_HEADERS, 1000);
+    formatTextColumns_(ss.getSheetByName(SHEET_CULTURE), CULTURE_HEADERS, 1000);
   } catch (e) {}
   /* 웹 입구 잠금 비밀번호: 아직 없으면 기본값 1234를 스크립트 속성에 등록 (기존 값은 유지) */
   try {
     var gp = PropertiesService.getScriptProperties();
     if (!gp.getProperty(GATE_PASSWORD_PROP)) gp.setProperty(GATE_PASSWORD_PROP, GATE_DEFAULT_PASSWORD);
   } catch (e) {}
-  var msg = '시트 6개(config_org, staff, students, attendance, archives, scheduled_placements)와 테스트 데이터를 준비했습니다.\n'
+  var msg = '시트 11개(config_org, staff, students, attendance, archives, scheduled_placements, dues, teacher_calendar, rooms, room_bookings, culture_requests)와 테스트 데이터를 준비했습니다.\n'
     + '- 서무 테스트 계정: 김은혜 / PIN 1002\n'
     + '- 교사 테스트 계정: 한지민(사랑부) / PIN 1006, 오세훈(소망부) / PIN 1007\n'
     + '- 주일·수요예배 출결: 2026-12-02 ~ 2026-12-16 샘플 데이터\n'
     + '- 이전 학년 아카이브: 최시우(S04) 1학년 시절 샘플 1건\n'
+    + '- 회비(2026-12)·교사 캘린더·룸/룸 대여 신청·문화부 협조 요청 샘플 포함\n'
     + '- 조직 배치 예약 자동 실행 트리거(매일 00:05, runScheduledPlacements) 등록\n'
     + '- 웹 입장 비밀번호: ' + getGatePassword_() + ' (스크립트 속성 ' + GATE_PASSWORD_PROP + ', 서무가 관리 → 보안 설정에서 변경 가능)\n'
     + '이제 [배포 → 새 배포 → 웹 앱]으로 배포하고 URL을 웹앱의 시트 연동 설정에 입력하세요.';
@@ -304,6 +396,17 @@ function doPost(e) {
       case 'schedulePlacement': result = apiSchedulePlacement_(body); break;
       case 'cancelScheduledPlacement': result = apiCancelScheduledPlacement_(body); break;
       case 'runScheduledPlacement': result = apiRunScheduledPlacement_(body); break;
+      case 'saveDues': result = apiSaveDues_(body); break;
+      case 'saveCalendarEvent': result = apiSaveCalendarEvent_(body); break;
+      case 'deleteCalendarEvent': result = apiDeleteCalendarEvent_(body); break;
+      case 'saveRoom': result = apiSaveRoom_(body); break;
+      case 'deleteRoom': result = apiDeleteRoom_(body); break;
+      case 'saveRoomBooking': result = apiSaveRoomBooking_(body); break;
+      case 'reviewRoomBooking': result = apiReviewRoomBooking_(body); break;
+      case 'saveCultureRequest': result = apiSaveCultureRequest_(body); break;
+      case 'deleteCultureRequest': result = apiDeleteCultureRequest_(body); break;
+      case 'reviewCultureRequest': result = apiReviewCultureRequest_(body); break;
+      case 'saveStaffPermissions': result = apiSaveStaffPermissions_(body); break;
       default: return json_({ ok: false, error: 'unknown_action', message: '지원하지 않는 요청입니다: ' + action });
     }
     return json_(result);
@@ -590,7 +693,9 @@ function readStaff_() {
       grade: String(o.grade || '').trim(),
       department: String(o.department || '').trim(),
       pin: (o.pin instanceof Date) ? '' : String(o.pin === null || o.pin === undefined ? '' : o.pin).trim(),
-      sort: Number(o.sort) || 0
+      sort: Number(o.sort) || 0,
+      can_manage_rooms: toBool_(o.can_manage_rooms),
+      can_manage_culture: toBool_(o.can_manage_culture)
     };
     if (s.id || s.name) out.push(s);
   });
@@ -789,6 +894,21 @@ function ensureColumn_(sheetName, headerName) {
   return col;
 }
 
+/* 시트가 없으면 헤더와 함께 새로 만든다 (기존 스프레드시트 호환) */
+function ensureSheet_(sheetName, headers) {
+  var ss = getSpreadsheet_();
+  var sh = ss.getSheetByName(sheetName);
+  if (!sh) {
+    sh = ss.insertSheet(sheetName);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    try { sh.getRange(1, 1, 1, headers.length).setFontWeight('bold'); } catch (e) {}
+    try { sh.getRange(1, 1, 1, headers.length).setBackground('#1e3a8a'); } catch (e) {}
+    try { sh.getRange(1, 1, 1, headers.length).setFontColor('#ffffff'); } catch (e) {}
+    try { sh.setFrozenRows(1); } catch (e) {}
+  }
+  return sh;
+}
+
 function deleteAttendanceForStudent_(studentId) {
   var sh = getSpreadsheet_().getSheetByName(SHEET_ATTENDANCE);
   if (!sh) return;
@@ -798,9 +918,22 @@ function deleteAttendanceForStudent_(studentId) {
   }
 }
 
+function deleteDuesForStudent_(studentId) {
+  var sh = getSpreadsheet_().getSheetByName(SHEET_DUES);
+  if (!sh) return;
+  var rows = readDues_();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].student_id === studentId) sh.deleteRow(rows[i]._row);
+  }
+}
+
 /* ---------- 공개 형태(권한 통과 후) ---------- */
 function publicStaff_(s) {
-  return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0 };
+  return {
+    id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
+    can_manage_rooms: s.role === '서무' || s.can_manage_rooms === true,
+    can_manage_culture: s.role === '서무' || s.can_manage_culture === true
+  };
 }
 
 function publicStudent_(s) {
@@ -829,9 +962,201 @@ function canView_(staff, s) {
 function canEdit_(staff, s) { return canView_(staff, s); }
 function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장 이상·서무 */
 function isAdmin_(staff) { return !!staff && staff.role === '서무'; }
+function canManageRooms_(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_rooms === true); }
+function canManageCulture_(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_culture === true); }
 
 function sortStaffPublic_(a, b) {
   return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
+}
+
+/* =========================================================
+ *  5-1. 회비 · 교사 캘린더 · 룸 · 문화부 협조 읽기/공개 형태
+ * ========================================================= */
+function readDues_() {
+  ensureSheet_(SHEET_DUES, DUES_HEADERS);
+  var t = readObjects_(SHEET_DUES, DUES_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var r = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      student_id: String(o.student_id || '').trim(),
+      month: cellText_(o.month),
+      amount: Number(o.amount) || 0,
+      status: String(o.status || '').trim(),
+      paid_date: cellText_(o.paid_date),
+      memo: String(o.memo || '').trim(),
+      updated_by: String(o.updated_by || '').trim(),
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (r.id || r.student_id || r.month) out.push(r);
+  });
+  return out;
+}
+function publicDues_(r) {
+  return { id: r.id, student_id: r.student_id, month: r.month, amount: Number(r.amount) || 0, status: r.status, paid_date: r.paid_date || '', memo: r.memo || '', updated_by: r.updated_by || '', updated_at: r.updated_at || '' };
+}
+
+function splitCsv_(v) {
+  return String(v === null || v === undefined ? '' : v).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x !== ''; });
+}
+function readCalendar_() {
+  ensureSheet_(SHEET_CALENDAR, CALENDAR_HEADERS);
+  var t = readObjects_(SHEET_CALENDAR, CALENDAR_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var ev = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      teacher_id: String(o.teacher_id || '').trim(),
+      teacher_name: String(o.teacher_name || '').trim(),
+      date: cellText_(o.date),
+      start_time: cellText_(o.start_time),
+      end_time: cellText_(o.end_time),
+      type: String(o.type || '').trim(),
+      title: String(o.title || '').trim(),
+      student_ids: splitCsv_(o.student_ids),
+      student_names: splitCsv_(o.student_names),
+      memo: String(o.memo || '').trim(),
+      status: String(o.status || CAL_STATUS_PLANNED).trim(),
+      activity: String(o.activity || '').trim(),
+      completed_at: dateTimeText_(o.completed_at),
+      updated_by: String(o.updated_by || '').trim(),
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (ev.id || ev.teacher_id || ev.date) out.push(ev);
+  });
+  return out;
+}
+function publicCalendar_(ev) {
+  return {
+    id: ev.id, teacher_id: ev.teacher_id, teacher_name: ev.teacher_name,
+    date: ev.date, start_time: ev.start_time || '', end_time: ev.end_time || '',
+    type: ev.type, title: ev.title,
+    student_ids: ev.student_ids || [], student_names: ev.student_names || [],
+    memo: ev.memo || '', status: ev.status, activity: ev.activity || '',
+    completed_at: ev.completed_at || '', updated_by: ev.updated_by || '', updated_at: ev.updated_at || ''
+  };
+}
+function calendarEventVisibleFor_(me, ev, students, staffList) {
+  if (!me || !ev) return false;
+  if (isManagerRole_(me.role)) return true;
+  if (ev.teacher_id === me.id) return true;
+  var ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+  var byId = {};
+  (students || []).forEach(function (s) { byId[s.id] = s; });
+  if (me.role === '주교사') {
+    if (me.grade && ids.some(function (id) { return byId[id] && byId[id].grade === me.grade; })) return true;
+    var teacher = null;
+    (staffList || []).forEach(function (x) { if (x.id === ev.teacher_id) teacher = x; });
+    if (teacher && teacher.role === '주교사' && teacher.grade === me.grade) return true;
+    if (teacher && teacher.role === '교사' && teacher.department) {
+      return (students || []).some(function (s) { return s.grade === me.grade && s.department === teacher.department; });
+    }
+    return false;
+  }
+  if (me.role === '교사') {
+    return !!me.department && ids.some(function (id) { return byId[id] && byId[id].department === me.department; });
+  }
+  return false;
+}
+function visibleCalendar_(me) {
+  var students = readStudents_();
+  var staffList = readStaff_();
+  return readCalendar_()
+    .filter(function (ev) { return calendarEventVisibleFor_(me, ev, students, staffList); })
+    .map(publicCalendar_)
+    .sort(function (a, b) { return String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))); });
+}
+
+function readRooms_() {
+  ensureSheet_(SHEET_ROOMS, ROOM_HEADERS);
+  var t = readObjects_(SHEET_ROOMS, ROOM_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var r = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      name: String(o.name || '').trim(),
+      capacity: Number(o.capacity) || 0,
+      location: String(o.location || '').trim(),
+      memo: String(o.memo || '').trim(),
+      active: toBool_(o.active),
+      sort: Number(o.sort) || 0,
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (r.id || r.name) out.push(r);
+  });
+  out.sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko'); });
+  return out;
+}
+function publicRoom_(r) {
+  return { id: r.id, name: r.name, capacity: Number(r.capacity) || 0, location: r.location || '', memo: r.memo || '', active: !!r.active, sort: Number(r.sort) || 0, updated_at: r.updated_at || '' };
+}
+
+function readRoomBookings_() {
+  ensureSheet_(SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS);
+  var t = readObjects_(SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var b = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      room_id: String(o.room_id || '').trim(),
+      room_name: String(o.room_name || '').trim(),
+      date: cellText_(o.date),
+      start_time: cellText_(o.start_time),
+      end_time: cellText_(o.end_time),
+      purpose: String(o.purpose || '').trim(),
+      department: String(o.department || '').trim(),
+      applicant_id: String(o.applicant_id || '').trim(),
+      applicant_name: String(o.applicant_name || '').trim(),
+      memo: String(o.memo || '').trim(),
+      status: String(o.status || '대기').trim(),
+      reject_reason: String(o.reject_reason || '').trim(),
+      reviewed_by: String(o.reviewed_by || '').trim(),
+      reviewed_at: dateTimeText_(o.reviewed_at),
+      created_at: dateTimeText_(o.created_at),
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (b.id || b.room_id || b.purpose) out.push(b);
+  });
+  out.sort(function (a, b) { return String(a.date + ' ' + a.start_time).localeCompare(String(b.date + ' ' + b.start_time)); });
+  return out;
+}
+function publicRoomBooking_(b) {
+  return { id: b.id, room_id: b.room_id, room_name: b.room_name, date: b.date, start_time: b.start_time, end_time: b.end_time, purpose: b.purpose, department: b.department || '', applicant_id: b.applicant_id || '', applicant_name: b.applicant_name || '', memo: b.memo || '', status: b.status, reject_reason: b.reject_reason || '', reviewed_by: b.reviewed_by || '', reviewed_at: b.reviewed_at || '', created_at: b.created_at || '', updated_at: b.updated_at || '' };
+}
+
+function readCultureRequests_() {
+  ensureSheet_(SHEET_CULTURE, CULTURE_HEADERS);
+  var t = readObjects_(SHEET_CULTURE, CULTURE_HEADERS);
+  var out = [];
+  t.rows.forEach(function (o) {
+    var hist = parseJson_(o.history, []);
+    if (!Array.isArray(hist)) hist = [];
+    var c = {
+      _row: o._row,
+      id: String(o.id || '').trim(),
+      title: String(o.title || '').trim(),
+      desired_datetime: cellText_(o.desired_datetime),
+      place: String(o.place || '').trim(),
+      content: String(o.content || '').trim(),
+      status: String(o.status || '요청').trim(),
+      requester_id: String(o.requester_id || '').trim(),
+      requester_name: String(o.requester_name || '').trim(),
+      history: hist,
+      created_at: dateTimeText_(o.created_at),
+      updated_by: String(o.updated_by || '').trim(),
+      updated_at: dateTimeText_(o.updated_at)
+    };
+    if (c.id || c.title) out.push(c);
+  });
+  out.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+  return out;
+}
+function publicCulture_(c) {
+  return { id: c.id, title: c.title, desired_datetime: c.desired_datetime, place: c.place || '', content: c.content, status: c.status, requester_id: c.requester_id, requester_name: c.requester_name, history: c.history || [], created_at: c.created_at || '', updated_by: c.updated_by || '', updated_at: c.updated_at || '' };
 }
 
 function buildData_(me, token) {
@@ -852,7 +1177,12 @@ function buildData_(me, token) {
     staff: staff,
     students: students,
     attendance: visibleAttendance_(me),
-    archives: archives
+    archives: archives,
+    dues: readDues_().filter(function (d) { return !!visibleStudentIds[d.student_id]; }).map(publicDues_),
+    teacherCalendar: visibleCalendar_(me),
+    rooms: readRooms_().map(publicRoom_),
+    roomBookings: readRoomBookings_().map(publicRoomBooking_),
+    cultureRequests: readCultureRequests_().map(publicCulture_)
   };
   /* 예약된 조직 배치 목록은 서무에게만 포함 */
   if (isAdmin_(me)) out.scheduledPlacements = readScheduledPlacements_();
@@ -974,6 +1304,7 @@ function apiDeleteStudent_(body) {
       t.sheet.deleteRow(s._row);
       deleteAttendanceForStudent_(s.id);   /* 삭제한 학생의 출결 기록 정리 */
       deleteArchivesForStudent_(s.id);     /* 삭제한 학생의 아카이브 기록 정리 */
+      deleteDuesForStudent_(s.id);         /* 삭제한 학생의 회비 기록 정리 */
       return { ok: true, id: id };
     }
   }
@@ -1666,7 +1997,11 @@ function apiSaveStaff_(body) {
     if (adminCount <= 1) fail_('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
   }
 
-  var data = { name: name, role: role, grade: grade, department: department, pin: pin };
+  var data = {
+    name: name, role: role, grade: grade, department: department, pin: pin,
+    can_manage_rooms: existing ? (existing.can_manage_rooms ? 1 : 0) : (role === '서무' ? 1 : 0),
+    can_manage_culture: existing ? (existing.can_manage_culture ? 1 : 0) : (role === '서무' ? 1 : 0)
+  };
   if (existing) {
     data.id = existing.id;
     data.sort = existing.sort;
@@ -1767,6 +2102,366 @@ function apiSaveAttendance_(body) {
     appendRowObject_(SHEET_ATTENDANCE, ATTENDANCE_HEADERS, data);
   }
   return { ok: true, record: publicAttendance_(data), attendance: visibleAttendance_(me) };
+}
+
+/* =========================================================
+ *  6-2. 회비 관리 (2026-12부터 월 10,000원)
+ * ========================================================= */
+function isValidMonth_(m) {
+  return /^\d{4}-\d{2}$/.test(String(m || '')) && Number(String(m).slice(5, 7)) >= 1 && Number(String(m).slice(5, 7)) <= 12;
+}
+
+function apiSaveDues_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.dues || {};
+  var sid = String(input.student_id || '').trim();
+  var students = readStudents_();
+  var target = null;
+  for (var i = 0; i < students.length; i++) { if (students[i].id === sid) { target = students[i]; break; } }
+  if (!target) fail_('not_found', '학생 정보를 찾을 수 없습니다.');
+  if (!canEdit_(me, target)) fail_('forbidden', '이 학생의 회비에 대한 접근 권한이 없습니다.');
+  var month = String(input.month || '').trim();
+  if (!isValidMonth_(month)) fail_('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
+  if (month < DUES_START_MONTH) fail_('bad_request', '회비 관리는 2026년 12월부터 기록할 수 있습니다.');
+  var status = String(input.status || '').trim();
+  if (DUES_STATUSES.indexOf(status) < 0) fail_('bad_request', '납부 상태는 완납·미납·면제 중 하나여야 합니다.');
+  var hasAmount = input.amount !== undefined && input.amount !== null && input.amount !== '';
+  var amount = hasAmount ? Number(input.amount) : DUES_DEFAULT_AMOUNT;
+  if (!isFinite(amount) || Math.floor(amount) !== amount || amount < 0 || amount > 100000000) fail_('bad_request', '납부 금액은 0원 이상의 정수로 입력해 주세요.');
+  if (status === '면제') amount = 0;
+  var paid_date = cellText_(input.paid_date);
+  if (paid_date && !/^\d{4}-\d{2}-\d{2}$/.test(paid_date)) fail_('bad_request', '납부일은 YYYY-MM-DD 형식으로 입력해 주세요.');
+  var memo = String(input.memo || '').trim();
+  if (memo.length > 200) fail_('bad_request', '메모는 200자 이하로 입력해 주세요.');
+  var rows = readDues_();
+  var existing = null;
+  for (var k = 0; k < rows.length; k++) { if (rows[k].student_id === sid && rows[k].month === month) { existing = rows[k]; break; } }
+  var now = new Date().toISOString();
+  var data = {
+    id: existing ? existing.id : genId_('D'), student_id: sid, month: month, amount: amount, status: status,
+    paid_date: paid_date, memo: memo, updated_by: me.name, updated_at: now
+  };
+  if (existing) updateRowObject_(SHEET_DUES, DUES_HEADERS, existing._row, data);
+  else appendRowObject_(SHEET_DUES, DUES_HEADERS, data);
+  var out = buildData_(me, body.token);
+  out.savedDuesId = data.id;
+  return out;
+}
+
+/* =========================================================
+ *  6-3. 교사 캘린더 · 활동 기록 (학생 프로필 활동 이력 자동 저장)
+ * ========================================================= */
+function apiSaveCalendarEvent_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.event || {};
+  var students = readStudents_();
+  var id = String(input.id || '').trim();
+  var rows = readCalendar_();
+  var existing = null;
+  for (var i = 0; i < rows.length; i++) { if (id && rows[i].id === id) { existing = rows[i]; break; } }
+  if (id && !existing) fail_('not_found', '일정을 찾을 수 없습니다.');
+  if (existing && existing.teacher_id !== me.id) fail_('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+  var date = String(input.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+  var type = String(input.type || '').trim();
+  if (CAL_TYPES.indexOf(type) < 0) fail_('bad_request', '일정 유형이 올바르지 않습니다.');
+  var title = String(input.title || '').trim() || type;
+  if (title.length > 60) fail_('bad_request', '제목은 60자 이하로 입력해 주세요.');
+  var hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  var start_time = String(input.start_time || '').trim();
+  var end_time = String(input.end_time || '').trim();
+  if (start_time && !hhmm.test(start_time)) fail_('bad_request', '시작 시간은 HH:MM 형식으로 입력해 주세요.');
+  if (end_time && !hhmm.test(end_time)) fail_('bad_request', '종료 시간은 HH:MM 형식으로 입력해 주세요.');
+  if (start_time && end_time && end_time <= start_time) fail_('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
+  var status = String(input.status || CAL_STATUS_PLANNED).trim();
+  if (CAL_STATUSES.indexOf(status) < 0) fail_('bad_request', '진행 상태가 올바르지 않습니다.');
+  var activity = String(input.activity || '').trim();
+  if (status === CAL_STATUS_DONE && !activity) fail_('bad_request', '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
+  if (activity.length > 1000) fail_('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
+  var memo = String(input.memo || '').trim();
+  if (memo.length > 300) fail_('bad_request', '메모는 300자 이하로 입력해 주세요.');
+  var studentIds = [];
+  var studentNames = [];
+  if (CAL_STUDENT_TYPES.indexOf(type) >= 0 && Array.isArray(input.student_ids)) {
+    input.student_ids.forEach(function (v) {
+      var sid = String(v || '').trim();
+      if (!sid || studentIds.indexOf(sid) >= 0) return;
+      var st = null;
+      for (var j = 0; j < students.length; j++) { if (students[j].id === sid) { st = students[j]; break; } }
+      if (!st) fail_('not_found', '대상 학생 정보를 찾을 수 없습니다.');
+      if (!canView_(me, st)) fail_('forbidden', '담당 범위 밖 학생은 일정에 연결할 수 없습니다.');
+      studentIds.push(sid); studentNames.push(st.name);
+    });
+  }
+  var now = new Date().toISOString();
+  var completedAt = existing ? (existing.completed_at || '') : '';
+  if (status === CAL_STATUS_DONE) { if (!completedAt) completedAt = now; } else completedAt = '';
+  var data = {
+    id: existing ? existing.id : genId_('T'),
+    teacher_id: existing ? existing.teacher_id : me.id,
+    teacher_name: existing ? existing.teacher_name : me.name,
+    date: date, start_time: start_time, end_time: end_time, type: type, title: title,
+    student_ids: studentIds.join(','), student_names: studentNames.join(','),
+    memo: memo, status: status, activity: activity, completed_at: completedAt,
+    updated_by: me.name, updated_at: now
+  };
+  if (existing) updateRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, existing._row, data);
+  else appendRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, data);
+  var out = buildData_(me, body.token);
+  out.savedEventId = data.id;
+  return out;
+}
+
+function apiDeleteCalendarEvent_(body) {
+  var me = verifyToken_(body.token);
+  var id = String(body.id || '').trim();
+  var rows = readCalendar_();
+  var target = null;
+  for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { target = rows[i]; break; } }
+  if (!target) fail_('not_found', '일정을 찾을 수 없습니다.');
+  if (target.teacher_id !== me.id) fail_('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+  getSpreadsheet_().getSheetByName(SHEET_CALENDAR).deleteRow(target._row);
+  return buildData_(me, body.token);
+}
+
+/* =========================================================
+ *  6-4. 룸 관리 · 룸 대여 신청 (승인/반려)
+ * ========================================================= */
+function timeToMin_(t) {
+  var m = /^(\d{2}):(\d{2})$/.exec(String(t || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+function roomBookingConflict_(bookings, roomId, date, start, end) {
+  var s = timeToMin_(start), e = timeToMin_(end);
+  for (var i = 0; i < bookings.length; i++) {
+    var b = bookings[i];
+    if (b.room_id !== roomId || b.date !== date || b.status === '반려') continue;
+    if (timeToMin_(b.start_time) < e && s < timeToMin_(b.end_time)) return b;
+  }
+  return null;
+}
+
+function apiSaveRoom_(body) {
+  var me = verifyToken_(body.token);
+  if (!canManageRooms_(me)) fail_('forbidden', '룸 관리 권한이 없습니다. 서무 또는 룸 관리 권한자만 룸을 관리할 수 있습니다.');
+  var input = body.room || {};
+  var id = String(input.id || '').trim();
+  var rows = readRooms_();
+  var existing = null;
+  for (var i = 0; i < rows.length; i++) { if (id && rows[i].id === id) { existing = rows[i]; break; } }
+  if (id && !existing) fail_('not_found', '룸 정보를 찾을 수 없습니다.');
+  var name = String(input.name || '').trim();
+  if (!name) fail_('bad_request', '룸 이름을 입력해 주세요.');
+  if (name.length > 40) fail_('bad_request', '룸 이름은 40자 이하로 입력해 주세요.');
+  for (var k = 0; k < rows.length; k++) {
+    if (rows[k].name === name && (!existing || rows[k].id !== existing.id)) fail_('duplicate', "'" + name + "' 룸은 이미 등록되어 있습니다.");
+  }
+  var capRaw = input.capacity;
+  var cap = Number(capRaw === '' || capRaw === undefined || capRaw === null ? 0 : capRaw);
+  if (!isFinite(cap) || Math.floor(cap) !== cap || cap < 0 || cap > 10000) fail_('bad_request', '수용인원은 0 이상의 정수로 입력해 주세요.');
+  var location = String(input.location || '').trim();
+  var memo = String(input.memo || '').trim();
+  if (location.length > 60) fail_('bad_request', '위치/비고는 60자 이하로 입력해 주세요.');
+  if (memo.length > 200) fail_('bad_request', '메모는 200자 이하로 입력해 주세요.');
+  var active = !(input.active === false || input.active === 'false' || input.active === 0 || input.active === '0');
+  var now = new Date().toISOString();
+  var sort = existing ? existing.sort : 0;
+  if (!existing) { rows.forEach(function (r) { sort = Math.max(sort, Number(r.sort) || 0); }); sort = sort + 1; }
+  var data = { id: existing ? existing.id : genId_('R'), name: name, capacity: cap, location: location, memo: memo, active: active, sort: sort, updated_at: now };
+  if (existing) updateRowObject_(SHEET_ROOMS, ROOM_HEADERS, existing._row, data);
+  else appendRowObject_(SHEET_ROOMS, ROOM_HEADERS, data);
+  var out = buildData_(me, body.token);
+  out.savedRoomId = data.id;
+  return out;
+}
+
+function apiDeleteRoom_(body) {
+  var me = verifyToken_(body.token);
+  if (!canManageRooms_(me)) fail_('forbidden', '룸 관리 권한이 없습니다. 서무 또는 룸 관리 권한자만 룸을 관리할 수 있습니다.');
+  var id = String(body.id || '').trim();
+  var rows = readRooms_();
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].id === id) {
+      getSpreadsheet_().getSheetByName(SHEET_ROOMS).deleteRow(rows[i]._row);
+      return buildData_(me, body.token);
+    }
+  }
+  fail_('not_found', '룸 정보를 찾을 수 없습니다.');
+}
+
+function apiSaveRoomBooking_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.booking || {};
+  var roomId = String(input.room_id || '').trim();
+  var rooms = readRooms_();
+  var room = null;
+  for (var i = 0; i < rooms.length; i++) { if (rooms[i].id === roomId) { room = rooms[i]; break; } }
+  if (!room) fail_('not_found', '선택한 룸을 찾을 수 없습니다.');
+  if (room.active === false) fail_('bad_request', '현재 사용 중지된 룸입니다. 다른 룸을 선택해 주세요.');
+  var date = String(input.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '대여 날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+  var hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  var start_time = String(input.start_time || '').trim();
+  var end_time = String(input.end_time || '').trim();
+  if (!hhmm.test(start_time) || !hhmm.test(end_time)) fail_('bad_request', '시작·종료 시간을 HH:MM 형식으로 입력해 주세요.');
+  if (end_time <= start_time) fail_('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
+  var purpose = String(input.purpose || '').trim();
+  if (!purpose) fail_('bad_request', '사용 목적을 입력해 주세요.');
+  if (purpose.length > 80) fail_('bad_request', '사용 목적은 80자 이하로 입력해 주세요.');
+  var department = String(input.department || '').trim();
+  if (department.length > 30) fail_('bad_request', '부서명은 30자 이하로 입력해 주세요.');
+  var memo = String(input.memo || '').trim();
+  if (memo.length > 200) fail_('bad_request', '메모는 200자 이하로 입력해 주세요.');
+  var bookings = readRoomBookings_();
+  var conflict = roomBookingConflict_(bookings, roomId, date, start_time, end_time);
+  if (conflict) fail_('conflict', '같은 시간에 이미 예약(신청)이 있습니다: ' + conflict.start_time + '~' + conflict.end_time + ' ' + conflict.purpose + '(' + conflict.status + ')');
+  var now = new Date().toISOString();
+  var data = {
+    id: genId_('B'), room_id: roomId, room_name: room.name, date: date, start_time: start_time, end_time: end_time,
+    purpose: purpose, department: department, applicant_id: me.id, applicant_name: me.name, memo: memo,
+    status: '대기', reject_reason: '', reviewed_by: '', reviewed_at: '', created_at: now, updated_at: now
+  };
+  appendRowObject_(SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS, data);
+  var out = buildData_(me, body.token);
+  out.savedBookingId = data.id;
+  return out;
+}
+
+function apiReviewRoomBooking_(body) {
+  var me = verifyToken_(body.token);
+  if (!canManageRooms_(me)) fail_('forbidden', '룸 예약 승인·반려 권한이 없습니다. 서무 또는 룸 관리 권한자만 처리할 수 있습니다.');
+  var id = String(body.id || '').trim();
+  var bookings = readRoomBookings_();
+  var target = null;
+  for (var i = 0; i < bookings.length; i++) { if (bookings[i].id === id) { target = bookings[i]; break; } }
+  if (!target) fail_('not_found', '룸 대여 신청을 찾을 수 없습니다.');
+  if (target.status !== '대기') fail_('bad_request', '승인 대기 중인 신청만 처리할 수 있습니다.');
+  var decision = String(body.decision || '').trim();
+  var now = new Date().toISOString();
+  var nextStatus = '', rejectReason = '';
+  if (decision === 'approve') { nextStatus = '승인'; rejectReason = ''; }
+  else if (decision === 'reject') {
+    rejectReason = String(body.reason || '').trim();
+    if (!rejectReason) fail_('bad_request', '반려 사유를 입력해 주세요.');
+    if (rejectReason.length > 200) fail_('bad_request', '반려 사유는 200자 이하로 입력해 주세요.');
+    nextStatus = '반려';
+  } else fail_('bad_request', '지원하지 않는 처리입니다.');
+  target.status = nextStatus; target.reject_reason = rejectReason; target.reviewed_by = me.name; target.reviewed_at = now; target.updated_at = now;
+  updateRowObject_(SHEET_ROOM_BOOKINGS, ROOM_BOOKING_HEADERS, target._row, target);
+  return buildData_(me, body.token);
+}
+
+/* =========================================================
+ *  6-5. 문화부 협조 요청 (상태 · 수정 지시 이력)
+ * ========================================================= */
+function normalizeDateTimeText_(v) { return String(v || '').trim().replace('T', ' ').slice(0, 16); }
+function validateCultureInput_(input) {
+  var title = String(input.title || '').trim();
+  if (!title) fail_('bad_request', '제목을 입력해 주세요.');
+  if (title.length > 80) fail_('bad_request', '제목은 80자 이하로 입력해 주세요.');
+  var desired_datetime = normalizeDateTimeText_(input.desired_datetime);
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(desired_datetime)) fail_('bad_request', '희망 일시를 날짜와 시간으로 입력해 주세요.');
+  var place = String(input.place || '').trim();
+  if (place.length > 80) fail_('bad_request', '장소/행사는 80자 이하로 입력해 주세요.');
+  var content = String(input.content || '').trim();
+  if (!content) fail_('bad_request', '협조 요청 내용을 입력해 주세요.');
+  if (content.length > 1000) fail_('bad_request', '협조 요청 내용은 1000자 이하로 입력해 주세요.');
+  return { title: title, desired_datetime: desired_datetime, place: place, content: content };
+}
+
+function apiSaveCultureRequest_(body) {
+  var me = verifyToken_(body.token);
+  var input = body.request || {};
+  var id = String(input.id || '').trim();
+  var rows = readCultureRequests_();
+  var existing = null;
+  for (var i = 0; i < rows.length; i++) { if (id && rows[i].id === id) { existing = rows[i]; break; } }
+  if (id && !existing) fail_('not_found', '협조 요청을 찾을 수 없습니다.');
+  if (existing && existing.requester_id !== me.id && !canManageCulture_(me)) fail_('forbidden', '본인이 등록한 요청 또는 문화부 협조 관리 권한자만 수정할 수 있습니다.');
+  var data = validateCultureInput_(input);
+  var now = new Date().toISOString();
+  if (existing) {
+    var status = existing.status;
+    if (existing.requester_id === me.id && status === '수정요청') status = '요청';
+    existing.title = data.title; existing.desired_datetime = data.desired_datetime; existing.place = data.place; existing.content = data.content;
+    existing.status = status; existing.updated_by = me.name; existing.updated_at = now;
+    updateRowObject_(SHEET_CULTURE, CULTURE_HEADERS, existing._row, {
+      id: existing.id, title: existing.title, desired_datetime: existing.desired_datetime, place: existing.place, content: existing.content,
+      status: existing.status, requester_id: existing.requester_id, requester_name: existing.requester_name,
+      history: JSON.stringify(existing.history || []), created_at: existing.created_at, updated_by: existing.updated_by, updated_at: existing.updated_at
+    });
+    var out1 = buildData_(me, body.token); out1.savedCultureId = existing.id; return out1;
+  }
+  var req = {
+    id: genId_('C'), title: data.title, desired_datetime: data.desired_datetime, place: data.place, content: data.content,
+    status: '요청', requester_id: me.id, requester_name: me.name, history: [], created_at: now, updated_by: me.name, updated_at: now
+  };
+  appendRowObject_(SHEET_CULTURE, CULTURE_HEADERS, {
+    id: req.id, title: req.title, desired_datetime: req.desired_datetime, place: req.place, content: req.content,
+    status: req.status, requester_id: req.requester_id, requester_name: req.requester_name, history: '[]', created_at: req.created_at, updated_by: req.updated_by, updated_at: req.updated_at
+  });
+  var out2 = buildData_(me, body.token); out2.savedCultureId = req.id; return out2;
+}
+
+function apiDeleteCultureRequest_(body) {
+  var me = verifyToken_(body.token);
+  var id = String(body.id || '').trim();
+  var rows = readCultureRequests_();
+  var target = null;
+  for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { target = rows[i]; break; } }
+  if (!target) fail_('not_found', '협조 요청을 찾을 수 없습니다.');
+  if (target.requester_id !== me.id && !canManageCulture_(me)) fail_('forbidden', '본인이 등록한 요청 또는 문화부 협조 관리 권한자만 삭제할 수 있습니다.');
+  getSpreadsheet_().getSheetByName(SHEET_CULTURE).deleteRow(target._row);
+  return buildData_(me, body.token);
+}
+
+function apiReviewCultureRequest_(body) {
+  var me = verifyToken_(body.token);
+  if (!canManageCulture_(me)) fail_('forbidden', '문화부 협조 관리 권한이 없습니다. 서무 또는 문화부 협조 관리 권한자만 처리할 수 있습니다.');
+  var id = String(body.id || '').trim();
+  var rows = readCultureRequests_();
+  var target = null;
+  for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { target = rows[i]; break; } }
+  if (!target) fail_('not_found', '협조 요청을 찾을 수 없습니다.');
+  var nextStatus = String(body.status || target.status || '').trim();
+  if (CULTURE_STATUSES.indexOf(nextStatus) < 0) fail_('bad_request', '상태가 올바르지 않습니다.');
+  var note = String(body.note || '').trim();
+  if (note.length > 500) fail_('bad_request', '수정 지시사항은 500자 이하로 입력해 주세요.');
+  var now = new Date().toISOString();
+  var hist = Array.isArray(target.history) ? target.history.slice() : [];
+  if (note) {
+    hist.push({ at: now, by: me.name, note: note });
+    if (nextStatus === '요청') nextStatus = '수정요청';
+  }
+  updateRowObject_(SHEET_CULTURE, CULTURE_HEADERS, target._row, {
+    id: target.id, title: target.title, desired_datetime: target.desired_datetime, place: target.place, content: target.content,
+    status: nextStatus, requester_id: target.requester_id, requester_name: target.requester_name,
+    history: JSON.stringify(hist), created_at: target.created_at, updated_by: me.name, updated_at: now
+  });
+  return buildData_(me, body.token);
+}
+
+/* =========================================================
+ *  6-6. 메뉴별 관리 권한 위임 (서무 전용)
+ * ========================================================= */
+function apiSaveStaffPermissions_(body) {
+  var me = verifyToken_(body.token);
+  if (!isAdmin_(me)) fail_('forbidden', '메뉴별 관리 권한 위임은 서무만 할 수 있습니다.');
+  var id = String(body.id || '').trim();
+  var staff = readStaff_();
+  var target = null;
+  for (var i = 0; i < staff.length; i++) { if (staff[i].id === id) { target = staff[i]; break; } }
+  if (!target) fail_('not_found', '구성원을 찾을 수 없습니다.');
+  if (target.role === '서무') fail_('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
+  ensureColumn_(SHEET_STAFF, 'can_manage_rooms');
+  ensureColumn_(SHEET_STAFF, 'can_manage_culture');
+  var sh = getSpreadsheet_().getSheetByName(SHEET_STAFF);
+  var head = headerMap_(sh);
+  var colR = head.indexOf('can_manage_rooms') + 1;
+  var colC = head.indexOf('can_manage_culture') + 1;
+  sh.getRange(target._row, colR).setValue(body.can_manage_rooms === true ? 1 : 0);
+  sh.getRange(target._row, colC).setValue(body.can_manage_culture === true ? 1 : 0);
+  return buildData_(me, body.token);
 }
 
 /* =========================================================

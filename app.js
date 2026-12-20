@@ -69,6 +69,27 @@ const ATT_PERIODS = [
 ];
 const ARCHIVE_SCORE_RESET = 3;   /* 새 학년 내·외적 점수 초기값 (기본 3점) */
 
+/* ---------- 회비 관리 (2026-12부터 월 10,000원) ---------- */
+const DUES_START_MONTH = '2026-12';
+const DUES_DEFAULT_AMOUNT = 10000;
+const DUES_STATUSES = ['완납', '미납', '면제'];
+const DUES_STATUS_CLASS = { '완납': 'paid', '미납': 'unpaid', '면제': 'exempt' };
+
+/* ---------- 교사 캘린더 · 활동 기록 · 주간보고서 ---------- */
+const CAL_TYPES = ['말씀데이트', '심방', '상담', '자기개발', '개인업무', '기타'];
+const CAL_TYPE_CLASS = { '말씀데이트': 'worddate', '심방': 'visit', '상담': 'counsel', '자기개발': 'growth', '개인업무': 'work', '기타': 'etc' };
+const CAL_STUDENT_TYPES = ['말씀데이트', '심방', '상담'];   /* 학생 연결 · 활동 이력 자동 저장 대상 유형 */
+const CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
+const CAL_STATUS_PLANNED = '예정';   /* 미진행 (빗금 표시) */
+const CAL_STATUS_DONE = '완료';      /* 진행 완료 (활성화) */
+const CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+
+/* ---------- 룸 신청 · 문화부 협조 ---------- */
+const ROOM_BOOKING_STATUSES = ['대기', '승인', '반려'];
+const ROOM_STATUS_CLASS = { '대기': 'pending', '승인': 'approved', '반려': 'rejected' };
+const CULTURE_STATUSES = ['요청', '수정요청', '진행중', '완료'];
+const CULTURE_STATUS_CLASS = { '요청': 'requested', '수정요청': 'revision', '진행중': 'progress', '완료': 'done' };
+
 function defaultPlacementState() {
   return {
     grade: '', dept: '', q: '',
@@ -88,14 +109,14 @@ const DEMO_SEED = {
   grades: ['1학년', '2학년', '3학년'],
   departments: ['사랑부', '소망부'],
   staff: [
-    { id: 'M01', name: '박정민', role: '부장',   grade: '',       department: '',       pin: '1000', sort: 1 },
-    { id: 'M02', name: '이수진', role: '총무',   grade: '',       department: '',       pin: '1001', sort: 2 },
-    { id: 'M03', name: '김은혜', role: '서무',   grade: '',       department: '',       pin: '1002', sort: 3 },
-    { id: 'M04', name: '최민수', role: '과장',   grade: '',       department: '',       pin: '1003', sort: 4 },
-    { id: 'M05', name: '정하늘', role: '주교사', grade: '1학년',  department: '',       pin: '1004', sort: 5 },
-    { id: 'M06', name: '윤서연', role: '주교사', grade: '2학년',  department: '',       pin: '1005', sort: 6 },
-    { id: 'M07', name: '한지민', role: '교사',   grade: '',       department: '사랑부', pin: '1006', sort: 7 },
-    { id: 'M08', name: '오세훈', role: '교사',   grade: '',       department: '소망부', pin: '1007', sort: 8 }
+    { id: 'M01', name: '박정민', role: '부장',   grade: '',       department: '',       pin: '1000', sort: 1, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M02', name: '이수진', role: '총무',   grade: '',       department: '',       pin: '1001', sort: 2, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M03', name: '김은혜', role: '서무',   grade: '',       department: '',       pin: '1002', sort: 3, can_manage_rooms: true,  can_manage_culture: true },
+    { id: 'M04', name: '최민수', role: '과장',   grade: '',       department: '',       pin: '1003', sort: 4, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M05', name: '정하늘', role: '주교사', grade: '1학년',  department: '',       pin: '1004', sort: 5, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M06', name: '윤서연', role: '주교사', grade: '2학년',  department: '',       pin: '1005', sort: 6, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M07', name: '한지민', role: '교사',   grade: '',       department: '사랑부', pin: '1006', sort: 7, can_manage_rooms: false, can_manage_culture: false },
+    { id: 'M08', name: '오세훈', role: '교사',   grade: '',       department: '소망부', pin: '1007', sort: 8, can_manage_rooms: false, can_manage_culture: false }
   ],
   students: [
     { id: 'S01', name: '김하은', grade: '1학년', department: '사랑부', school: '천안중학교',       birthdate: '2013-04-12', phone: '010-2345-1101', club: '찬양동아리',     photo_url: '',
@@ -172,6 +193,50 @@ const DEMO_SEED = {
         from: '2026-03-01', to: '2026-11-29'
       }
     }
+  ],
+  /* 2026년 12월 학생 회비 샘플 (월 10,000원 · 사랑부 5명 + 소망부 1명) */
+  dues: [
+    { id: 'D01', student_id: 'S01', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-06', memo: '', updated_by: '한지민', updated_at: '2026-12-06T12:00:00.000Z' },
+    { id: 'D02', student_id: 'S02', month: '2026-12', amount: 10000, status: '미납', paid_date: '', memo: '다음 주 납부 예정', updated_by: '한지민', updated_at: '2026-12-06T12:01:00.000Z' },
+    { id: 'D03', student_id: 'S03', month: '2026-12', amount: 0,     status: '면제', paid_date: '', memo: '형편상 면제', updated_by: '한지민', updated_at: '2026-12-06T12:02:00.000Z' },
+    { id: 'D04', student_id: 'S04', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-13', memo: '', updated_by: '한지민', updated_at: '2026-12-13T12:00:00.000Z' },
+    { id: 'D05', student_id: 'S05', month: '2026-12', amount: 10000, status: '완납', paid_date: '2026-12-06', memo: '', updated_by: '한지민', updated_at: '2026-12-06T12:04:00.000Z' },
+    { id: 'D06', student_id: 'S06', month: '2026-12', amount: 10000, status: '미납', paid_date: '', memo: '', updated_by: '오세훈', updated_at: '2026-12-06T12:05:00.000Z' }
+  ],
+  /* 교사 캘린더 샘플 — 예정(빗금 미진행)과 완료(활성화) 일정이 섞여 있음 (2026-12-14~20 이번 주 기준) */
+  teacherCalendar: [
+    { id: 'T01', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-12', start_time: '10:00', end_time: '11:00', type: '상담', title: '진로 고민 상담', student_ids: ['S01'], student_names: ['김하은'], memo: '', status: '완료', activity: '진로 고민 상담 — 간호·보건 계열 희망, 신앙 진로 기도제목 나눔', completed_at: '2026-12-12T11:10:00.000Z', updated_by: '한지민', updated_at: '2026-12-12T11:10:00.000Z' },
+    { id: 'T02', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-16', start_time: '17:00', end_time: '18:00', type: '말씀데이트', title: '말씀데이트 — 김하은', student_ids: ['S01'], student_names: ['김하은'], memo: '주일 설교 본문 나눔 예정', status: '완료', activity: '주일 설교(눅 2:8-20) 말씀 나눔 · QT 노트 확인, 기도제목 나눔', completed_at: '2026-12-16T18:05:00.000Z', updated_by: '한지민', updated_at: '2026-12-16T18:05:00.000Z' },
+    { id: 'T03', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-17', start_time: '19:00', end_time: '21:00', type: '자기개발', title: '성경 읽기 지도법 특강 수강', student_ids: [], student_names: [], memo: '온라인 특강', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-15T09:00:00.000Z' },
+    { id: 'T04', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-18', start_time: '16:30', end_time: '17:30', type: '상담', title: '학업 스트레스 상담', student_ids: ['S02'], student_names: ['박준서'], memo: '', status: '완료', activity: '시험 기간 학업 스트레스 상담 · 공부 계획 함께 세움, 기도제목 나눔', completed_at: '2026-12-18T17:40:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T17:40:00.000Z' },
+    { id: 'T05', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-19', start_time: '14:00', end_time: '15:30', type: '심방', title: '최시우 가정 심방', student_ids: ['S04'], student_names: ['최시우'], memo: '', status: '완료', activity: '가정 심방 — 부모님과 신앙 대화, 가정 예배 회복 나눔', completed_at: '2026-12-19T15:50:00.000Z', updated_by: '한지민', updated_at: '2026-12-19T15:50:00.000Z' },
+    { id: 'T06', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-20', start_time: '13:00', end_time: '14:00', type: '말씀데이트', title: '말씀데이트 — 이채원', student_ids: ['S03'], student_names: ['이채원'], memo: '주일 점심 후 만나기로 함', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-19T20:00:00.000Z' },
+    { id: 'T07', teacher_id: 'M07', teacher_name: '한지민', date: '2026-12-22', start_time: '17:00', end_time: '18:00', type: '상담', title: '진로 상담 — 이채원', student_ids: ['S03'], student_names: ['이채원'], memo: '', status: '예정', activity: '', completed_at: '', updated_by: '한지민', updated_at: '2026-12-19T20:10:00.000Z' },
+    { id: 'T08', teacher_id: 'M06', teacher_name: '윤서연', date: '2026-12-11', start_time: '15:00', end_time: '16:00', type: '심방', title: '최시우 가정 심방', student_ids: ['S04'], student_names: ['최시우'], memo: '', status: '완료', activity: '가정 심방 — 가족과 친밀한 대화, 주일 출석 격려', completed_at: '2026-12-11T16:20:00.000Z', updated_by: '윤서연', updated_at: '2026-12-11T16:20:00.000Z' },
+    { id: 'T09', teacher_id: 'M06', teacher_name: '윤서연', date: '2026-12-17', start_time: '16:00', end_time: '16:50', type: '상담', title: '리더십 고민 상담', student_ids: ['S05'], student_names: ['한예린'], memo: '', status: '완료', activity: '봉사동아리 리더 고민 상담 · 경청과 격려, 기도제목 나눔', completed_at: '2026-12-17T17:00:00.000Z', updated_by: '윤서연', updated_at: '2026-12-17T17:00:00.000Z' },
+    { id: 'T10', teacher_id: 'M08', teacher_name: '오세훈', date: '2026-12-15', start_time: '19:30', end_time: '20:30', type: '심방', title: '강도윤 가정 심방', student_ids: ['S06'], student_names: ['강도윤'], memo: '', status: '완료', activity: '가정 심방 — 부모님과 출석 격려, 코딩 동아리 이야기 나눔', completed_at: '2026-12-15T20:50:00.000Z', updated_by: '오세훈', updated_at: '2026-12-15T20:50:00.000Z' }
+  ],
+  /* 룸 목록 샘플 (마지막 1개는 비활성 — 서무/룸 관리 권한자만 관리 화면에서 보임) */
+  rooms: [
+    { id: 'R01', name: '1층 대예배실', capacity: 250, location: '본관 1층', memo: '음향 · 빔프로젝터 완비', active: true,  sort: 1, updated_at: '2026-12-01T00:00:00.000Z' },
+    { id: 'R02', name: '2층 소예배실', capacity: 60,  location: '본관 2층', memo: '피아노 · 마이크 있음', active: true,  sort: 2, updated_at: '2026-12-01T00:00:00.000Z' },
+    { id: 'R03', name: '3층 세미나실 A', capacity: 24, location: '본관 3층', memo: '화이트보드 · TV', active: true,  sort: 3, updated_at: '2026-12-01T00:00:00.000Z' },
+    { id: 'R04', name: '지하 미디어실', capacity: 12,  location: '지하 1층', memo: '녹음 장비 — 승인 후 사용', active: true,  sort: 4, updated_at: '2026-12-01T00:00:00.000Z' },
+    { id: 'R05', name: '구관 유년부실', capacity: 20,  location: '구관 2층', memo: '리모델링으로 사용 중지', active: false, sort: 5, updated_at: '2026-12-01T00:00:00.000Z' }
+  ],
+  /* 룸 대여 신청 샘플 */
+  roomBookings: [
+    { id: 'B01', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-20', start_time: '13:00', end_time: '15:00', purpose: '학생부 연합 찬양 연습', department: '사랑부', applicant_id: 'M07', applicant_name: '한지민', memo: '마이크 2개 필요', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_at: '2026-12-17T10:00:00.000Z', created_at: '2026-12-16T09:00:00.000Z', updated_at: '2026-12-17T10:00:00.000Z' },
+    { id: 'B02', room_id: 'R03', room_name: '3층 세미나실 A', date: '2026-12-21', start_time: '18:00', end_time: '20:00', purpose: '주교사 회의', department: '', applicant_id: 'M05', applicant_name: '정하늘', memo: '', status: '대기', reject_reason: '', reviewed_by: '', reviewed_at: '', created_at: '2026-12-18T09:00:00.000Z', updated_at: '2026-12-18T09:00:00.000Z' },
+    { id: 'B03', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-22', start_time: '10:00', end_time: '12:00', purpose: '학부모 간담회', department: '소망부', applicant_id: 'M08', applicant_name: '오세훈', memo: '', status: '반려', reject_reason: '같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.', reviewed_by: '김은혜', reviewed_at: '2026-12-18T14:00:00.000Z', created_at: '2026-12-18T11:00:00.000Z', updated_at: '2026-12-18T14:00:00.000Z' },
+    { id: 'B04', room_id: 'R01', room_name: '1층 대예배실', date: '2026-12-27', start_time: '09:00', end_time: '12:00', purpose: '송년 감사주일 예배', department: '', applicant_id: 'M03', applicant_name: '김은혜', memo: '음향팀 08:30 사전 점검', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_at: '2026-12-19T09:00:00.000Z', created_at: '2026-12-18T16:00:00.000Z', updated_at: '2026-12-19T09:00:00.000Z' }
+  ],
+  /* 문화부 협조 요청 샘플 */
+  cultureRequests: [
+    { id: 'C01', title: '송년 감사영상 제작 협조', desired_datetime: '2026-12-27 10:00', place: '본당 1층 대예배실 · 송년감사주일', content: '학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.', status: '요청', requester_id: 'M07', requester_name: '한지민', history: [], created_at: '2026-12-18T09:30:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T09:30:00.000Z' },
+    { id: 'C02', title: '성탄 축하 카드 디자인 · 인쇄', desired_datetime: '2026-12-22 12:00', place: '각 부서 · 성탄주일', content: '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', status: '수정요청', requester_id: 'M06', requester_name: '윤서연', history: [{ at: '2026-12-18T13:20:00.000Z', by: '김은혜', note: '카드 문구를 교회 표준 인사 문구로 통일해 주세요.' }], created_at: '2026-12-17T10:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T13:20:00.000Z' },
+    { id: 'C03', title: '주일 찬양팀 악보 복사', desired_datetime: '2026-12-20 08:00', place: '본당 1층 · 주일예배', content: '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', status: '진행중', requester_id: 'M07', requester_name: '한지민', history: [{ at: '2026-12-18T15:00:00.000Z', by: '김은혜', note: '악보 복사 진행 중입니다.' }], created_at: '2026-12-17T14:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T15:00:00.000Z' },
+    { id: 'C04', title: '수요예배 PPT 제작', desired_datetime: '2026-12-16 19:00', place: '본당 1층 · 수요예배', content: '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', status: '완료', requester_id: 'M08', requester_name: '오세훈', history: [{ at: '2026-12-15T18:00:00.000Z', by: '김은혜', note: 'PPT 제작 완료하여 공유드렸습니다.' }], created_at: '2026-12-14T09:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-16T09:00:00.000Z' }
   ]
 };
 
@@ -199,7 +264,13 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
-  checkSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>'
+  checkSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>',
+  wallet: '<path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M16 13h2"/>',
+  calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M6 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14"/><circle cx="11" cy="12" r=".5"/>',
+  megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -258,6 +329,9 @@ function roleClass(role) { return ROLE_CLASS[role] || 'teacher'; }
 function isManagerRole(role) { return MANAGER_ROLES.includes(role); }
 function isManagerUp(staff) { return !!staff && isManagerRole(staff.role); }
 function isAdmin(staff) { return !!staff && staff.role === '서무'; }
+/* 메뉴별 관리 권한 위임 — 서무는 기본 보유, 그 외는 서무가 부여한 플래그로 결정 */
+function canManageRooms(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_rooms === true); }
+function canManageCulture(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_culture === true); }
 function canDeleteStudents(staff) { return isManagerUp(staff); }
 
 function canViewStudent(staff, s) {
@@ -359,7 +433,23 @@ const state = {
   attProfilePeriod: {},
   attModal: null,
   attSaving: false,
-  attAnchor: null   /* 테스트/디버깅용 기준일 고정 (null이면 오늘 날짜 사용) */
+  attAnchor: null,   /* 테스트/디버깅용 기준일 고정 (null이면 오늘 날짜 사용) */
+  /* 회비 관리 */
+  dues: [],
+  duesMonth: '',
+  /* 교사 캘린더 */
+  calendar: [],
+  calMode: 'month',          /* 'month' | 'week' | 'report' */
+  calAnchor: '',             /* 달력 기준일 (YYYY-MM-DD) */
+  calReportAnchor: '',       /* 주간보고서 기준일 (그 주의 날짜) */
+  calModal: null,
+  /* 룸 신청 · 문화부 협조 */
+  rooms: [],
+  roomBookings: [],
+  roomDate: '',
+  cultureRequests: [],
+  cultureFilter: '',
+  cultureModal: null
 };
 
 /* =========================================================
@@ -610,6 +700,228 @@ function studentArchives(studentId) {
 }
 
 /* =========================================================
+   4-2. 회비 헬퍼 (2026-12부터 월 10,000원)
+   ========================================================= */
+function todayMonth() { return todayYmd().slice(0, 7); }
+function duesDefaultMonth() { const m = todayMonth(); return m >= DUES_START_MONTH ? m : DUES_START_MONTH; }
+function isValidMonth(m) { return /^\d{4}-\d{2}$/.test(String(m || '')) && Number(String(m).slice(5, 7)) >= 1 && Number(String(m).slice(5, 7)) <= 12; }
+function monthLabel(m) { return isValidMonth(m) ? `${m.slice(0, 4)}년 ${Number(m.slice(5, 7))}월` : String(m || ''); }
+function shiftMonth(m, delta) {
+  const base = isValidMonth(m) ? m : duesDefaultMonth();
+  const d = new Date(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1 + delta, 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
+function fmtWon(n) { return Number(n || 0).toLocaleString('ko-KR') + '원'; }
+function duesRecordFor(studentId, month, dues) { return (dues || state.dues || []).find(d => d.student_id === studentId && d.month === month) || null; }
+function duesStatusOf(studentId, month, dues) { const r = duesRecordFor(studentId, month, dues); return r ? r.status : '미납'; }
+function duesRecordsByStudent(studentId) {
+  return (state.dues || []).filter(d => d.student_id === studentId)
+    .sort((a, b) => String(b.month || '').localeCompare(String(a.month || '')));
+}
+function duesSummaryFor(students, dues, month) {
+  let paidCount = 0, unpaidCount = 0, exemptCount = 0, collected = 0;
+  (students || []).forEach(s => {
+    const r = duesRecordFor(s.id, month, dues);
+    const st = r ? r.status : '미납';
+    if (st === '완납') { paidCount++; collected += Number(r.amount) || 0; }
+    else if (st === '면제') exemptCount++;
+    else unpaidCount++;
+  });
+  return { total: (students || []).length, paidCount, unpaidCount, exemptCount, collected };
+}
+function validateDuesInput(input, students) {
+  const sid = String((input && input.student_id) || '').trim();
+  const student = (students || []).find(s => s.id === sid);
+  if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+  const month = String((input && input.month) || '').trim();
+  if (!isValidMonth(month)) fail('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
+  if (month < DUES_START_MONTH) fail('bad_request', '회비 관리는 2026년 12월부터 기록할 수 있습니다.');
+  const status = String((input && input.status) || '').trim();
+  if (!DUES_STATUSES.includes(status)) fail('bad_request', '납부 상태는 완납·미납·면제 중 하나여야 합니다.');
+  const hasAmount = input && input.amount !== undefined && input.amount !== null && input.amount !== '';
+  let amount = hasAmount ? Number(input.amount) : DUES_DEFAULT_AMOUNT;
+  if (!Number.isFinite(amount) || Math.floor(amount) !== amount || amount < 0 || amount > 100000000) fail('bad_request', '납부 금액은 0원 이상의 정수로 입력해 주세요.');
+  if (status === '면제') amount = 0;
+  const paid_date = String((input && input.paid_date) || '').trim();
+  if (paid_date && !parseYmd(paid_date)) fail('bad_request', '납부일은 YYYY-MM-DD 형식으로 입력해 주세요.');
+  const memo = String((input && input.memo) || '').trim();
+  if (memo.length > 200) fail('bad_request', '메모는 200자 이하로 입력해 주세요.');
+  return { student_id: sid, month, amount, status, paid_date, memo };
+}
+
+/* =========================================================
+   4-3. 교사 캘린더 헬퍼 (일정 · 활동 기록 · 주간보고서)
+   ========================================================= */
+const CAL_DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
+function calTypeBadge(type) {
+  const cls = CAL_TYPE_CLASS[type] || 'etc';
+  return `<span class="cal-type-badge cal-type-${cls}" data-type="${escAttr(type)}">${esc(type)}</span>`;
+}
+function calEventDone(ev) { return !!ev && ev.status === CAL_STATUS_DONE; }
+/* 일정 조회 범위: 과장 이상·서무=전체 / 주교사=자기 학년 교사·대상 학생 / 교사=본인 일정 + 담당 부서 학생 대상 일정 */
+function calendarEventVisibleFor(me, ev, students, staffList) {
+  if (!me || !ev) return false;
+  if (isManagerUp(me)) return true;
+  if (ev.teacher_id === me.id) return true;
+  const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+  const byId = {};
+  (students || []).forEach(s => { byId[s.id] = s; });
+  if (me.role === '주교사') {
+    if (me.grade && ids.some(id => byId[id] && byId[id].grade === me.grade)) return true;
+    const teacher = (staffList || []).find(x => x.id === ev.teacher_id);
+    if (teacher && teacher.role === '주교사' && teacher.grade === me.grade) return true;
+    if (teacher && teacher.role === '교사' && teacher.department) {
+      return (students || []).some(s => s.grade === me.grade && s.department === teacher.department);
+    }
+    return false;
+  }
+  if (me.role === '교사') {
+    return !!me.department && ids.some(id => byId[id] && byId[id].department === me.department);
+  }
+  return false;
+}
+function calendarEventsVisible(me, events, students, staffList) {
+  return (events || []).filter(ev => calendarEventVisibleFor(me, ev, students, staffList));
+}
+/* 학생 프로필 활동 이력 — 말씀데이트·심방·상담 중 '진행 완료'된 일정만 (예정·미진행 제외) */
+function studentActivityHistory(studentId, events) {
+  return (events || state.calendar || []).filter(ev => ev.status === CAL_STATUS_DONE && CAL_STUDENT_TYPES.includes(ev.type) && Array.isArray(ev.student_ids) && ev.student_ids.includes(studentId))
+    .sort((a, b) => String(b.date + ' ' + (b.start_time || '')).localeCompare(String(a.date + ' ' + (a.start_time || ''))));
+}
+function calTimeText(ev) {
+  if (!ev) return '';
+  if (ev.start_time && ev.end_time) return `${ev.start_time}~${ev.end_time}`;
+  return ev.start_time || '';
+}
+function validateCalendarInput(input, students) {
+  const date = String((input && input.date) || '').trim();
+  if (!parseYmd(date)) fail('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+  const type = String((input && input.type) || '').trim();
+  if (!CAL_TYPES.includes(type)) fail('bad_request', '일정 유형이 올바르지 않습니다.');
+  let title = String((input && input.title) || '').trim();
+  if (!title) title = type;
+  if (title.length > 60) fail('bad_request', '제목은 60자 이하로 입력해 주세요.');
+  const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  const start_time = String((input && input.start_time) || '').trim();
+  const end_time = String((input && input.end_time) || '').trim();
+  if (start_time && !hhmm.test(start_time)) fail('bad_request', '시작 시간은 HH:MM 형식으로 입력해 주세요.');
+  if (end_time && !hhmm.test(end_time)) fail('bad_request', '종료 시간은 HH:MM 형식으로 입력해 주세요.');
+  if (start_time && end_time && end_time <= start_time) fail('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
+  const status = CAL_STATUSES.includes(String((input && input.status) || '').trim()) ? String(input.status).trim() : CAL_STATUS_PLANNED;
+  const activity = String((input && input.activity) || '').trim();
+  if (status === CAL_STATUS_DONE && !activity) fail('bad_request', '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
+  if (activity.length > 1000) fail('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
+  const memo = String((input && input.memo) || '').trim();
+  if (memo.length > 300) fail('bad_request', '메모는 300자 이하로 입력해 주세요.');
+  let student_ids = [];
+  if (CAL_STUDENT_TYPES.includes(type) && Array.isArray(input && input.student_ids)) {
+    input.student_ids.forEach(v => { const id = String(v || '').trim(); if (id && !student_ids.includes(id)) student_ids.push(id); });
+  }
+  const byId = {};
+  (students || []).forEach(s => { byId[s.id] = s; });
+  for (const id of student_ids) { if (!byId[id]) fail('not_found', '대상 학생 정보를 찾을 수 없습니다.'); }
+  const student_names = student_ids.map(id => byId[id].name);
+  return { date, type, title, start_time, end_time, student_ids, student_names, memo, status, activity };
+}
+function calWeekRange(anchorYmd) { return attPeriodRange('week', anchorYmd || todayYmd()); }
+function shiftCalAnchor(delta) {
+  const cur = parseYmd(state.calAnchor || todayYmd()) || parseYmd(todayYmd());
+  if (state.calMode === 'week') cur.setDate(cur.getDate() + delta * 7);
+  else { const d = new Date(cur.getFullYear(), cur.getMonth() + delta, 1); cur.setTime(d.getTime()); }
+  state.calAnchor = ymdOf(cur);
+  render();
+}
+function buildWeeklyReportData(events, weekStart, weekEnd, me) {
+  const inWeek = (events || []).filter(ev => ev.status === CAL_STATUS_DONE && CAL_REPORT_TYPES.includes(ev.type) && ev.date >= weekStart && ev.date <= weekEnd);
+  /* 교사는 본인 활동만, 주교사는 자기 학년 범위(이미 조회 범위로 걸러진 목록), 과장 이상·서무는 전체 */
+  const scoped = (me && !isManagerUp(me) && me.role === '교사') ? inWeek.filter(ev => ev.teacher_id === me.id) : inWeek;
+  const byType = {}; CAL_REPORT_TYPES.forEach(t => { byType[t] = 0; });
+  const byStudent = {}, byTeacher = {};
+  scoped.forEach(ev => {
+    byType[ev.type] = (byType[ev.type] || 0) + 1;
+    const tk = ev.teacher_name || '';
+    if (!byTeacher[tk]) byTeacher[tk] = { name: tk, total: 0, byType: {} };
+    byTeacher[tk].total++; byTeacher[tk].byType[ev.type] = (byTeacher[tk].byType[ev.type] || 0) + 1;
+    const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+    const names = Array.isArray(ev.student_names) ? ev.student_names : [];
+    ids.forEach((id, i) => {
+      const nm = names[i] || (studentById(id) || {}).name || id;
+      if (!byStudent[nm]) byStudent[nm] = { name: nm, total: 0, byType: {}, events: [] };
+      byStudent[nm].total++; byStudent[nm].byType[ev.type] = (byStudent[nm].byType[ev.type] || 0) + 1; byStudent[nm].events.push(ev.id);
+    });
+  });
+  const total = scoped.length;
+  const studentList = Object.values(byStudent).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ko'));
+  const teacherList = Object.values(byTeacher).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ko'));
+  const list = scoped.slice().sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
+  return { weekStart, weekEnd, total, byType, studentList, teacherList, list };
+}
+function calTypeSummaryText(obj) {
+  return CAL_REPORT_TYPES.filter(t => (obj && obj[t]) > 0).map(t => `${t} ${obj[t]}`).join(' · ');
+}
+function buildWeeklyReportText(report) {
+  const r = report;
+  const fmtD = ymd => { const d = parseYmd(ymd); return d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : ymd; };
+  const lines = [];
+  lines.push(`[교사 주간보고서] ${r.weekStart} ~ ${r.weekEnd}`);
+  lines.push(`기간: ${r.weekStart} ~ ${r.weekEnd}`);
+  lines.push('');
+  lines.push('■ 유형별 건수');
+  CAL_REPORT_TYPES.forEach(t => lines.push(`- ${t}: ${r.byType[t] || 0}건`));
+  lines.push(`- 합계: ${r.total}건`);
+  lines.push('');
+  lines.push('■ 학생별');
+  if (!r.studentList.length) lines.push('- 없음');
+  r.studentList.forEach(s => lines.push(`- ${s.name}: ${s.total}건 (${calTypeSummaryText(s.byType)})`));
+  lines.push('');
+  lines.push('■ 교사별');
+  if (!r.teacherList.length) lines.push('- 없음');
+  r.teacherList.forEach(t => lines.push(`- ${t.name}: ${t.total}건 (${calTypeSummaryText(t.byType)})`));
+  lines.push('');
+  lines.push('■ 활동 내역');
+  if (!r.list.length) lines.push('- 진행 완료된 말씀데이트·심방·상담 활동이 없습니다.');
+  r.list.forEach(ev => {
+    const who = (ev.student_names || []).join(', ');
+    lines.push(`- ${fmtD(ev.date)} [${ev.type}] ${ev.title}${who ? ` · 대상: ${who}` : ''} · 담당: ${ev.teacher_name || ''}`);
+    if (ev.activity) lines.push(`  진행 내용: ${ev.activity}`);
+  });
+  return lines.join('\n');
+}
+
+/* =========================================================
+   4-4. 룸 신청 · 문화부 협조 헬퍼
+   ========================================================= */
+function timeToMin(t) {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(t || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+function roomById(id) { return (state.rooms || []).find(r => r.id === id) || null; }
+function roomsSorted(rooms) {
+  return (rooms || []).slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
+}
+function roomBookingConflict(bookings, roomId, date, start, end, ignoreId) {
+  const s = timeToMin(start), e = timeToMin(end);
+  return (bookings || []).find(b => b.id !== ignoreId && b.room_id === roomId && b.date === date && b.status !== '반려' && timeToMin(b.start_time) < e && s < timeToMin(b.end_time)) || null;
+}
+function roomBookingBadge(status) {
+  const cls = ROOM_STATUS_CLASS[status] || 'pending';
+  return `<span class="room-status-badge room-status-${cls}" data-status="${escAttr(status)}">${esc(status)}</span>`;
+}
+function cultureStatusBadge(status) {
+  const cls = CULTURE_STATUS_CLASS[status] || 'requested';
+  return `<span class="culture-status-badge culture-status-${cls}" data-status="${escAttr(status)}">${esc(status)}</span>`;
+}
+function normalizeDateTimeText(v) {
+  const s = String(v || '').trim().replace('T', ' ').slice(0, 16);
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s) ? s : s;
+}
+function datetimeLocalValue(v) {
+  const s = String(v || '').trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s)) return s.replace(' ', 'T');
+  return s;
+}
+
+/* =========================================================
    5. 데모 스토어 (localStorage)
    ========================================================= */
 const DemoStore = {
@@ -625,13 +937,25 @@ const DemoStore = {
     if (!Array.isArray(d.attendance)) d.attendance = deepClone(DEMO_SEED.attendance);
     if (!Array.isArray(d.archives)) d.archives = deepClone(DEMO_SEED.archives || []);
     if (!Array.isArray(d.scheduledPlacements)) d.scheduledPlacements = deepClone(DEMO_SEED.scheduledPlacements || []);
+    /* 기존 저장 데이터(회비·교사 캘린더·룸·문화부 협조 추가 전)에는 샘플을 채워 넣어 마이그레이션 */
+    if (!Array.isArray(d.dues)) d.dues = deepClone(DEMO_SEED.dues || []);
+    if (!Array.isArray(d.teacherCalendar)) d.teacherCalendar = deepClone(DEMO_SEED.teacherCalendar || []);
+    if (!Array.isArray(d.rooms)) d.rooms = deepClone(DEMO_SEED.rooms || []);
+    if (!Array.isArray(d.roomBookings)) d.roomBookings = deepClone(DEMO_SEED.roomBookings || []);
+    if (!Array.isArray(d.cultureRequests)) d.cultureRequests = deepClone(DEMO_SEED.cultureRequests || []);
+    (d.staff || []).forEach(s => {
+      if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
+      if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
+    });
     this._data = d;
     return d;
   },
   save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
   reset() { this._data = deepClone(DEMO_SEED); this.save(); },
   _publicStaff(s) {
-    return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0 };
+    return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
+      can_manage_rooms: s.role === '서무' || s.can_manage_rooms === true,
+      can_manage_culture: s.role === '서무' || s.can_manage_culture === true };
   },
   _meFromToken(token) {
     if (!token || !String(token).startsWith('demo:')) fail('unauthorized', '로그인이 필요합니다.');
@@ -662,6 +986,15 @@ const DemoStore = {
     const visible = new Set(d.students.filter(s => canViewStudent(me, s)).map(s => s.id));
     return (d.archives || []).filter(a => visible.has(a.student_id)).map(a => deepClone(a));
   },
+  _visibleDues(me, d) {
+    const visible = new Set(d.students.filter(s => canViewStudent(me, s)).map(s => s.id));
+    return (d.dues || []).filter(x => visible.has(x.student_id)).map(x => deepClone(x))
+      .sort((a, b) => String(a.month || '').localeCompare(String(b.month || '')) || String(a.student_id || '').localeCompare(String(b.student_id || '')));
+  },
+  _visibleCalendar(me, d) {
+    return calendarEventsVisible(me, d.teacherCalendar || [], d.students, d.staff).map(ev => deepClone(ev))
+      .sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
+  },
   _payload(me, token) {
     const d = this.load();
     const out = {
@@ -672,7 +1005,12 @@ const DemoStore = {
       staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
       students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
       attendance: this._visibleAttendance(me, d),
-      archives: this._visibleArchives(me, d)
+      archives: this._visibleArchives(me, d),
+      dues: this._visibleDues(me, d),
+      teacherCalendar: this._visibleCalendar(me, d),
+      rooms: deepClone(d.rooms || []),
+      roomBookings: deepClone(d.roomBookings || []).sort((a, b) => String(a.date + a.start_time).localeCompare(String(b.date + b.start_time))),
+      cultureRequests: deepClone(d.cultureRequests || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
     };
     if (me.role === '서무') out.scheduledPlacements = this._visibleScheduled(d);
     return out;
@@ -784,6 +1122,7 @@ const DemoStore = {
     d.students.splice(idx, 1);
     d.attendance = (d.attendance || []).filter(r => r.student_id !== id);  /* 삭제한 학생의 출결 기록 정리 */
     d.archives = (d.archives || []).filter(a => a.student_id !== id);      /* 삭제한 학생의 아카이브 기록 정리 */
+    d.dues = (d.dues || []).filter(x => x.student_id !== id);              /* 삭제한 학생의 회비 기록 정리 */
     this.save();
     return { ok: true, id };
   },
@@ -1070,7 +1409,7 @@ const DemoStore = {
       Object.assign(existing, { name, role, grade, department, pin });
     } else {
       const maxSort = d.staff.reduce((m, s) => Math.max(m, Number(s.sort) || 0), 0);
-      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1 });
+      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1, can_manage_rooms: role === '서무', can_manage_culture: role === '서무' });
     }
     this.save();
     const freshMe = d.staff.find(s => s.id === me.id) || me;
@@ -1085,6 +1424,246 @@ const DemoStore = {
     if (target.id === me.id) fail('self_delete', '현재 로그인한 본인 계정은 삭제할 수 없습니다.');
     if (target.role === '서무' && d.staff.filter(s => s.role === '서무').length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다.');
     d.staff = d.staff.filter(s => s.id !== id);
+    this.save();
+    return this._payload(me, token);
+  },
+  /* ---------- 회비 관리 ---------- */
+  async saveDues(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const sid = String((input && input.student_id) || '').trim();
+    const target = d.students.find(s => s.id === sid);
+    if (!target) fail('not_found', '학생 정보를 찾을 수 없습니다.');
+    if (!canViewStudent(me, target)) fail('forbidden', '이 학생의 회비에 대한 접근 권한이 없습니다.');
+    const data = validateDuesInput(input, d.students);
+    if (!Array.isArray(d.dues)) d.dues = [];
+    let rec = d.dues.find(x => x.student_id === data.student_id && x.month === data.month);
+    const now = nowISO();
+    if (rec) {
+      Object.assign(rec, data, { updated_by: me.name, updated_at: now });
+    } else {
+      rec = { id: genId('D'), ...data, updated_by: me.name, updated_at: now };
+      d.dues.push(rec);
+    }
+    this.save();
+    return { ...this._payload(me, token), savedDuesId: rec.id };
+  },
+  /* ---------- 교사 캘린더 · 활동 기록 ---------- */
+  async saveCalendarEvent(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    if (!Array.isArray(d.teacherCalendar)) d.teacherCalendar = [];
+    const id = String((input && input.id) || '').trim();
+    const existing = id ? d.teacherCalendar.find(ev => ev.id === id) : null;
+    if (id && !existing) fail('not_found', '일정을 찾을 수 없습니다.');
+    if (existing && existing.teacher_id !== me.id) fail('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+    const raw = { ...(input || {}) };
+    if (Array.isArray(raw.student_ids)) {
+      raw.student_ids.forEach(v => {
+        const sid = String(v || '').trim();
+        if (!sid) return;
+        const s = d.students.find(x => x.id === sid);
+        if (!s) fail('not_found', '대상 학생 정보를 찾을 수 없습니다.');
+        if (!canViewStudent(me, s)) fail('forbidden', '담당 범위 밖 학생은 일정에 연결할 수 없습니다.');
+      });
+    }
+    const data = validateCalendarInput(raw, d.students);
+    const now = nowISO();
+    if (existing) {
+      Object.assign(existing, data, { updated_by: me.name, updated_at: now });
+      if (data.status === CAL_STATUS_DONE && !existing.completed_at) existing.completed_at = now;
+      if (data.status !== CAL_STATUS_DONE) existing.completed_at = '';
+      this.save();
+      return { ...this._payload(me, token), savedEventId: existing.id };
+    }
+    const ev = { id: genId('T'), teacher_id: me.id, teacher_name: me.name, ...data, completed_at: data.status === CAL_STATUS_DONE ? now : '', updated_by: me.name, updated_at: now };
+    d.teacherCalendar.push(ev);
+    this.save();
+    return { ...this._payload(me, token), savedEventId: ev.id };
+  },
+  async deleteCalendarEvent(token, id) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const ev = (d.teacherCalendar || []).find(x => x.id === String(id || ''));
+    if (!ev) fail('not_found', '일정을 찾을 수 없습니다.');
+    if (ev.teacher_id !== me.id) fail('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+    d.teacherCalendar = d.teacherCalendar.filter(x => x.id !== ev.id);
+    this.save();
+    return this._payload(me, token);
+  },
+  /* ---------- 룸 신청 · 룸 관리 ---------- */
+  async saveRoom(token, input) {
+    const me = this._meFromToken(token);
+    if (!canManageRooms(me)) fail('forbidden', '룸 관리 권한이 없습니다. 서무 또는 룸 관리 권한자만 룸을 관리할 수 있습니다.');
+    const d = this.load();
+    if (!Array.isArray(d.rooms)) d.rooms = [];
+    const id = String((input && input.id) || '').trim();
+    const existing = id ? d.rooms.find(r => r.id === id) : null;
+    if (id && !existing) fail('not_found', '룸 정보를 찾을 수 없습니다.');
+    const name = String((input && input.name) || '').trim();
+    if (!name) fail('bad_request', '룸 이름을 입력해 주세요.');
+    if (name.length > 40) fail('bad_request', '룸 이름은 40자 이하로 입력해 주세요.');
+    if (d.rooms.some(r => r.name === name && (!existing || r.id !== existing.id))) fail('duplicate', `'${name}' 룸은 이미 등록되어 있습니다.`);
+    const capNum = Number((input && input.capacity) === '' || (input && input.capacity) === undefined || (input && input.capacity) === null ? 0 : input.capacity);
+    if (!Number.isFinite(capNum) || Math.floor(capNum) !== capNum || capNum < 0 || capNum > 10000) fail('bad_request', '수용인원은 0 이상의 정수로 입력해 주세요.');
+    const location = String((input && input.location) || '').trim();
+    const memo = String((input && input.memo) || '').trim();
+    if (location.length > 60) fail('bad_request', '위치/비고는 60자 이하로 입력해 주세요.');
+    if (memo.length > 200) fail('bad_request', '메모는 200자 이하로 입력해 주세요.');
+    const active = !(input && (input.active === false || input.active === 'false' || input.active === 0));
+    const now = nowISO();
+    if (existing) {
+      Object.assign(existing, { name, capacity: capNum, location, memo, active, updated_at: now });
+      this.save();
+      return { ...this._payload(me, token), savedRoomId: existing.id };
+    }
+    const maxSort = d.rooms.reduce((m, r) => Math.max(m, Number(r.sort) || 0), 0);
+    const room = { id: genId('R'), name, capacity: capNum, location, memo, active, sort: maxSort + 1, updated_at: now };
+    d.rooms.push(room);
+    this.save();
+    return { ...this._payload(me, token), savedRoomId: room.id };
+  },
+  async deleteRoom(token, id) {
+    const me = this._meFromToken(token);
+    if (!canManageRooms(me)) fail('forbidden', '룸 관리 권한이 없습니다. 서무 또는 룸 관리 권한자만 룸을 관리할 수 있습니다.');
+    const d = this.load();
+    const room = (d.rooms || []).find(r => r.id === String(id || ''));
+    if (!room) fail('not_found', '룸 정보를 찾을 수 없습니다.');
+    d.rooms = d.rooms.filter(r => r.id !== room.id);
+    this.save();
+    return this._payload(me, token);
+  },
+  async saveRoomBooking(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    if (!Array.isArray(d.roomBookings)) d.roomBookings = [];
+    const roomId = String((input && input.room_id) || '').trim();
+    const room = (d.rooms || []).find(r => r.id === roomId);
+    if (!room) fail('not_found', '선택한 룸을 찾을 수 없습니다.');
+    if (room.active === false) fail('bad_request', '현재 사용 중지된 룸입니다. 다른 룸을 선택해 주세요.');
+    const date = String((input && input.date) || '').trim();
+    if (!parseYmd(date)) fail('bad_request', '대여 날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
+    const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+    const start_time = String((input && input.start_time) || '').trim();
+    const end_time = String((input && input.end_time) || '').trim();
+    if (!hhmm.test(start_time) || !hhmm.test(end_time)) fail('bad_request', '시작·종료 시간을 HH:MM 형식으로 입력해 주세요.');
+    if (end_time <= start_time) fail('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
+    const purpose = String((input && input.purpose) || '').trim();
+    if (!purpose) fail('bad_request', '사용 목적을 입력해 주세요.');
+    if (purpose.length > 80) fail('bad_request', '사용 목적은 80자 이하로 입력해 주세요.');
+    const department = String((input && input.department) || '').trim();
+    if (department.length > 30) fail('bad_request', '부서명은 30자 이하로 입력해 주세요.');
+    const memo = String((input && input.memo) || '').trim();
+    if (memo.length > 200) fail('bad_request', '메모는 200자 이하로 입력해 주세요.');
+    const conflict = roomBookingConflict(d.roomBookings, roomId, date, start_time, end_time);
+    if (conflict) fail('conflict', `같은 시간에 이미 예약(신청)이 있습니다: ${conflict.start_time}~${conflict.end_time} ${conflict.purpose}(${conflict.status})`);
+    const now = nowISO();
+    const bk = { id: genId('B'), room_id: roomId, room_name: room.name, date, start_time, end_time, purpose, department, applicant_id: me.id, applicant_name: me.name, memo, status: '대기', reject_reason: '', reviewed_by: '', reviewed_at: '', created_at: now, updated_at: now };
+    d.roomBookings.push(bk);
+    this.save();
+    return { ...this._payload(me, token), savedBookingId: bk.id };
+  },
+  async reviewRoomBooking(token, id, action, reason) {
+    const me = this._meFromToken(token);
+    if (!canManageRooms(me)) fail('forbidden', '룸 예약 승인·반려 권한이 없습니다. 서무 또는 룸 관리 권한자만 처리할 수 있습니다.');
+    const d = this.load();
+    const bk = (d.roomBookings || []).find(b => b.id === String(id || ''));
+    if (!bk) fail('not_found', '룸 대여 신청을 찾을 수 없습니다.');
+    if (bk.status !== '대기') fail('bad_request', '승인 대기 중인 신청만 처리할 수 있습니다.');
+    const act = String(action || '').trim();
+    const now = nowISO();
+    if (act === 'approve') {
+      bk.status = '승인'; bk.reject_reason = '';
+    } else if (act === 'reject') {
+      const rs = String(reason || '').trim();
+      if (!rs) fail('bad_request', '반려 사유를 입력해 주세요.');
+      if (rs.length > 200) fail('bad_request', '반려 사유는 200자 이하로 입력해 주세요.');
+      bk.status = '반려'; bk.reject_reason = rs;
+    } else {
+      fail('bad_request', '지원하지 않는 처리입니다.');
+    }
+    bk.reviewed_by = me.name; bk.reviewed_at = now; bk.updated_at = now;
+    this.save();
+    return this._payload(me, token);
+  },
+  /* ---------- 문화부 협조 요청 ---------- */
+  _validateCultureInput(input) {
+    const title = String((input && input.title) || '').trim();
+    if (!title) fail('bad_request', '제목을 입력해 주세요.');
+    if (title.length > 80) fail('bad_request', '제목은 80자 이하로 입력해 주세요.');
+    const desired_datetime = normalizeDateTimeText(input && input.desired_datetime);
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(desired_datetime) || !parseYmd(desired_datetime.slice(0, 10))) fail('bad_request', '희망 일시를 날짜와 시간으로 입력해 주세요.');
+    const place = String((input && input.place) || '').trim();
+    if (place.length > 80) fail('bad_request', '장소/행사는 80자 이하로 입력해 주세요.');
+    const content = String((input && input.content) || '').trim();
+    if (!content) fail('bad_request', '협조 요청 내용을 입력해 주세요.');
+    if (content.length > 1000) fail('bad_request', '협조 요청 내용은 1000자 이하로 입력해 주세요.');
+    return { title, desired_datetime, place, content };
+  },
+  async saveCultureRequest(token, input) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    if (!Array.isArray(d.cultureRequests)) d.cultureRequests = [];
+    const id = String((input && input.id) || '').trim();
+    const existing = id ? d.cultureRequests.find(c => c.id === id) : null;
+    if (id && !existing) fail('not_found', '협조 요청을 찾을 수 없습니다.');
+    if (existing && existing.requester_id !== me.id && !canManageCulture(me)) fail('forbidden', '본인이 등록한 요청 또는 문화부 협조 관리 권한자만 수정할 수 있습니다.');
+    const data = this._validateCultureInput(input);
+    const now = nowISO();
+    if (existing) {
+      Object.assign(existing, data);
+      if (existing.requester_id === me.id && existing.status === '수정요청') existing.status = '요청';
+      existing.updated_by = me.name; existing.updated_at = now;
+      this.save();
+      return { ...this._payload(me, token), savedCultureId: existing.id };
+    }
+    const req = { id: genId('C'), ...data, status: '요청', requester_id: me.id, requester_name: me.name, history: [], created_at: now, updated_by: me.name, updated_at: now };
+    d.cultureRequests.push(req);
+    this.save();
+    return { ...this._payload(me, token), savedCultureId: req.id };
+  },
+  async deleteCultureRequest(token, id) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const req = (d.cultureRequests || []).find(c => c.id === String(id || ''));
+    if (!req) fail('not_found', '협조 요청을 찾을 수 없습니다.');
+    if (req.requester_id !== me.id && !canManageCulture(me)) fail('forbidden', '본인이 등록한 요청 또는 문화부 협조 관리 권한자만 삭제할 수 있습니다.');
+    d.cultureRequests = d.cultureRequests.filter(c => c.id !== req.id);
+    this.save();
+    return this._payload(me, token);
+  },
+  async reviewCultureRequest(token, id, status, note) {
+    const me = this._meFromToken(token);
+    if (!canManageCulture(me)) fail('forbidden', '문화부 협조 관리 권한이 없습니다. 서무 또는 문화부 협조 관리 권한자만 처리할 수 있습니다.');
+    const d = this.load();
+    const req = (d.cultureRequests || []).find(c => c.id === String(id || ''));
+    if (!req) fail('not_found', '협조 요청을 찾을 수 없습니다.');
+    let nextStatus = String(status || req.status || '').trim();
+    if (!CULTURE_STATUSES.includes(nextStatus)) fail('bad_request', '상태가 올바르지 않습니다.');
+    const nt = String(note || '').trim();
+    if (nt.length > 500) fail('bad_request', '수정 지시사항은 500자 이하로 입력해 주세요.');
+    const now = nowISO();
+    if (nt) {
+      if (!Array.isArray(req.history)) req.history = [];
+      req.history.push({ at: now, by: me.name, note: nt });
+      if (nextStatus === '요청') nextStatus = '수정요청';
+    }
+    req.status = nextStatus;
+    req.updated_by = me.name; req.updated_at = now;
+    this.save();
+    return this._payload(me, token);
+  },
+  /* ---------- 메뉴별 관리 권한 위임 (서무 전용) ---------- */
+  async saveStaffPermissions(token, id, perms) {
+    const me = this._meFromToken(token);
+    if (me.role !== '서무') fail('forbidden', '메뉴별 관리 권한 위임은 서무만 할 수 있습니다.');
+    const d = this.load();
+    const target = d.staff.find(s => s.id === String(id || ''));
+    if (!target) fail('not_found', '구성원을 찾을 수 없습니다.');
+    if (target.role === '서무') fail('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
+    const p = perms && typeof perms === 'object' ? perms : {};
+    target.can_manage_rooms = p.can_manage_rooms === true;
+    target.can_manage_culture = p.can_manage_culture === true;
     this.save();
     return this._payload(me, token);
   }
@@ -1206,6 +1785,55 @@ const Api = {
   async runScheduledPlacement(token, id) {
     if (appMode() === 'demo') return DemoStore.runScheduledPlacement(token, id);
     return callRemote({ action: 'runScheduledPlacement', token, id });
+  },
+  /* ---------- 회비 관리 ---------- */
+  async saveDues(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveDues(token, input);
+    return callRemote({ action: 'saveDues', token, dues: input });
+  },
+  /* ---------- 교사 캘린더 ---------- */
+  async saveCalendarEvent(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveCalendarEvent(token, input);
+    return callRemote({ action: 'saveCalendarEvent', token, event: input });
+  },
+  async deleteCalendarEvent(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteCalendarEvent(token, id);
+    return callRemote({ action: 'deleteCalendarEvent', token, id });
+  },
+  /* ---------- 룸 신청 · 룸 관리 ---------- */
+  async saveRoom(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveRoom(token, input);
+    return callRemote({ action: 'saveRoom', token, room: input });
+  },
+  async deleteRoom(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteRoom(token, id);
+    return callRemote({ action: 'deleteRoom', token, id });
+  },
+  async saveRoomBooking(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveRoomBooking(token, input);
+    return callRemote({ action: 'saveRoomBooking', token, booking: input });
+  },
+  async reviewRoomBooking(token, id, action, reason) {
+    if (appMode() === 'demo') return DemoStore.reviewRoomBooking(token, id, action, reason);
+    return callRemote({ action: 'reviewRoomBooking', token, id, decision: action, reason: reason || '' });
+  },
+  /* ---------- 문화부 협조 ---------- */
+  async saveCultureRequest(token, input) {
+    if (appMode() === 'demo') return DemoStore.saveCultureRequest(token, input);
+    return callRemote({ action: 'saveCultureRequest', token, request: input });
+  },
+  async deleteCultureRequest(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteCultureRequest(token, id);
+    return callRemote({ action: 'deleteCultureRequest', token, id });
+  },
+  async reviewCultureRequest(token, id, status, note) {
+    if (appMode() === 'demo') return DemoStore.reviewCultureRequest(token, id, status, note);
+    return callRemote({ action: 'reviewCultureRequest', token, id, status, note: note || '' });
+  },
+  /* ---------- 메뉴별 관리 권한 위임 ---------- */
+  async saveStaffPermissions(token, id, perms) {
+    if (appMode() === 'demo') return DemoStore.saveStaffPermissions(token, id, perms);
+    return callRemote({ action: 'saveStaffPermissions', token, id, can_manage_rooms: perms && perms.can_manage_rooms === true, can_manage_culture: perms && perms.can_manage_culture === true });
   },
   async ping(url) {
     if (!url && appMode() === 'demo') return DemoStore.ping();
@@ -1401,6 +2029,11 @@ function applyAuth(data) {
   state.attendance = data.attendance || [];
   state.archives = data.archives || [];
   state.scheduledPlacements = data.scheduledPlacements || [];
+  state.dues = data.dues || [];
+  state.calendar = data.teacherCalendar || [];
+  state.rooms = data.rooms || [];
+  state.roomBookings = data.roomBookings || [];
+  state.cultureRequests = data.cultureRequests || [];
   state.view = 'org';
   state.listCtx = null;
   state.filters = { q: '', grade: '', dept: '' };
@@ -1422,6 +2055,14 @@ function applyAuth(data) {
   state.attProfilePeriod = {};
   state.attModal = null;
   state.attSaving = false;
+  state.duesMonth = duesDefaultMonth();
+  state.calMode = 'month';
+  state.calAnchor = todayYmd();
+  state.calReportAnchor = todayYmd();
+  state.calModal = null;
+  state.roomDate = todayYmd();
+  state.cultureFilter = '';
+  state.cultureModal = null;
 }
 function applyDataPayload(data) {
   if (data.me) state.me = data.me;
@@ -1431,6 +2072,11 @@ function applyDataPayload(data) {
   if (data.attendance) state.attendance = data.attendance;
   if (data.archives) state.archives = data.archives;
   if (data.scheduledPlacements) state.scheduledPlacements = data.scheduledPlacements;
+  if (data.dues) state.dues = data.dues;
+  if (data.teacherCalendar) state.calendar = data.teacherCalendar;
+  if (data.rooms) state.rooms = data.rooms;
+  if (data.roomBookings) state.roomBookings = data.roomBookings;
+  if (data.cultureRequests) state.cultureRequests = data.cultureRequests;
   if (data.token) state.token = data.token;
 }
 
@@ -1476,6 +2122,22 @@ function routeFromHash() {
   } else if (p0 === 'attendance') {
     if (!state.attDate) { const d0 = attDefaultSelection(); state.attDate = d0.date; state.attService = d0.service_type; }
     state.view = 'attendance';
+    render();
+  } else if (p0 === 'dues') {
+    if (!state.duesMonth) state.duesMonth = duesDefaultMonth();
+    state.view = 'dues';
+    render();
+  } else if (p0 === 'calendar') {
+    if (!state.calAnchor) state.calAnchor = todayYmd();
+    if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
+    state.view = 'calendar';
+    render();
+  } else if (p0 === 'rooms') {
+    if (!state.roomDate) state.roomDate = todayYmd();
+    state.view = 'rooms';
+    render();
+  } else if (p0 === 'culture') {
+    state.view = 'culture';
     render();
   } else if (p0 === 'staff') {
     const id = parts[1];
@@ -1763,7 +2425,11 @@ function renderShell() {
   const navItems = [
     { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: ['org', 'deptProfile', 'gradeProfile', 'staffProfile'].includes(state.view) },
     { id: 'students', label: '학생', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' },
-    { id: 'attendance', label: '출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' }
+    { id: 'attendance', label: '출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' },
+    { id: 'dues', label: '회비', icon: 'wallet', href: '#/dues', active: state.view === 'dues' },
+    { id: 'calendar', label: '교사 캘린더', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
+    { id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' },
+    { id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' }
   ];
   if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin' });
   const viewHtml =
@@ -1771,6 +2437,10 @@ function renderShell() {
     state.view === 'list' ? renderListView() :
     state.view === 'profile' ? renderProfileView() :
     state.view === 'attendance' ? renderAttendanceView() :
+    state.view === 'dues' ? renderDuesView() :
+    state.view === 'calendar' ? renderCalendarView() :
+    state.view === 'rooms' ? renderRoomsView() :
+    state.view === 'culture' ? renderCultureView() :
     state.view === 'staffProfile' ? renderStaffProfileView() :
     state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
     state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
@@ -2336,6 +3006,8 @@ function renderProfileView() {
       </dl>
     </article>
     ${renderStudentAttendanceSection(student)}
+    ${renderStudentDuesSection(student)}
+    ${renderStudentActivitySection(student)}
     <div class="chart-grid">
       ${renderChartPanel('internal', student)}
       ${renderChartPanel('external', student)}
@@ -2697,14 +3369,17 @@ function renderAdminStaff() {
   <section class="staff-admin" data-testid="staff-admin">
     <div class="staff-admin-head">
       <div>
-        <h2>조직 인원 <span class="count-badge">${sorted.length}</span></h2>
-        <p>부장·총무·서무·과장·주교사·교사 구성원의 직책과 담당 범위, PIN을 관리합니다.</p>
+        <h2>인원 · 권한 관리 <span class="count-badge">${sorted.length}</span></h2>
+        <p>부장·총무·서무·과장·주교사·교사 구성원의 직책과 담당 범위, PIN을 관리하고 메뉴별 관리 권한(룸 관리 · 문화부 협조 관리)을 위임합니다. 서무는 두 권한을 기본으로 가집니다.</p>
       </div>
       <button class="btn btn-primary btn-sm" data-action="staff-new" data-testid="staff-new">${icon('plus', 15)} 구성원 추가</button>
     </div>
     <ul class="staff-admin-list">
       ${sorted.map(s => {
         const info = staffScopeInfo(s);
+        const isAdminRow = s.role === '서무';
+        const permRooms = isAdminRow || s.can_manage_rooms === true;
+        const permCulture = isAdminRow || s.can_manage_culture === true;
         return `
         <li class="staff-admin-row" data-testid="staff-row-${escAttr(s.name)}">
           ${avatarHTML(s.name, '', 40)}
@@ -2720,10 +3395,21 @@ function renderAdminStaff() {
             <button class="icon-btn sm" data-action="staff-edit" data-id="${escAttr(s.id)}" title="수정" aria-label="${escAttr(s.name)} 수정" data-testid="staff-edit-${escAttr(s.name)}">${icon('edit', 15)}</button>
             ${s.id === state.me.id ? '' : `<button class="icon-btn sm danger" data-action="staff-delete" data-id="${escAttr(s.id)}" title="삭제" aria-label="${escAttr(s.name)} 삭제" data-testid="staff-delete-${escAttr(s.name)}">${icon('trash', 15)}</button>`}
           </div>
+          <div class="staff-perms" data-testid="staff-perms-${escAttr(s.name)}">
+            <span class="staff-perms-label">${icon('shield', 12)} 권한 위임</span>
+            <label class="perm-check ${isAdminRow ? 'locked' : ''}" title="${isAdminRow ? '서무는 기본 보유' : '룸 추가·수정·삭제와 대여 신청 승인·반려 권한'}">
+              <input type="checkbox" data-perm-staff="${escAttr(s.id)}" data-perm="can_manage_rooms" data-testid="perm-rooms-${escAttr(s.name)}" ${permRooms ? 'checked' : ''} ${isAdminRow ? 'disabled' : ''}>
+              <span>룸 관리</span>
+            </label>
+            <label class="perm-check ${isAdminRow ? 'locked' : ''}" title="${isAdminRow ? '서무는 기본 보유' : '문화부 협조 요청 상태 변경·수정 지시·요청 수정·삭제 권한'}">
+              <input type="checkbox" data-perm-staff="${escAttr(s.id)}" data-perm="can_manage_culture" data-testid="perm-culture-${escAttr(s.name)}" ${permCulture ? 'checked' : ''} ${isAdminRow ? 'disabled' : ''}>
+              <span>문화부 협조 관리</span>
+            </label>
+          </div>
         </li>`;
       }).join('')}
     </ul>
-    <p class="admin-note">${icon('info', 14)} PIN은 저장 후 다시 표시되지 않습니다. PIN을 잊었다면 '수정'에서 새 PIN으로 변경하세요. 서무는 최소 1명이 유지되어야 합니다.</p>
+    <p class="admin-note">${icon('info', 14)} PIN은 저장 후 다시 표시되지 않습니다. PIN을 잊었다면 '수정'에서 새 PIN으로 변경하세요. 서무는 최소 1명이 유지되어야 합니다. 권한 체크박스는 즉시 저장되며, 부여받은 사람은 매니저 권한 없이도 해당 메뉴의 관리 기능을 사용할 수 있습니다.</p>
   </section>`;
 }
 
@@ -3978,6 +4664,1016 @@ function renderScopeProfileView(type, name) {
 }
 
 /* =========================================================
+   15-2. 학생 회비 관리 (#/dues) · 월 10,000원
+   ========================================================= */
+function duesStatusBadge(status) {
+  const cls = DUES_STATUS_CLASS[status] || 'unpaid';
+  return `<span class="dues-badge dues-${cls}" data-status="${escAttr(status)}">${esc(status)}</span>`;
+}
+
+/* 학생 프로필 카드 안의 회비 납부 내역 요약 */
+function renderStudentDuesSection(student) {
+  const recs = duesRecordsByStudent(student.id);
+  const curMonth = duesDefaultMonth();
+  const cur = duesRecordFor(student.id, curMonth);
+  return `
+  <section class="dues-profile-section" data-testid="student-dues">
+    <header class="att-section-head">
+      <div><h2>${icon('wallet', 17)} 회비 납부 내역</h2><p>월 회비 ${fmtWon(DUES_DEFAULT_AMOUNT)} · ${esc(monthLabel(curMonth))} ${cur ? cur.status : '미납'}</p></div>
+      <span class="att-scope-chip">${esc(student.name)}</span>
+    </header>
+    ${recs.length ? `<ul class="dues-profile-list">${recs.map(r => `
+      <li class="dues-profile-row" data-testid="student-dues-row-${escAttr(r.month)}">
+        <span class="dues-profile-month">${esc(monthLabel(r.month))}</span>
+        ${duesStatusBadge(r.status)}
+        <b class="dues-profile-amount">${fmtWon(r.amount)}</b>
+        <span class="dues-profile-meta">${r.paid_date ? `납부일 ${esc(r.paid_date)}` : ''}${r.memo ? `${r.paid_date ? ' · ' : ''}${esc(r.memo)}` : ''}</span>
+      </li>`).join('')}</ul>` : `<p class="att-empty">아직 기록된 회비 납부 내역이 없습니다.</p>`}
+  </section>`;
+}
+
+function duesBreakdownRowsHTML(prefix, names, students, month) {
+  if (!names.length) return '<p class="att-empty">표시할 항목이 없습니다.</p>';
+  return names.map(name => {
+    const list = students.filter(s => (prefix === 'dept' ? s.department : s.grade) === name);
+    if (!list.length) return '';
+    const sm = duesSummaryFor(list, state.dues, month);
+    return `<div class="dues-breakdown-row" data-testid="dues-${prefix}-row-${escAttr(name)}">
+      <span class="dues-breakdown-name">${esc(name)} <small>${list.length}명</small></span>
+      <span class="dues-breakdown-stat"><b>${sm.paidCount}</b>/${list.length} 완납</span>
+      <span class="dues-breakdown-stat collected"><b>${fmtWon(sm.collected)}</b></span>
+      <span class="dues-breakdown-stat unpaid">미납 <b>${sm.unpaidCount}</b>명</span>
+    </div>`;
+  }).join('');
+}
+
+function renderDuesView() {
+  const me = state.me;
+  const month = state.duesMonth || duesDefaultMonth();
+  const students = state.students.filter(s => canViewStudent(me, s));
+  const summary = duesSummaryFor(students, state.dues, month);
+  const deptNames = state.org.departments.filter(d => students.some(s => s.department === d));
+  students.forEach(s => { if (s.department && !deptNames.includes(s.department)) deptNames.push(s.department); });
+  const gradeNames = state.org.grades.filter(g => students.some(s => s.grade === g));
+  students.forEach(s => { if (s.grade && !gradeNames.includes(s.grade)) gradeNames.push(s.grade); });
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.department} 담당` : '';
+  const canPrev = month > DUES_START_MONTH;
+  const rows = students.map(s => {
+    const rec = duesRecordFor(s.id, month);
+    const status = rec ? rec.status : '미납';
+    const amount = rec ? Number(rec.amount) || 0 : DUES_DEFAULT_AMOUNT;
+    return `
+    <div class="dues-row" data-testid="dues-row-${escAttr(s.id)}" data-status="${escAttr(status)}">
+      <div class="dues-row-who">
+        ${avatarHTML(s.name, s.photo_url, 40)}
+        <div class="dues-row-name">
+          <b>${esc(s.name)}</b>
+          <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
+        </div>
+      </div>
+      <div class="dues-status-btns" role="group" aria-label="${escAttr(s.name)} 납부 상태">
+        ${DUES_STATUSES.map(st => `<button type="button" class="dues-status-btn dues-btn-${DUES_STATUS_CLASS[st]} ${rec && rec.status === st ? 'selected' : ''}" data-action="dues-status" data-student-id="${escAttr(s.id)}" data-status="${escAttr(st)}" aria-pressed="${!!(rec && rec.status === st)}" data-testid="dues-status-${escAttr(s.id)}-${escAttr(st)}">${esc(st)}</button>`).join('')}
+      </div>
+      <div class="dues-row-info" data-testid="dues-info-${escAttr(s.id)}">
+        <b class="dues-row-amount">${fmtWon(amount)}</b>
+        <small>${rec && rec.paid_date ? `납부일 ${esc(rec.paid_date)}` : (rec && rec.memo ? esc(rec.memo) : '납부 기록 없음')}${rec && rec.paid_date && rec.memo ? ` · ${esc(rec.memo)}` : ''}</small>
+        <button type="button" class="icon-btn sm" data-action="dues-detail" data-student-id="${escAttr(s.id)}" title="금액 · 납부일 · 메모 상세 입력" aria-label="${escAttr(s.name)} 회비 상세" data-testid="dues-detail-${escAttr(s.id)}">${icon('edit', 15)}</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  return `
+  <div class="page dues-page" data-testid="dues-view">
+    <div class="page-head">
+      <div>
+        <h1>학생 회비 관리</h1>
+        <p>월 회비 <b>${fmtWon(DUES_DEFAULT_AMOUNT)}</b> · 2026년 12월부터 월별 납부를 기록합니다. 상태 버튼을 누르면 바로 저장되고, 연필을 누르면 금액·납부일·메모를 상세 입력합니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('students', 15)} 담당 학생 <b>${students.length}</b>명</span>
+        <span class="stat-chip">${icon('wallet', 15)} ${esc(monthLabel(month))} 수납 <b data-testid="dues-chip-collected">${fmtWon(summary.collected)}</b></span>
+        <span class="stat-chip">${icon('info', 14)} ${esc(scopeTitle)}</span>
+      </div>
+    </div>
+
+    <section class="dues-month-bar" data-testid="dues-month-bar">
+      <button type="button" class="icon-btn" data-action="dues-month-prev" data-testid="dues-month-prev" ${canPrev ? '' : 'disabled'} aria-label="이전 달">${icon('back', 18)}</button>
+      <div class="field dues-month-field">
+        <label for="dues-month-input">기준 월</label>
+        <input type="month" id="dues-month-input" class="text-input" min="${DUES_START_MONTH}" value="${escAttr(month)}" data-testid="dues-month-input">
+      </div>
+      <button type="button" class="icon-btn" data-action="dues-month-next" data-testid="dues-month-next" aria-label="다음 달">${icon('chevron', 18)}</button>
+      <span class="dues-month-label" data-testid="dues-month-label">${esc(monthLabel(month))}</span>
+    </section>
+
+    <section class="dues-summary-cards" data-testid="dues-summary">
+      <div class="dues-summary-card paid"><small>납부 인원</small><b data-testid="dues-summary-paid">${summary.paidCount}<span> / ${summary.total}명</span></b><small>완납 기준</small></div>
+      <div class="dues-summary-card collected"><small>총 수납액</small><b data-testid="dues-summary-collected">${fmtWon(summary.collected)}</b><small>완납 금액 합계</small></div>
+      <div class="dues-summary-card unpaid"><small>미납 인원</small><b data-testid="dues-summary-unpaid">${summary.unpaidCount}<span>명</span></b><small>기록 없음 포함</small></div>
+      <div class="dues-summary-card exempt"><small>면제 인원</small><b data-testid="dues-summary-exempt">${summary.exemptCount}<span>명</span></b><small>면제 처리</small></div>
+    </section>
+
+    <div class="dues-breakdown-grid">
+      <section class="dues-breakdown" data-testid="dues-dept-summary">
+        <h2>${icon('org', 15)} 부서별 수납 요약 <small>${esc(monthLabel(month))}</small></h2>
+        ${duesBreakdownRowsHTML('dept', deptNames, students, month)}
+      </section>
+      <section class="dues-breakdown" data-testid="dues-grade-summary">
+        <h2>${icon('students', 15)} 학년별 수납 요약 <small>${esc(monthLabel(month))}</small></h2>
+        ${duesBreakdownRowsHTML('grade', gradeNames, students, month)}
+      </section>
+    </div>
+
+    <section class="dues-roster" data-testid="dues-roster">
+      <header class="att-roster-head">
+        <h2>학생별 회비 <span class="att-roster-date" data-testid="dues-roster-month">${esc(monthLabel(month))}</span></h2>
+        <span class="att-roster-hint">${icon('info', 13)} 완납 = 오늘 날짜로 기록 · 면제 = 0원 · 미납 = 10,000원 유지</span>
+      </header>
+      <div class="dues-rows">${rows || '<p class="att-empty">담당 범위 안에 학생이 없습니다.</p>'}</div>
+    </section>
+  </div>`;
+}
+
+function openDuesModal(studentId) {
+  const s = studentById(studentId);
+  if (!s) return;
+  const month = state.duesMonth || duesDefaultMonth();
+  const rec = duesRecordFor(studentId, month);
+  const status = rec ? rec.status : '미납';
+  const amount = rec ? Number(rec.amount) || 0 : DUES_DEFAULT_AMOUNT;
+  modalOpen(`
+    <div class="modal-head"><h2>회비 상세 입력</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message"><b>${esc(s.name)}</b> · ${esc(s.grade)} ${esc(s.department)} · ${esc(monthLabel(month))} 회비</p>
+    <form class="modal-form" data-form="dues-detail" data-student-id="${escAttr(studentId)}" data-testid="dues-detail-form" novalidate>
+      <div class="field-row">
+        <div class="field"><label for="dues-f-status">납부 상태</label>
+          <select id="dues-f-status" name="status" data-testid="dues-detail-status">${DUES_STATUSES.map(st => `<option value="${st}" ${status === st ? 'selected' : ''}>${st}</option>`).join('')}</select>
+        </div>
+        <div class="field"><label for="dues-f-amount">납부 금액(원)</label><input id="dues-f-amount" name="amount" type="number" min="0" step="100" value="${amount}" data-testid="dues-detail-amount"></div>
+      </div>
+      <div class="field"><label for="dues-f-paid-date">납부일 <small>(완납일 때)</small></label><input id="dues-f-paid-date" name="paid_date" type="date" value="${escAttr(rec && rec.paid_date ? rec.paid_date : '')}" data-testid="dues-detail-paid-date"></div>
+      <div class="field"><label for="dues-f-memo">메모 <small>(200자 이하)</small></label><textarea id="dues-f-memo" name="memo" class="text-input" rows="2" maxlength="200" data-testid="dues-detail-memo">${esc(rec && rec.memo ? rec.memo : '')}</textarea></div>
+      <div class="login-error" id="dues-error" role="alert" hidden data-testid="dues-detail-error"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="dues-detail-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="dues-detail-save">${icon('check', 15)} 저장</button>
+      </div>
+    </form>`);
+}
+
+async function handleDuesStatusClick(studentId, status) {
+  const s = studentById(studentId);
+  if (!s) return;
+  const month = state.duesMonth || duesDefaultMonth();
+  const rec = duesRecordFor(studentId, month);
+  const prevAmount = rec && rec.status !== '면제' ? Number(rec.amount) : DUES_DEFAULT_AMOUNT;
+  const amount = status === '면제' ? 0 : (Number.isFinite(prevAmount) && prevAmount > 0 ? prevAmount : DUES_DEFAULT_AMOUNT);
+  const payload = {
+    student_id: studentId, month, status, amount,
+    paid_date: status === '완납' ? (rec && rec.paid_date ? rec.paid_date : todayYmd()) : '',
+    memo: rec ? (rec.memo || '') : ''
+  };
+  try {
+    const data = await Api.saveDues(state.token, payload);
+    applyDataPayload(data);
+    toast(`${s.name} — ${monthLabel(month)} 회비를 '${status}'로 저장했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '회비를 저장하지 못했습니다.');
+  }
+}
+
+async function handleDuesDetailSave(form) {
+  const studentId = form.dataset.studentId;
+  const month = state.duesMonth || duesDefaultMonth();
+  const fd = new FormData(form);
+  const status = String(fd.get('status') || '').trim();
+  const amountRaw = String(fd.get('amount') || '').trim();
+  const paid_date = String(fd.get('paid_date') || '').trim();
+  const memo = String(fd.get('memo') || '').trim();
+  const err = document.getElementById('dues-error');
+  if (err) err.hidden = true;
+  if (!DUES_STATUSES.includes(status)) { if (err) { err.hidden = false; err.textContent = '납부 상태를 선택해 주세요.'; } return; }
+  if (amountRaw !== '' && (!Number.isFinite(Number(amountRaw)) || Number(amountRaw) < 0 || Math.floor(Number(amountRaw)) !== Number(amountRaw))) { if (err) { err.hidden = false; err.textContent = '납부 금액은 0원 이상의 정수로 입력해 주세요.'; } return; }
+  if (paid_date && !parseYmd(paid_date)) { if (err) { err.hidden = false; err.textContent = '납부일 형식이 올바르지 않습니다.'; } return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const data = await Api.saveDues(state.token, { student_id: studentId, month, status, amount: amountRaw === '' ? undefined : Number(amountRaw), paid_date, memo });
+    applyDataPayload(data);
+    const s = studentById(studentId);
+    closeModal();
+    toast(`${s ? s.name + ' — ' : ''}${monthLabel(month)} 회비를 저장했습니다.`, 'success');
+    render();
+  } catch (errApi) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 저장`; }
+    if (err) { err.hidden = false; err.textContent = (errApi && errApi.message) || '회비를 저장하지 못했습니다.'; }
+    handleApiError(errApi, '회비를 저장하지 못했습니다.');
+  }
+}
+
+/* =========================================================
+   15-3. 교사 캘린더 · 활동 기록 · 주간보고서 (#/calendar)
+   ========================================================= */
+function addDaysYmd(ymd, delta) {
+  const d = parseYmd(ymd) || parseYmd(todayYmd());
+  d.setDate(d.getDate() + delta);
+  return ymdOf(d);
+}
+function calMonthInfo(anchorYmd) {
+  const base = parseYmd(anchorYmd) || parseYmd(todayYmd());
+  const y = base.getFullYear(), m = base.getMonth();
+  const first = new Date(y, m, 1);
+  const offset = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const weeks = Math.ceil((offset + daysInMonth) / 7);
+  const start = new Date(y, m, 1 - offset);
+  const grid = [];
+  for (let w = 0; w < weeks; w++) {
+    const row = [];
+    for (let d = 0; d < 7; d++) row.push(ymdOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d)));
+    grid.push(row);
+  }
+  return { year: y, month: m + 1, grid, start: grid[0][0], end: grid[grid.length - 1][6] };
+}
+function calEventChipHTML(ev, compact) {
+  const planned = ev.status !== CAL_STATUS_DONE;
+  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'}`;
+  const who = (ev.student_names || []).join(', ');
+  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}">
+    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
+  </button>`;
+}
+function calStatusBadge(ev) {
+  return ev.status === CAL_STATUS_DONE
+    ? `<span class="cal-status-badge done">${icon('check', 11)} 진행 완료</span>`
+    : `<span class="cal-status-badge planned">예정 (미진행)</span>`;
+}
+
+function renderCalendarWeekNav(mode, anchor, labelText) {
+  return `
+    <div class="cal-toolbar" data-testid="cal-toolbar">
+      <div class="cal-nav">
+        <button type="button" class="icon-btn" data-action="cal-prev" data-testid="cal-prev" aria-label="이전">${icon('back', 18)}</button>
+        <b class="cal-nav-label" data-testid="cal-range-label">${esc(labelText)}</b>
+        <button type="button" class="icon-btn" data-action="cal-next" data-testid="cal-next" aria-label="다음">${icon('chevron', 18)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-today" data-testid="cal-today">오늘</button>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-action="calendar-new" data-date="${escAttr(anchor)}" data-testid="cal-new">${icon('plus', 15)} 일정 등록</button>
+    </div>`;
+}
+
+function renderCalendarEventList(events, rangeLabel) {
+  const sorted = events.slice().sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
+  if (!sorted.length) return `<p class="att-empty" data-testid="cal-list-empty">${esc(rangeLabel)}에 등록된 일정이 없습니다.</p>`;
+  return `<div class="cal-list" data-testid="cal-event-list">${sorted.map(ev => {
+    const planned = ev.status !== CAL_STATUS_DONE;
+    const d = parseYmd(ev.date);
+    const dTxt = d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : ev.date;
+    return `<button type="button" class="cal-list-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-list-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}">
+      <span class="cal-list-date"><b>${esc(dTxt)}</b><small>${esc(calTimeText(ev))}</small></span>
+      <span class="cal-list-main">
+        <span class="cal-list-top">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b></span>
+        <small class="cal-list-sub">${esc(ev.teacher_name || '')}${(ev.student_names || []).length ? ` · 대상 ${esc((ev.student_names || []).join(', '))}` : ''}${ev.activity ? ` · ${esc(ev.activity)}` : (ev.memo ? ` · ${esc(ev.memo)}` : '')}</small>
+      </span>
+      ${calStatusBadge(ev)}
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function renderCalendarReportPanel() {
+  const me = state.me;
+  const anchor = state.calReportAnchor || todayYmd();
+  const range = calWeekRange(anchor);
+  const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
+  const text = buildWeeklyReportText(data);
+  const startD = parseYmd(range.start), endD = parseYmd(range.end);
+  const rangeLabel = `${startD ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())}(${CAL_DOW_KO[startD.getDay()]})` : range.start} ~ ${endD ? `${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}(${CAL_DOW_KO[endD.getDay()]})` : range.end}`;
+  return `
+  <section class="cal-report" data-testid="cal-report-panel">
+    <header class="cal-report-head">
+      <div>
+        <h2>${icon('copy', 17)} 주간보고서 취합</h2>
+        <p>선택한 주에 <b>진행 완료</b>된 말씀데이트 · 심방 · 상담만 유형별 · 학생별 · 교사별로 취합합니다. (예정·미진행 일정 제외)</p>
+      </div>
+      <div class="cal-report-nav">
+        <button type="button" class="icon-btn" data-action="cal-report-prev" data-testid="cal-report-prev" aria-label="지난 주">${icon('back', 18)}</button>
+        <input type="date" id="cal-report-date" class="text-input cal-report-date" value="${escAttr(anchor)}" aria-label="주간보고서 기준일" data-testid="cal-report-date">
+        <button type="button" class="icon-btn" data-action="cal-report-next" data-testid="cal-report-next" aria-label="다음 주">${icon('chevron', 18)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-this" data-testid="cal-report-this">이번 주</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-last" data-testid="cal-report-last">지난 주</button>
+      </div>
+    </header>
+    <div class="cal-report-period" data-testid="cal-report-period">${icon('calendar', 14)} ${esc(rangeLabel)}</div>
+    <div class="cal-report-tiles" data-testid="cal-report-tiles">
+      ${CAL_REPORT_TYPES.map(t => `<div class="cal-report-tile cal-tile-${CAL_TYPE_CLASS[t]}" data-testid="cal-report-count-${escAttr(t)}"><small>${esc(t)}</small><b>${data.byType[t] || 0}<span>건</span></b></div>`).join('')}
+      <div class="cal-report-tile total" data-testid="cal-report-total"><small>합계</small><b>${data.total}<span>건</span></b></div>
+    </div>
+    <div class="cal-report-grids">
+      <div class="cal-report-box" data-testid="cal-report-students">
+        <h3>학생별 취합 <span class="count-badge">${data.studentList.length}</span></h3>
+        ${data.studentList.length ? `<ul class="cal-report-people">${data.studentList.map(s => `<li data-testid="cal-report-student-${escAttr(s.name)}"><b>${esc(s.name)}</b> <span>${s.total}건</span> <small>${esc(calTypeSummaryText(s.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 학생 활동이 없습니다.</p>'}
+      </div>
+      <div class="cal-report-box" data-testid="cal-report-teachers">
+        <h3>교사별 취합 <span class="count-badge">${data.teacherList.length}</span></h3>
+        ${data.teacherList.length ? `<ul class="cal-report-people">${data.teacherList.map(t => `<li data-testid="cal-report-teacher-${escAttr(t.name)}"><b>${esc(t.name)}</b> <span>${t.total}건</span> <small>${esc(calTypeSummaryText(t.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 활동이 없습니다.</p>'}
+      </div>
+    </div>
+    <div class="cal-report-output">
+      <div class="cal-report-output-head">
+        <h3>보고서 전체 텍스트</h3>
+        <button type="button" class="btn btn-primary btn-sm" data-action="cal-report-copy" data-testid="cal-report-copy">${icon('copy', 14)} 전체 텍스트 복사</button>
+      </div>
+      <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
+    </div>
+  </section>`;
+}
+
+function renderCalendarView() {
+  const me = state.me;
+  const mode = state.calMode || 'month';
+  const anchor = state.calAnchor || todayYmd();
+  const today = todayYmd();
+  const week = calWeekRange(anchor);
+  const month = calMonthInfo(anchor);
+  const all = state.calendar || [];
+  const monthEvents = all.filter(ev => { const d = parseYmd(ev.date); return d && d.getFullYear() === month.year && d.getMonth() + 1 === month.month; });
+  const weekEvents = all.filter(ev => ev.date >= week.start && ev.date <= week.end);
+  const eventsOn = date => all.filter(ev => ev.date === date).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+  const plannedCount = (mode === 'week' ? weekEvents : monthEvents).filter(ev => ev.status !== CAL_STATUS_DONE).length;
+  const doneCount = (mode === 'week' ? weekEvents : monthEvents).length - plannedCount;
+  const d0 = parseYmd(anchor) || parseYmd(today);
+  const startD = parseYmd(week.start), endD = parseYmd(week.end);
+  const labelText = mode === 'week'
+    ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())} ~ ${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}`
+    : `${month.year}년 ${month.month}월`;
+  let gridHtml = '';
+  if (mode === 'week') {
+    const days = month.grid.flat().filter(d => d >= week.start && d <= week.end);
+    gridHtml = `<div class="cal-week-wrap"><div class="cal-week-grid" data-testid="cal-week-grid">${days.map(date => {
+      const d = parseYmd(date);
+      const isToday = date === today;
+      return `<div class="cal-week-col ${isToday ? 'today' : ''}" data-testid="cal-cell-${date}">
+        <div class="cal-week-head"><button type="button" class="cal-week-date" data-action="calendar-new" data-date="${date}" title="이 날짜에 일정 등록"><b>${d.getDate()}</b><small>${CAL_DOW_KO[d.getDay()]}${isToday ? ' · 오늘' : ''}</small></button></div>
+        <div class="cal-cell-events">${eventsOn(date).map(ev => calEventChipHTML(ev, false)).join('') || '<span class="cal-week-empty">일정 없음</span>'}</div>
+      </div>`;
+    }).join('')}</div></div>`;
+  } else {
+    gridHtml = `<div class="cal-month-wrap"><div class="cal-month-grid" data-testid="cal-month-grid">
+      ${['월', '화', '수', '목', '금', '토', '일'].map(w => `<div class="cal-dow">${w}</div>`).join('')}
+      ${month.grid.flat().map(date => {
+        const d = parseYmd(date);
+        const inMonth = d.getMonth() + 1 === month.month;
+        const isToday = date === today;
+        return `<div class="cal-cell ${inMonth ? '' : 'out-month'} ${isToday ? 'today' : ''}" data-testid="cal-cell-${date}">
+          <div class="cal-cell-head">
+            <button type="button" class="cal-daynum" data-action="calendar-new" data-date="${date}" title="이 날짜에 일정 등록">${d.getDate()}</button>
+            ${isToday ? '<span class="cal-today-tag">오늘</span>' : ''}
+          </div>
+          <div class="cal-cell-events">${eventsOn(date).map(ev => calEventChipHTML(ev, true)).join('')}</div>
+        </div>`;
+      }).join('')}
+    </div></div>`;
+  }
+  return `
+  <div class="page cal-page" data-testid="calendar-view">
+    <div class="page-head">
+      <div>
+        <h1>교사 캘린더</h1>
+        <p>말씀데이트 · 심방 · 상담 · 자기개발 · 개인업무 · 기타 일정을 기록합니다. <b>등록한 일정은 기본 '예정(미진행)'으로 빗금 표시</b>되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장됩니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>
+        <span class="stat-chip">${icon('clock', 15)} 미진행 <b>${plannedCount}</b>건</span>
+      </div>
+    </div>
+    <div class="subtabs" role="tablist" aria-label="교사 캘린더 보기">
+      <button type="button" class="subtab ${mode === 'month' ? 'active' : ''}" data-action="cal-mode" data-mode="month" role="tab" aria-selected="${mode === 'month'}" data-testid="cal-subtab-month">${icon('calendar', 15)} 월간 달력</button>
+      <button type="button" class="subtab ${mode === 'week' ? 'active' : ''}" data-action="cal-mode" data-mode="week" role="tab" aria-selected="${mode === 'week'}" data-testid="cal-subtab-week">${icon('calendar', 15)} 주간 달력</button>
+      <button type="button" class="subtab ${mode === 'report' ? 'active' : ''}" data-action="cal-mode" data-mode="report" role="tab" aria-selected="${mode === 'report'}" data-testid="cal-subtab-report">${icon('copy', 15)} 주간보고서 취합</button>
+    </div>
+    ${mode === 'report' ? renderCalendarReportPanel() : `
+    <section class="cal-main" data-testid="cal-main">
+      ${renderCalendarWeekNav(mode, anchor, labelText)}
+      <div class="cal-legend" data-testid="cal-legend">
+        ${CAL_TYPES.map(t => calTypeBadge(t)).join('')}
+        <span class="cal-legend-rule"><span class="cal-legend-swatch cal-hatched">예정</span> ${icon('chevron', 11)} <span class="cal-legend-swatch done">완료</span></span>
+      </div>
+      ${gridHtml}
+      <section class="cal-list-section" data-testid="cal-list-section">
+        <h2>${mode === 'week' ? '이번 주' : '이번 달'} 일정 목록 <span class="count-badge">${mode === 'week' ? weekEvents.length : monthEvents.length}</span></h2>
+        ${renderCalendarEventList(mode === 'week' ? weekEvents : monthEvents, mode === 'week' ? '이번 주' : '이번 달')}
+      </section>
+    </section>`}
+  </div>`;
+}
+
+function openCalendarModal(eventId, opts) {
+  const me = state.me;
+  const ev = eventId ? (state.calendar || []).find(x => x.id === eventId) : null;
+  if (eventId && !ev) { toast('일정을 찾을 수 없거나 조회 범위 밖입니다.', 'error'); return; }
+  const own = !ev || ev.teacher_id === me.id;
+  const date = ev ? ev.date : ((opts && opts.date) || state.calAnchor || todayYmd());
+  const data = ev || { id: '', type: '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '' };
+  const visibleStudents = state.students.filter(s => canViewStudent(me, s));
+  const hasStudents = CAL_STUDENT_TYPES.includes(data.type);
+  if (!own) {
+    const d = parseYmd(ev.date);
+    modalOpen(`
+      <div class="modal-head"><h2>${icon('calendar', 18)} 일정 상세</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+      <div class="cal-detail" data-testid="cal-modal-view">
+        <div class="cal-detail-top">${calTypeBadge(ev.type)} ${calStatusBadge(ev)}</div>
+        <h3>${esc(ev.title)}</h3>
+        <dl class="cal-detail-meta">
+          <div><dt>일시</dt><dd>${esc(ev.date)}${d ? ` (${CAL_DOW_KO[d.getDay()]})` : ''}${calTimeText(ev) ? ` ${esc(calTimeText(ev))}` : ''}</dd></div>
+          <div><dt>담당 교사</dt><dd>${esc(ev.teacher_name || '')}</dd></div>
+          <div><dt>대상 학생</dt><dd>${(ev.student_names || []).length ? esc((ev.student_names || []).join(', ')) : '없음'}</dd></div>
+          ${ev.memo ? `<div><dt>메모</dt><dd>${esc(ev.memo)}</dd></div>` : ''}
+        </dl>
+        ${ev.activity ? `<div class="cal-detail-activity"><h4>진행 내용</h4><p>${esc(ev.activity)}</p></div>` : '<p class="modal-message">아직 진행 기록이 없습니다.</p>'}
+        <p class="admin-note">${icon('info', 14)} 본인이 등록한 일정만 진행 처리·수정할 수 있습니다.</p>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="cal-cancel">닫기</button></div>`);
+    return;
+  }
+  modalOpen(`
+    <div class="modal-head"><h2>${ev ? '일정 수정 · 진행 기록' : '일정 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <form class="modal-form" data-form="calendar-save" data-id="${ev ? escAttr(ev.id) : ''}" data-testid="cal-form" novalidate>
+      <div class="field-row">
+        <div class="field"><label for="cal-type">일정 유형 <span class="req">*</span></label>
+          <select id="cal-type" name="type" data-testid="cal-input-type">${CAL_TYPES.map(t => `<option value="${escAttr(t)}" ${data.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        </div>
+        <div class="field"><label for="cal-date">날짜 <span class="req">*</span></label><input id="cal-date" name="date" type="date" value="${escAttr(data.date)}" data-testid="cal-input-date"></div>
+      </div>
+      <div class="field"><label for="cal-title">제목 <small>(비우면 유형 이름으로 저장)</small></label><input id="cal-title" name="title" type="text" value="${escAttr(data.title)}" maxlength="60" placeholder="예: 말씀데이트 — 김하은" data-testid="cal-input-title"></div>
+      <div class="field-row">
+        <div class="field"><label for="cal-start">시작 시간 <small>(선택)</small></label><input id="cal-start" name="start_time" type="time" value="${escAttr(data.start_time || '')}" data-testid="cal-input-start"></div>
+        <div class="field"><label for="cal-end">종료 시간 <small>(선택)</small></label><input id="cal-end" name="end_time" type="time" value="${escAttr(data.end_time || '')}" data-testid="cal-input-end"></div>
+      </div>
+      <div class="field" id="cal-students-field" ${hasStudents ? '' : 'hidden'}>
+        <label>대상 학생 <small>(말씀데이트 · 심방 · 상담 — 1명 또는 복수 선택)</small></label>
+        <div class="cal-student-picks" data-testid="cal-student-picks">
+          ${visibleStudents.length ? visibleStudents.map(s => {
+            const ck = Array.isArray(data.student_ids) && data.student_ids.includes(s.id);
+            return `<label class="cal-stu-check ${ck ? 'selected' : ''}"><input type="checkbox" name="student_ids" value="${escAttr(s.id)}" ${ck ? 'checked' : ''} data-testid="cal-student-${escAttr(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.grade)} · ${esc(s.department)}</small></label>`;
+          }).join('') : '<span class="att-empty">연결할 수 있는 담당 학생이 없습니다.</span>'}
+        </div>
+        <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>에 날짜 · 유형 · 담당 교사 · 진행 내용이 자동으로 저장됩니다.</small>
+      </div>
+      <div class="cal-status-row">
+        <div class="field"><label for="cal-status">진행 상태</label>
+          <select id="cal-status" name="status" data-testid="cal-input-status">
+            <option value="${CAL_STATUS_PLANNED}" ${data.status !== CAL_STATUS_DONE ? 'selected' : ''}>예정 (미진행 · 빗금)</option>
+            <option value="${CAL_STATUS_DONE}" ${data.status === CAL_STATUS_DONE ? 'selected' : ''}>진행 완료 (활성화)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label for="cal-activity">진행한 활동 내용 <small>(진행 완료 저장 시 필수 · 1000자 이하)</small></label><textarea id="cal-activity" name="activity" class="text-input" rows="3" maxlength="1000" placeholder="실제로 진행한 내용을 기록하세요. 저장하면 빗금이 사라지고 활성화됩니다." data-testid="cal-input-activity">${esc(data.activity || '')}</textarea></div>
+      <div class="field"><label for="cal-memo">계획 메모 <small>(선택 · 300자 이하)</small></label><textarea id="cal-memo" name="memo" class="text-input" rows="2" maxlength="300" placeholder="약속 장소, 준비물 등" data-testid="cal-input-memo">${esc(data.memo || '')}</textarea></div>
+      <div class="login-error" id="cal-error" role="alert" hidden data-testid="cal-error"></div>
+      <div class="modal-actions">
+        ${ev ? `<button type="button" class="btn btn-danger-ghost cal-delete-btn" data-action="cal-delete" data-id="${escAttr(ev.id)}" data-testid="cal-delete">${icon('trash', 15)} 삭제</button>` : ''}
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="cal-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="cal-save">${icon('check', 15)} 저장</button>
+      </div>
+    </form>`);
+}
+
+async function handleCalendarSave(form) {
+  const err = document.getElementById('cal-error');
+  if (err) err.hidden = true;
+  const fd = new FormData(form);
+  const type = String(fd.get('type') || '').trim();
+  const status = String(fd.get('status') || CAL_STATUS_PLANNED).trim();
+  const activity = String(fd.get('activity') || '').trim();
+  const student_ids = CAL_STUDENT_TYPES.includes(type) ? fd.getAll('student_ids').map(String) : [];
+  if (status === CAL_STATUS_DONE && !activity) {
+    if (err) { err.hidden = false; err.textContent = '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.'; }
+    toast('진행한 활동 내용을 입력해 주세요.', 'error');
+    return;
+  }
+  const payload = {
+    id: form.dataset.id || undefined,
+    type, title: String(fd.get('title') || '').trim(), date: String(fd.get('date') || '').trim(),
+    start_time: String(fd.get('start_time') || '').trim(), end_time: String(fd.get('end_time') || '').trim(),
+    student_ids, memo: String(fd.get('memo') || '').trim(), status, activity
+  };
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.innerHTML = `${icon('refresh', 15)} 저장 중…`; }
+  try {
+    const data = await Api.saveCalendarEvent(state.token, payload);
+    applyDataPayload(data);
+    closeModal();
+    toast(status === CAL_STATUS_DONE ? '일정을 진행 완료로 저장했습니다. 완료 표시가 활성화됩니다.' : '일정을 저장했습니다.', 'success');
+    render();
+  } catch (errApi) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 저장`; }
+    if (err) { err.hidden = false; err.textContent = (errApi && errApi.message) || '일정을 저장하지 못했습니다.'; }
+    handleApiError(errApi, '일정을 저장하지 못했습니다.');
+  }
+}
+
+function handleCalendarDelete(id) {
+  const ev = (state.calendar || []).find(x => x.id === id);
+  if (!ev) return;
+  closeModal();
+  confirmAction('일정 삭제', `'${ev.title}' 일정을 삭제할까요? 학생 활동 이력에서도 함께 사라집니다.`, async () => {
+    try {
+      const data = await Api.deleteCalendarEvent(state.token, id);
+      applyDataPayload(data);
+      toast('일정을 삭제했습니다.', 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '일정을 삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
+async function handleCalReportCopy() {
+  const el = document.querySelector('[data-testid="cal-report-text"]');
+  const text = el ? el.textContent : '';
+  if (!text) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(text);
+    toast('주간보고서 전체 텍스트를 복사했습니다.', 'success');
+  } catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      toast(ok ? '주간보고서 전체 텍스트를 복사했습니다.' : '복사하지 못했습니다. 텍스트를 길게 눌러 복사해 주세요.', ok ? 'success' : 'error');
+    } catch (e2) {
+      toast('복사하지 못했습니다. 텍스트를 길게 눌러 복사해 주세요.', 'error');
+    }
+  }
+}
+
+/* 학생 프로필 — 활동 이력 (말씀데이트 · 심방 · 상담 진행 완료 일정 자동 표시) */
+function renderStudentActivitySection(student) {
+  const list = studentActivityHistory(student.id);
+  return `
+  <section class="activity-section" data-testid="student-activity">
+    <header class="att-section-head">
+      <div><h2>${icon('calendar', 17)} 활동 이력</h2><p>말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 자동으로 기록됩니다.</p></div>
+      <span class="att-scope-chip">${esc(student.name)} · ${list.length}건</span>
+    </header>
+    ${list.length ? `<ul class="activity-list">${list.map(ev => `
+      <li class="activity-item activity-${CAL_TYPE_CLASS[ev.type] || 'etc'}" data-testid="activity-item-${escAttr(ev.id)}" data-type="${escAttr(ev.type)}">
+        <div class="activity-item-head">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b> <span class="activity-date">${esc(ev.date)}${ev.start_time ? ` ${esc(ev.start_time)}` : ''}</span></div>
+        <div class="activity-item-meta">담당 ${esc(ev.teacher_name || '')}</div>
+        ${ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : ''}
+      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}
+  </section>`;
+}
+
+/* =========================================================
+   15-4. 룸 신청 (#/rooms) — 룸 CRUD · 대여 신청 · 승인/반려 · 권한 위임
+   ========================================================= */
+function renderRoomBookingRow(b, canManage, testidPrefix) {
+  const prefix = testidPrefix || 'room-booking';
+  const cls = ROOM_STATUS_CLASS[b.status] || 'pending';
+  return `
+  <div class="room-booking-row status-${cls}" data-testid="${prefix}-${escAttr(b.id)}" data-status="${escAttr(b.status)}">
+    <div class="rb-main">
+      <b class="rb-time">${icon('clock', 12)} ${esc(b.start_time)}~${esc(b.end_time)}</b>
+      <div class="rb-text"><b>${esc(b.purpose)}</b><small>${esc(b.applicant_name)}${b.department ? ` · ${esc(b.department)}` : ''}${b.memo ? ` · ${esc(b.memo)}` : ''}</small></div>
+      ${roomBookingBadge(b.status)}
+    </div>
+    ${b.status === '반려' && b.reject_reason ? `<p class="rb-reason">${icon('info', 12)} 반려 사유: ${esc(b.reject_reason)}</p>` : ''}
+    ${b.status === '승인' && b.reviewed_by ? `<small class="rb-review">승인 ${esc(b.reviewed_by)} · ${formatDateTime(b.reviewed_at)}</small>` : ''}
+    ${canManage && b.status === '대기' ? `<div class="rb-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-action="room-approve" data-id="${escAttr(b.id)}" data-testid="room-approve-${escAttr(b.id)}">${icon('check', 14)} 승인</button>
+      <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-reject" data-id="${escAttr(b.id)}" data-testid="room-reject-${escAttr(b.id)}">${icon('x', 14)} 반려</button>
+    </div>` : ''}
+  </div>`;
+}
+
+function renderRoomsView() {
+  const me = state.me;
+  const canManage = canManageRooms(me);
+  const date = state.roomDate || todayYmd();
+  const roomsAll = roomsSorted(state.rooms);
+  const roomsShown = canManage ? roomsAll : roomsAll.filter(r => r.active !== false);
+  const activeRooms = roomsAll.filter(r => r.active !== false);
+  const bookings = state.roomBookings || [];
+  const pending = bookings.filter(b => b.status === '대기');
+  const bookingsOnDate = bookings.filter(b => b.date === date && (roomsShown.some(r => r.id === b.room_id)));
+  const dObj = parseYmd(date);
+  const dateLabel = dObj ? `${dObj.getFullYear()}.${pad2(dObj.getMonth() + 1)}.${pad2(dObj.getDate())} (${CAL_DOW_KO[dObj.getDay()]})` : date;
+  const deptOptions = ['<option value="">선택 없음</option>'].concat(state.org.departments.map(d => `<option value="${escAttr(d)}">${esc(d)}</option>`)).join('');
+  return `
+  <div class="page rooms-page" data-testid="rooms-view">
+    <div class="page-head">
+      <div>
+        <h1>룸 신청</h1>
+        <p>등록된 룸의 예약 현황을 확인하고 대여를 신청합니다. <b>서무 또는 룸 관리 권한자</b>는 룸 추가·수정·삭제와 대여 신청 승인·반려를 처리합니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('door', 15)} 등록 룸 <b>${roomsAll.length}</b>개</span>
+        <span class="stat-chip">${icon('clock', 15)} 승인 대기 <b data-testid="room-pending-count">${pending.length}</b>건</span>
+        ${canManage ? `<span class="stat-chip manage">${icon('shield', 14)} 룸 관리 권한 보유</span>` : ''}
+      </div>
+    </div>
+    ${canManage ? `<div class="room-admin-bar" data-testid="room-admin-bar">
+      <span class="admin-only-badge">${icon('shield', 13)} 룸 관리 권한자</span>
+      <button type="button" class="btn btn-primary btn-sm" data-action="room-new" data-testid="room-new">${icon('plus', 15)} 룸 추가</button>
+    </div>` : ''}
+
+    <section class="room-booking-card" data-testid="room-booking-section">
+      <h2>${icon('door', 17)} 룸 대여 신청</h2>
+      <form class="room-booking-form" data-form="room-booking" data-testid="room-booking-form" novalidate>
+        <div class="field"><label for="room-input-room">룸 선택 <span class="req">*</span></label>
+          <select id="room-input-room" name="room_id" data-testid="room-booking-room">${activeRooms.length ? activeRooms.map(r => `<option value="${escAttr(r.id)}">${esc(r.name)} · ${r.capacity}명 · ${esc(r.location || '')}</option>`).join('') : '<option value="">이용 가능한 룸이 없습니다</option>'}</select>
+        </div>
+        <div class="field"><label for="room-input-date">날짜 <span class="req">*</span></label><input id="room-input-date" name="date" type="date" value="${escAttr(date)}" data-testid="room-booking-date"></div>
+        <div class="field"><label for="room-input-start">시작 시간 <span class="req">*</span></label><input id="room-input-start" name="start_time" type="time" value="" data-testid="room-booking-start"></div>
+        <div class="field"><label for="room-input-end">종료 시간 <span class="req">*</span></label><input id="room-input-end" name="end_time" type="time" value="" data-testid="room-booking-end"></div>
+        <div class="field"><label for="room-input-purpose">사용 목적 <span class="req">*</span></label><input id="room-input-purpose" name="purpose" type="text" maxlength="80" placeholder="예: 학생부 연합 찬양 연습" data-testid="room-booking-purpose"></div>
+        <div class="field"><label for="room-input-dept">부서</label><select id="room-input-dept" name="department" data-testid="room-booking-dept">${deptOptions}</select></div>
+        <div class="field room-memo-field"><label for="room-input-memo">메모</label><input id="room-input-memo" name="memo" type="text" maxlength="200" placeholder="준비물 · 요청사항" data-testid="room-booking-memo"></div>
+        <div class="room-booking-submit-row">
+          <button type="submit" class="btn btn-primary" data-testid="room-booking-submit">${icon('check', 16)} 룸 대여 신청</button>
+        </div>
+      </form>
+    </section>
+
+    ${canManage && pending.length ? `<section class="room-pending" data-testid="room-pending-section">
+      <h2>${icon('clock', 16)} 승인 대기 신청 <span class="count-badge">${pending.length}</span></h2>
+      <div class="room-pending-list">
+        ${pending.map(b => {
+          const d = parseYmd(b.date);
+          return `<div class="room-pending-row" data-testid="room-pending-${escAttr(b.id)}">
+            <div class="rb-text"><b>${esc(b.room_name)} · ${esc(b.date)}${d ? `(${CAL_DOW_KO[d.getDay()]})` : ''} ${esc(b.start_time)}~${esc(b.end_time)}</b><small>${esc(b.purpose)} · ${esc(b.applicant_name)}${b.department ? ` · ${esc(b.department)}` : ''}${b.memo ? ` · ${esc(b.memo)}` : ''}</small></div>
+            <div class="rb-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-action="room-approve" data-id="${escAttr(b.id)}" data-testid="room-pending-approve-${escAttr(b.id)}">${icon('check', 14)} 승인</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-reject" data-id="${escAttr(b.id)}" data-testid="room-pending-reject-${escAttr(b.id)}">${icon('x', 14)} 반려</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>` : ''}
+
+    <section class="room-schedule" data-testid="room-schedule">
+      <header class="room-schedule-head">
+        <h2>${icon('calendar', 17)} 룸 예약 현황 <span class="room-date-label" data-testid="room-date-label">${esc(dateLabel)}</span></h2>
+        <div class="room-date-nav">
+          <button type="button" class="icon-btn sm" data-action="room-date-prev" data-testid="room-date-prev" aria-label="이전 날짜">${icon('back', 16)}</button>
+          <input type="date" id="room-date-input" class="text-input" value="${escAttr(date)}" aria-label="예약 현황 날짜" data-testid="room-date-input">
+          <button type="button" class="icon-btn sm" data-action="room-date-next" data-testid="room-date-next" aria-label="다음 날짜">${icon('chevron', 16)}</button>
+        </div>
+      </header>
+      <div class="room-cards">
+        ${roomsShown.map(r => {
+          const list = bookingsOnDate.filter(b => b.room_id === r.id).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+          return `<article class="room-card ${r.active === false ? 'inactive' : ''}" data-testid="room-card-${escAttr(r.id)}">
+            <header class="room-card-head">
+              <div class="room-card-title"><b>${esc(r.name)}</b> ${r.active === false ? '<span class="room-inactive-badge">사용 중지</span>' : ''}<small>${Number(r.capacity) || 0}명 · ${esc(r.location || '위치 미지정')}</small></div>
+              ${canManage ? `<div class="room-card-actions">
+                <button type="button" class="icon-btn sm" data-action="room-edit" data-id="${escAttr(r.id)}" title="룸 수정" aria-label="${escAttr(r.name)} 수정" data-testid="room-edit-${escAttr(r.id)}">${icon('edit', 15)}</button>
+                <button type="button" class="icon-btn sm danger" data-action="room-delete" data-id="${escAttr(r.id)}" title="룸 삭제" aria-label="${escAttr(r.name)} 삭제" data-testid="room-delete-${escAttr(r.id)}">${icon('trash', 15)}</button>
+              </div>` : ''}
+            </header>
+            ${r.memo ? `<p class="room-memo">${esc(r.memo)}</p>` : ''}
+            <div class="room-day-bookings">${list.length ? list.map(b => renderRoomBookingRow(b, canManage)).join('') : '<p class="room-empty-day">이 날짜 예약 없음</p>'}</div>
+          </article>`;
+        }).join('') || '<p class="att-empty">등록된 룸이 없습니다.</p>'}
+      </div>
+    </section>
+  </div>`;
+}
+
+function openRoomModal(roomId) {
+  const r = roomId ? (state.rooms || []).find(x => x.id === roomId) : null;
+  modalOpen(`
+    <div class="modal-head"><h2>${r ? '룸 수정' : '룸 추가'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <form class="modal-form" data-form="room-save" data-id="${r ? escAttr(r.id) : ''}" data-testid="room-form" novalidate>
+      <div class="field"><label for="room-f-name">룸 이름 <span class="req">*</span></label><input id="room-f-name" name="name" type="text" value="${escAttr(r ? r.name : '')}" maxlength="40" placeholder="예: 3층 세미나실 B" data-testid="room-field-name"></div>
+      <div class="field-row">
+        <div class="field"><label for="room-f-capacity">수용인원</label><input id="room-f-capacity" name="capacity" type="number" min="0" max="10000" value="${r ? (Number(r.capacity) || 0) : 20}" data-testid="room-field-capacity"></div>
+        <div class="field"><label for="room-f-location">위치</label><input id="room-f-location" name="location" type="text" value="${escAttr(r ? r.location : '')}" maxlength="60" placeholder="예: 본관 3층" data-testid="room-field-location"></div>
+      </div>
+      <div class="field"><label for="room-f-memo">비고</label><input id="room-f-memo" name="memo" type="text" value="${escAttr(r ? r.memo : '')}" maxlength="200" placeholder="시설 · 준비물 안내" data-testid="room-field-memo"></div>
+      <label class="perm-check room-active-check"><input id="room-f-active" name="active" type="checkbox" ${!r || r.active !== false ? 'checked' : ''} data-testid="room-field-active"> <span>사용 (활성) — 체크를 끄면 신청 목록에서 숨김</span></label>
+      <div class="login-error" id="room-error" role="alert" hidden data-testid="room-error"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="room-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="room-save">${icon('check', 15)} ${r ? '저장' : '추가'}</button>
+      </div>
+    </form>`);
+}
+
+function openRoomRejectModal(bookingId) {
+  const b = (state.roomBookings || []).find(x => x.id === bookingId);
+  if (!b) return;
+  modalOpen(`
+    <div class="modal-head"><h2>룸 대여 신청 반려</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message"><b>${esc(b.room_name)}</b> · ${esc(b.date)} ${esc(b.start_time)}~${esc(b.end_time)} · ${esc(b.purpose)} (${esc(b.applicant_name)})</p>
+    <form class="modal-form" data-form="room-reject" data-id="${escAttr(b.id)}" data-testid="room-reject-form" novalidate>
+      <div class="field"><label for="room-reject-reason">반려 사유 <span class="req">*</span></label><textarea id="room-reject-reason" name="reason" class="text-input" rows="3" maxlength="200" placeholder="예: 같은 시간 다른 행사가 있어 사용이 어렵습니다." data-testid="room-reject-reason"></textarea></div>
+      <div class="login-error" id="room-reject-error" role="alert" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="room-reject-cancel">취소</button>
+        <button type="submit" class="btn btn-danger" data-testid="room-reject-submit">${icon('x', 15)} 반려 처리</button>
+      </div>
+    </form>`);
+}
+
+async function handleRoomBookingSubmit(form) {
+  const fd = new FormData(form);
+  const payload = {
+    room_id: String(fd.get('room_id') || ''),
+    date: String(fd.get('date') || ''), start_time: String(fd.get('start_time') || ''), end_time: String(fd.get('end_time') || ''),
+    purpose: String(fd.get('purpose') || '').trim(), department: String(fd.get('department') || ''), memo: String(fd.get('memo') || '').trim()
+  };
+  if (!payload.room_id) { toast('룸을 선택해 주세요.', 'error'); return; }
+  if (!parseYmd(payload.date)) { toast('날짜를 선택해 주세요.', 'error'); return; }
+  if (!payload.start_time || !payload.end_time) { toast('시작·종료 시간을 입력해 주세요.', 'error'); return; }
+  if (payload.end_time <= payload.start_time) { toast('종료 시간은 시작 시간보다 늦어야 합니다.', 'error'); return; }
+  if (!payload.purpose) { toast('사용 목적을 입력해 주세요.', 'error'); return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '신청 중…'; }
+  try {
+    const data = await Api.saveRoomBooking(state.token, payload);
+    applyDataPayload(data);
+    state.roomDate = payload.date;
+    toast('룸 대여를 신청했습니다. 승인 결과는 예약 현황에 표시됩니다.', 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 16)} 룸 대여 신청`; }
+    handleApiError(err, '룸 대여를 신청하지 못했습니다.');
+  }
+}
+
+async function handleRoomApprove(id) {
+  try {
+    const data = await Api.reviewRoomBooking(state.token, id, 'approve', '');
+    applyDataPayload(data);
+    toast('룸 대여 신청을 승인했습니다.', 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '승인하지 못했습니다.');
+  }
+}
+
+async function handleRoomRejectSubmit(form) {
+  const id = form.dataset.id;
+  const reason = String((form.querySelector('#room-reject-reason') || {}).value || '').trim();
+  const errEl = document.getElementById('room-reject-error');
+  if (errEl) errEl.hidden = true;
+  if (!reason) { if (errEl) { errEl.hidden = false; errEl.textContent = '반려 사유를 입력해 주세요.'; } return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '처리 중…'; }
+  try {
+    const data = await Api.reviewRoomBooking(state.token, id, 'reject', reason);
+    applyDataPayload(data);
+    closeModal();
+    toast('룸 대여 신청을 반려했습니다.', 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('x', 15)} 반려 처리`; }
+    if (errEl) { errEl.hidden = false; errEl.textContent = (err && err.message) || '반려하지 못했습니다.'; }
+    handleApiError(err, '반려하지 못했습니다.');
+  }
+}
+
+async function handleRoomSave(form) {
+  const fd = new FormData(form);
+  const payload = {
+    id: form.dataset.id || undefined,
+    name: String(fd.get('name') || '').trim(),
+    capacity: String(fd.get('capacity') || '0'),
+    location: String(fd.get('location') || '').trim(),
+    memo: String(fd.get('memo') || '').trim(),
+    active: form.querySelector('#room-f-active') ? form.querySelector('#room-f-active').checked : true
+  };
+  const errEl = document.getElementById('room-error');
+  if (errEl) errEl.hidden = true;
+  if (!payload.name) { if (errEl) { errEl.hidden = false; errEl.textContent = '룸 이름을 입력해 주세요.'; } return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const data = await Api.saveRoom(state.token, payload);
+    applyDataPayload(data);
+    closeModal();
+    toast(payload.id ? '룸 정보를 수정했습니다.' : `'${payload.name}' 룸을 추가했습니다.`, 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 저장`; }
+    if (errEl) { errEl.hidden = false; errEl.textContent = (err && err.message) || '룸을 저장하지 못했습니다.'; }
+    handleApiError(err, '룸을 저장하지 못했습니다.');
+  }
+}
+
+function handleRoomDelete(id) {
+  const r = (state.rooms || []).find(x => x.id === id);
+  if (!r) return;
+  confirmAction('룸 삭제', `'${r.name}' 룸을 삭제할까요? 기존 대여 신청 기록은 이름만 남습니다.`, async () => {
+    try {
+      const data = await Api.deleteRoom(state.token, id);
+      applyDataPayload(data);
+      toast(`'${r.name}' 룸을 삭제했습니다.`, 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '룸을 삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
+/* =========================================================
+   15-5. 문화부 협조 요청 (#/culture)
+   ========================================================= */
+function renderCultureView() {
+  const me = state.me;
+  const canManage = canManageCulture(me);
+  const filter = state.cultureFilter || '';
+  const all = state.cultureRequests || [];
+  const counts = {}; CULTURE_STATUSES.forEach(st => { counts[st] = all.filter(c => c.status === st).length; });
+  const shown = filter ? all.filter(c => c.status === filter) : all;
+  return `
+  <div class="page culture-page" data-testid="culture-view">
+    <div class="page-head">
+      <div>
+        <h1>문화부 협조 요청</h1>
+        <p>행사 · 영상 · 인쇄 등 문화부의 협조가 필요한 내용을 등록합니다. <b>서무 또는 문화부 협조 관리 권한자</b>는 상태를 바꾸고 추가 수정 지시사항을 남길 수 있습니다.</p>
+      </div>
+      <div class="stat-chips">
+        <span class="stat-chip">${icon('megaphone', 15)} 전체 <b>${all.length}</b>건</span>
+        ${CULTURE_STATUSES.map(st => `<span class="stat-chip">${esc(st)} <b data-testid="culture-count-${escAttr(st)}">${counts[st]}</b>건</span>`).join('')}
+      </div>
+    </div>
+    <div class="culture-toolbar">
+      <div class="subtabs" role="tablist" aria-label="상태 필터">
+        <button type="button" class="subtab ${!filter ? 'active' : ''}" data-action="culture-filter" data-status="" data-testid="culture-filter-all">전체</button>
+        ${CULTURE_STATUSES.map(st => `<button type="button" class="subtab ${filter === st ? 'active' : ''}" data-action="culture-filter" data-status="${escAttr(st)}" data-testid="culture-filter-${escAttr(st)}">${esc(st)}</button>`).join('')}
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-action="culture-new" data-testid="culture-new">${icon('plus', 15)} 협조 요청</button>
+    </div>
+    ${canManage ? `<div class="room-admin-bar"><span class="admin-only-badge">${icon('shield', 13)} 문화부 협조 관리 권한자</span><small>요청 카드의 '상태 · 수정 지시'로 처리합니다.</small></div>` : ''}
+    <div class="culture-list" data-testid="culture-list">
+      ${shown.length ? shown.map(c => {
+        const hist = Array.isArray(c.history) ? c.history : [];
+        const editable = canManage || c.requester_id === me.id;
+        return `<article class="culture-card culture-${CULTURE_STATUS_CLASS[c.status] || 'requested'}" data-testid="culture-card-${escAttr(c.id)}" data-status="${escAttr(c.status)}">
+          <header class="culture-card-head">
+            <div class="culture-title-row">${cultureStatusBadge(c.status)}<h3>${esc(c.title)}</h3></div>
+            <div class="culture-card-actions">
+              ${canManage ? `<button type="button" class="btn btn-outline btn-sm" data-action="culture-review" data-id="${escAttr(c.id)}" data-testid="culture-review-${escAttr(c.id)}">${icon('edit', 14)} 상태 · 수정 지시</button>` : ''}
+              ${editable ? `<button type="button" class="icon-btn sm" data-action="culture-edit" data-id="${escAttr(c.id)}" title="요청 수정" aria-label="${escAttr(c.title)} 수정" data-testid="culture-edit-${escAttr(c.id)}">${icon('edit', 15)}</button>
+              <button type="button" class="icon-btn sm danger" data-action="culture-delete" data-id="${escAttr(c.id)}" title="삭제" aria-label="${escAttr(c.title)} 삭제" data-testid="culture-delete-${escAttr(c.id)}">${icon('trash', 15)}</button>` : ''}
+            </div>
+          </header>
+          <dl class="culture-meta">
+            <div><dt>희망 일시</dt><dd>${esc(c.desired_datetime)}</dd></div>
+            <div><dt>장소/행사</dt><dd>${esc(c.place || '-')}</dd></div>
+            <div><dt>요청자</dt><dd>${esc(c.requester_name)}</dd></div>
+          </dl>
+          <p class="culture-content">${esc(c.content)}</p>
+          ${hist.length ? `<div class="culture-history" data-testid="culture-history-${escAttr(c.id)}"><h4>${icon('megaphone', 13)} 수정 지시 · 처리 이력 <span class="count-badge">${hist.length}</span></h4><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(h.by)} · ${formatDateTime(h.at)}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
+        </article>`;
+      }).join('') : '<p class="att-empty" data-testid="culture-empty">해당 상태의 협조 요청이 없습니다.</p>'}
+    </div>
+  </div>`;
+}
+
+function openCultureModal(id) {
+  const me = state.me;
+  const c = id ? (state.cultureRequests || []).find(x => x.id === id) : null;
+  if (id && !c) { toast('협조 요청을 찾을 수 없습니다.', 'error'); return; }
+  const canEdit = !c || c.requester_id === me.id || canManageCulture(me);
+  if (c && !canEdit) { toast('수정 권한이 없습니다.', 'error'); return; }
+  modalOpen(`
+    <div class="modal-head"><h2>${c ? '문화부 협조 요청 수정' : '문화부 협조 요청 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <form class="modal-form" data-form="culture-save" data-id="${c ? escAttr(c.id) : ''}" data-testid="culture-form" novalidate>
+      <div class="field"><label for="cul-title">제목 <span class="req">*</span></label><input id="cul-title" name="title" type="text" value="${escAttr(c ? c.title : '')}" maxlength="80" placeholder="예: 송년 감사영상 제작 협조" data-testid="culture-input-title"></div>
+      <div class="field-row">
+        <div class="field"><label for="cul-when">희망 일시 <span class="req">*</span></label><input id="cul-when" name="desired_datetime" type="datetime-local" value="${escAttr(c ? datetimeLocalValue(c.desired_datetime) : '')}" data-testid="culture-input-when"></div>
+        <div class="field"><label for="cul-place">장소 / 행사</label><input id="cul-place" name="place" type="text" value="${escAttr(c ? c.place : '')}" maxlength="80" placeholder="예: 본당 1층 · 송년감사주일" data-testid="culture-input-place"></div>
+      </div>
+      <div class="field"><label for="cul-content">협조 요청 내용 <span class="req">*</span></label><textarea id="cul-content" name="content" class="text-input" rows="4" maxlength="1000" placeholder="필요한 협조 내용을 구체적으로 적어 주세요." data-testid="culture-input-content">${esc(c ? c.content : '')}</textarea></div>
+      ${c && c.requester_id === me.id && c.status === '수정요청' ? '<p class="admin-note">' + icon('info', 14) + ' 수정 후 저장하면 상태가 다시 \'요청\'으로 돌아갑니다.</p>' : ''}
+      <div class="login-error" id="culture-error" role="alert" hidden data-testid="culture-error"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="culture-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="culture-save">${icon('check', 15)} ${c ? '저장' : '요청 등록'}</button>
+      </div>
+    </form>`);
+}
+
+function openCultureReviewModal(id) {
+  const c = (state.cultureRequests || []).find(x => x.id === id);
+  if (!c) return;
+  const hist = Array.isArray(c.history) ? c.history : [];
+  modalOpen(`
+    <div class="modal-head"><h2>문화부 협조 상태 · 수정 지시</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <p class="modal-message"><b>${esc(c.title)}</b> · 요청자 ${esc(c.requester_name)} · 현재 상태 ${cultureStatusBadge(c.status)}</p>
+    ${hist.length ? `<div class="culture-history compact" data-testid="culture-review-history"><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(h.by)} · ${formatDateTime(h.at)}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
+    <form class="modal-form" data-form="culture-review" data-id="${escAttr(c.id)}" data-testid="culture-review-form" novalidate>
+      <div class="field"><label for="cul-review-status">상태 변경</label>
+        <select id="cul-review-status" name="status" data-testid="culture-review-status">${CULTURE_STATUSES.map(st => `<option value="${escAttr(st)}" ${c.status === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select>
+      </div>
+      <div class="field"><label for="cul-review-note">추가로 수정할 내용 지시 <small>(선택 · 입력하면 이력에 남습니다 · 500자 이하)</small></label><textarea id="cul-review-note" name="note" class="text-input" rows="3" maxlength="500" placeholder="예: 카드 문구를 교회 표준 인사로 통일해 주세요." data-testid="culture-review-note"></textarea></div>
+      <p class="field-hint">${icon('info', 12)} 수정 지시를 입력하고 상태가 '요청'이면 자동으로 '수정요청'으로 바뀝니다.</p>
+      <div class="login-error" id="culture-review-error" role="alert" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="culture-review-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" data-testid="culture-review-save">${icon('check', 15)} 처리 저장</button>
+      </div>
+    </form>`);
+}
+
+async function handleCultureSave(form) {
+  const fd = new FormData(form);
+  const payload = {
+    id: form.dataset.id || undefined,
+    title: String(fd.get('title') || '').trim(),
+    desired_datetime: normalizeDateTimeText(fd.get('desired_datetime')),
+    place: String(fd.get('place') || '').trim(),
+    content: String(fd.get('content') || '').trim()
+  };
+  const errEl = document.getElementById('culture-error');
+  if (errEl) errEl.hidden = true;
+  if (!payload.title) { if (errEl) { errEl.hidden = false; errEl.textContent = '제목을 입력해 주세요.'; } return; }
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(payload.desired_datetime)) { if (errEl) { errEl.hidden = false; errEl.textContent = '희망 일시를 입력해 주세요.'; } return; }
+  if (!payload.content) { if (errEl) { errEl.hidden = false; errEl.textContent = '협조 요청 내용을 입력해 주세요.'; } return; }
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const data = await Api.saveCultureRequest(state.token, payload);
+    applyDataPayload(data);
+    closeModal();
+    toast(payload.id ? '협조 요청을 수정했습니다.' : '문화부 협조 요청을 등록했습니다.', 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 저장`; }
+    if (errEl) { errEl.hidden = false; errEl.textContent = (err && err.message) || '저장하지 못했습니다.'; }
+    handleApiError(err, '협조 요청을 저장하지 못했습니다.');
+  }
+}
+
+async function handleCultureReviewSave(form) {
+  const fd = new FormData(form);
+  const id = form.dataset.id;
+  const status = String(fd.get('status') || '').trim();
+  const note = String(fd.get('note') || '').trim();
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const data = await Api.reviewCultureRequest(state.token, id, status, note);
+    applyDataPayload(data);
+    closeModal();
+    toast(note ? '상태 변경과 수정 지시를 저장했습니다.' : '상태를 저장했습니다.', 'success');
+    render();
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 15)} 처리 저장`; }
+    handleApiError(err, '처리 내용을 저장하지 못했습니다.');
+  }
+}
+
+function handleCultureDelete(id) {
+  const c = (state.cultureRequests || []).find(x => x.id === id);
+  if (!c) return;
+  confirmAction('협조 요청 삭제', `'${c.title}' 협조 요청을 삭제할까요? 수정 지시 이력도 함께 삭제됩니다.`, async () => {
+    try {
+      const data = await Api.deleteCultureRequest(state.token, id);
+      applyDataPayload(data);
+      toast('협조 요청을 삭제했습니다.', 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '협조 요청을 삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
+/* ---------- 서무 관리 → 인원 · 권한 : 메뉴별 관리 권한 위임 ---------- */
+async function handleStaffPermToggle(staffId, perm, checked) {
+  const target = state.staff.find(s => s.id === staffId);
+  if (!target) return;
+  if (target.role === '서무') { render(); return; }
+  if (!['can_manage_rooms', 'can_manage_culture'].includes(perm)) return;
+  const perms = { can_manage_rooms: target.can_manage_rooms === true, can_manage_culture: target.can_manage_culture === true };
+  perms[perm] = !!checked;
+  try {
+    const data = await Api.saveStaffPermissions(state.token, staffId, perms);
+    applyDataPayload(data);
+    toast(`${target.name} 님 '${perm === 'can_manage_rooms' ? '룸 관리' : '문화부 협조 관리'}' 권한을 ${checked ? '부여' : '회수'}했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '권한을 변경하지 못했습니다.');
+    render();
+  }
+}
+
+/* =========================================================
    16. 이벤트 위임
    ========================================================= */
 document.addEventListener('click', (e) => {
@@ -4040,6 +5736,42 @@ document.addEventListener('click', (e) => {
       case 'placement-cancel-schedule': handleScheduleCancel(el.dataset.id); break;
       case 'placement-run-schedule': handleScheduleRunNow(el.dataset.id); break;
       case 'toggle-archive': handleToggleArchive(el.dataset.id); break;
+      /* 회비 관리 */
+      case 'dues-month-prev': {
+        const m = shiftMonth(state.duesMonth || duesDefaultMonth(), -1);
+        if (m >= DUES_START_MONTH) { state.duesMonth = m; render(); }
+        break;
+      }
+      case 'dues-month-next': state.duesMonth = shiftMonth(state.duesMonth || duesDefaultMonth(), 1); render(); break;
+      case 'dues-status': handleDuesStatusClick(el.dataset.studentId, el.dataset.status); break;
+      case 'dues-detail': openDuesModal(el.dataset.studentId); break;
+      /* 교사 캘린더 */
+      case 'cal-mode': state.calMode = ['month', 'week', 'report'].includes(el.dataset.mode) ? el.dataset.mode : 'month'; render(); break;
+      case 'cal-prev': shiftCalAnchor(-1); break;
+      case 'cal-next': shiftCalAnchor(1); break;
+      case 'cal-today': state.calAnchor = todayYmd(); render(); break;
+      case 'calendar-new': openCalendarModal(null, { date: el.dataset.date || state.calAnchor }); break;
+      case 'calendar-open': openCalendarModal(el.dataset.id); break;
+      case 'cal-delete': handleCalendarDelete(el.dataset.id); break;
+      case 'cal-report-prev': state.calReportAnchor = addDaysYmd(state.calReportAnchor || todayYmd(), -7); render(); break;
+      case 'cal-report-next': state.calReportAnchor = addDaysYmd(state.calReportAnchor || todayYmd(), 7); render(); break;
+      case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
+      case 'cal-report-last': state.calReportAnchor = addDaysYmd(todayYmd(), -7); render(); break;
+      case 'cal-report-copy': handleCalReportCopy(); break;
+      /* 룸 신청 */
+      case 'room-date-prev': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), -1); render(); break;
+      case 'room-date-next': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), 1); render(); break;
+      case 'room-new': openRoomModal(null); break;
+      case 'room-edit': openRoomModal(el.dataset.id); break;
+      case 'room-delete': handleRoomDelete(el.dataset.id); break;
+      case 'room-approve': handleRoomApprove(el.dataset.id); break;
+      case 'room-reject': openRoomRejectModal(el.dataset.id); break;
+      /* 문화부 협조 */
+      case 'culture-new': openCultureModal(null); break;
+      case 'culture-edit': openCultureModal(el.dataset.id); break;
+      case 'culture-delete': handleCultureDelete(el.dataset.id); break;
+      case 'culture-review': openCultureReviewModal(el.dataset.id); break;
+      case 'culture-filter': state.cultureFilter = el.dataset.status || ''; render(); break;
       default: break;
     }
     return;
@@ -4056,6 +5788,13 @@ document.addEventListener('submit', (e) => {
   else if (form.dataset.form === 'org-add') handleOrgAdd(form);
   else if (form.dataset.form === 'staff-save') handleStaffSave(form);
   else if (form.dataset.form === 'att-reason') handleAttReasonSave(form);
+  else if (form.dataset.form === 'dues-detail') handleDuesDetailSave(form);
+  else if (form.dataset.form === 'calendar-save') handleCalendarSave(form);
+  else if (form.dataset.form === 'room-booking') handleRoomBookingSubmit(form);
+  else if (form.dataset.form === 'room-save') handleRoomSave(form);
+  else if (form.dataset.form === 'room-reject') handleRoomRejectSubmit(form);
+  else if (form.dataset.form === 'culture-save') handleCultureSave(form);
+  else if (form.dataset.form === 'culture-review') handleCultureReviewSave(form);
   else if (form.dataset.form === 'gate-password') handleGatePasswordChange(form);
 });
 
@@ -4108,6 +5847,25 @@ document.addEventListener('change', (e) => {
     const df = document.getElementById('staff-dept-field');
     if (gf) gf.hidden = v !== '주교사';
     if (df) df.hidden = v !== '교사';
+  }
+  else if (t.id === 'dues-month-input') {
+    const v = t.value;
+    if (!isValidMonth(v)) return;
+    if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
+    state.duesMonth = v; render();
+  }
+  else if (t.id === 'cal-type') {
+    const f = document.getElementById('cal-students-field');
+    if (f) f.hidden = !CAL_STUDENT_TYPES.includes(t.value);
+  }
+  else if (t.id === 'cal-report-date') {
+    if (parseYmd(t.value)) { state.calReportAnchor = t.value; render(); }
+  }
+  else if (t.id === 'room-date-input') {
+    if (parseYmd(t.value)) { state.roomDate = t.value; render(); }
+  }
+  else if (t.hasAttribute && t.hasAttribute('data-perm-staff')) {
+    handleStaffPermToggle(t.getAttribute('data-perm-staff'), t.getAttribute('data-perm'), t.checked);
   }
 });
 

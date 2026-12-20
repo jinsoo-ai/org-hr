@@ -84,6 +84,8 @@
 3. **프로필 카드 (`#/student/{id}`)** — 이미지화된 프로필 카드
    - 프로필 사진(아바타), 이름·학년·부서, 학교·생년월일·핸드폰번호·동아리
    - **출석 현황**: 주간·월간·분기·연간 출석률 카드 4장(본예배 / 전체 기록)과 최근 주일·수요 출결 내역(날짜·예배·상태·사유·메모)
+   - **회비 납부 내역**: 월 회비 10,000원 기준 월별 납부 상태(완납·미납·면제), 금액, 납부일, 메모 요약
+   - **활동 이력**: 교사 캘린더에서 말씀데이트·심방·상담을 **진행 완료**로 저장하면 날짜·유형·담당 교사·진행 내용이 자동으로 쌓입니다. (예정·미진행 일정은 표시되지 않음)
    - **내적 7각형 레이더 + 외적 7각형 레이더** (1~5점 눈금, 항목별 라벨, 평균 점수, 점수 막대 목록)
    - **맨 하단 `📁 이전 학년 기록 (N건)`** — 진급·학기 중 이동으로 쌓인 `archives` 스냅샷을 보여 주는 **기본 접힘 아코디언**입니다. 클릭해 펼치면 이전 학년·부서 당시의 내·외적 평균/14개 점수, 당시 출석률·5상태 건수·사유 7종 계수·최근 내역을 참고할 수 있습니다. (기록이 없으면 섹션을 숨김 · 데모 샘플 최시우에게 1학년 시절 기록 1건 미리 포함)
    - **정보 수정**: 기본 정보 입력 + 14개 항목 **1~5점 탭 버튼**. 누르면 레이더 차트와 평균이 **실시간**으로 갱신되고, 저장 시 시트/데모에 반영됩니다.
@@ -100,9 +102,27 @@
 5. **학년 · 부서 · 교사(주교사) 프로필**
    - **학년/부서 프로필 (`#/grade/{name}`, `#/dept/{name}`)** — 조직도 하단 **학년 · 부서 출석 프로필** 카드 또는 출결 화면 상단 링크로 진입합니다. 해당 학년/부서의 주간·월간·분기·연간 출석률 카드, 기간 탭에 따른 출결 분포와 **사유별 계수(건수)**, 담당 교사·주교사 프로필 링크, 학생별 출석 요약을 보여 줍니다.
    - **교사 · 주교사 프로필 (`#/staff/{id}`)** — 조직도에서 교사를 클릭하면 기존처럼 담당 학생 목록으로 이동하고, **목록 상단의 교사 프로필 배너**에 담당 부서/학년의 **사유별 계수(7종 건수)**와 출석률이 표시됩니다. 배너의 `교사 프로필` 링크(또는 학년/부서 프로필의 담당 교사 카드)를 누르면 교사 프로필 화면에서 주간·월간·분기·연간 출석률, 기간별 출결 분포, 사유별 계수를 크게 볼 수 있습니다.
-6. **관리 (`#/admin`, 서무 전용 — 다른 직책에는 메뉴 자체가 숨겨짐)**
-   - **학년 · 부서 관리**: 추가 / 이름 변경(소속 학생·담당 인원에 자동 연쇄 반영) / 삭제(학생·담당자가 소속된 항목은 삭제 차단)
-   - **조직 인원 관리**: 구성원 추가·수정(이름, 직책, 담당 학년/부서, PIN) · 삭제. PIN은 저장 후 다시 표시되지 않습니다.
+6. **학생 회비 관리 (`#/dues`, 상단/하단 내비게이션 `회비`)**
+   - **기준**: 월 회비 **10,000원**, 2026년 12월부터 월별 관리. 상단 월 선택기(`month`)·이전/다음 달 버튼으로 달을 이동합니다.
+   - **요약 카드**: 납부 인원 / 총 수납액 / 미납 인원(기록 없음 포함) / 면제 인원, 그리고 **부서별·학년별 수납 요약**(완납 인원·수납액·미납 인원).
+   - **학생별 회비**: 상태 버튼 **완납 · 미납 · 면제**를 누르면 바로 저장됩니다(완납 = 오늘 날짜, 면제 = 0원, 미납 = 10,000원 유지). 연필 버튼을 누르면 금액·납부일·메모를 상세 입력합니다.
+   - **권한**: 서무·과장 이상은 전체, 주교사는 자기 학년, 교사는 자기 부서 학생만 조회·관리합니다. 범위 밖 학생의 회비 기록은 응답에서 제외되며 저장은 `forbidden`입니다.
+7. **교사 캘린더 (`#/calendar`, 내비게이션 `교사 캘린더`)**
+   - **보기 3종**: `월간 달력` · `주간 달력` · `주간보고서 취합`. 이전/다음(달 또는 주) · 오늘 이동, 날짜 숫자를 누르면 그 날짜로 일정 등록창이 열립니다.
+   - **일정 유형 6종**: `말씀데이트` · `심방` · `상담` · `자기개발` · `개인업무` · `기타` (유형별 색 배지·점).
+   - **미진행 빗금 → 진행 완료 활성화**: 등록하면 기본 상태는 **예정(미진행)**이며 달력 셀과 일정 목록 모두 **대각선 빗금(CSS repeating-linear-gradient) + 반투명**으로 표시됩니다. 일정을 눌러 상태를 `진행 완료`로 바꾸고 **진행한 활동 내용**을 입력해 저장하면 빗금이 사라지고 선명한 활성 상태가 됩니다. (완료 저장 시 활동 내용 필수 · 나중에 진행 데이터를 넣어도 즉시 활성화)
+   - **학생 프로필 자동 저장**: `말씀데이트`·`심방`·`상담` 일정은 대상 학생을 1명 또는 복수로 연결할 수 있고, 진행 완료로 저장되면 해당 학생 프로필의 **활동 이력**에 자동으로 저장됩니다.
+   - **주간보고서 취합**: 날짜를 고르면 그 주(월~일)에 **진행 완료**된 말씀데이트·심방·상담만 유형별 건수, 학생별, 교사별로 취합해 보여 주고 **전체 텍스트 복사** 버튼으로 바로 보고서에 붙여넣을 수 있습니다. (교사는 본인 활동, 주교사는 자기 학년 범위, 과장 이상·서무는 전체)
+   - **권한**: 교사는 본인 일정 + 담당 부서 학생 대상 일정, 주교사는 자기 학년 교사·학생 활동, 과장 이상·서무는 전체 조회(타인이 등록한 일정은 보기 전용, 수정·완료·삭제는 본인 일정만).
+8. **룸 신청 (`#/rooms`, 내비게이션 `룸 신청`)**
+   - 로그인한 구성원은 등록된 룸 목록과 날짜별 예약 현황을 보고 **룸 대여 신청**(룸·날짜·시작~종료 시간·사용 목적·부서·메모)을 합니다. 같은 룸·같은 날짜에 시간이 겹치는 신청(대기·승인)은 거부됩니다.
+   - **서무 또는 룸 관리 권한자**: 룸 추가·수정·삭제(이름·수용인원·위치·비고·사용 여부), 승인 대기 신청 **승인 / 반려(사유 필수)**. 비활성 룸은 관리자에게만 보이고 신청할 수 없습니다.
+9. **문화부 협조 요청 (`#/culture`, 내비게이션 `문화부 협조`)**
+   - 로그인한 구성원은 제목·희망 일시·장소/행사·협조 요청 내용으로 요청을 등록·조회하고 본인 요청을 수정·삭제합니다.
+   - 상태는 `요청` → `수정요청` → `진행중` → `완료`. **서무 또는 문화부 협조 관리 권한자**는 상태를 변경하고 **추가로 수정할 내용을 지시**(수정 지시사항은 이력으로 누적)하며 요청을 수정·삭제합니다. 수정 지시를 입력할 때 상태가 `요청`이면 자동으로 `수정요청`이 되고, 요청자가 수정 후 다시 저장하면 `요청`으로 돌아갑니다.
+10. **관리 (`#/admin`, 서무 전용 — 다른 직책에는 메뉴 자체가 숨겨짐)**
+    - **학년 · 부서 관리**: 추가 / 이름 변경(소속 학생·담당 인원에 자동 연쇄 반영) / 삭제(학생·담당자가 소속된 항목은 삭제 차단)
+    - **조직 인원 · 권한 관리**: 구성원 추가·수정(이름, 직책, 담당 학년/부서, PIN) · 삭제. **메뉴별 관리 권한 위임** 체크박스(`룸 관리` · `문화부 협조 관리`)로 다른 교사·주교사·과장 등에게 각 메뉴 관리 권한을 부여·회수합니다. 서무는 두 권한을 기본 보유(체크 고정)합니다. PIN은 저장 후 다시 표시되지 않습니다.
    - **조직 배치 (`#/admin/placement`)**: 서무 전용 학생 일괄 진급 · 학기 중 이동 · 예약.
      - **배치 모드 2종**: ① **새 학년 진급** — `이전 학년 기록 아카이브 후 새 학년으로 시작`(학년이 바뀌면 기본 ON)으로 직전 소속·내·외적 14개 점수/평균·출결 요약(전체/본예배/대체/영상/결석·출석률·사유 7종 계수·최근 내역)을 `archives`에 스냅샷 저장, 기존 출결은 `archived=true`로 분리해 새 학년 출석률을 0부터 시작하고 점수는 기본 3점으로 초기화(선택 해제 가능). ② **학기 중 이동** — 적용 기준일(`effectiveDate`) 이전 출결은 원래 학년·부서 그대로 보존(이전 부서·학년 통계 유지), 기준일 이후 출결과 새 기록만 새 소속으로 반영하며 점수는 유지되고 `type:'transfer'` 이력 1건을 남깁니다.
      - **학생별 자유 선택**: 현재 학년/부서 필터 + 이름 검색, `전체 선택 / 해제`와 행별 체크박스, 목표 학년·부서를 자유롭게 지정(부서 통째 이동 아님).
@@ -141,7 +161,7 @@
 1. 새 Google 스프레드시트를 만들고 **확장 프로그램 → Apps Script**를 엽니다.
 2. 이 폴더의 `Code.gs` 내용을 모두 붙여넣고 저장합니다.
 3. 스프레드시트를 새로고침하면 상단 메뉴에 **조직 인사데이터**가 생깁니다.
-   - `1) 데모 시트 만들기 (setupDemoSheets)` 실행 → 권한 승인 → `config_org`, `staff`, `students`, `attendance` 시트와 헤더, 테스트 샘플 데이터(2026년 12월 주일·수요예배 출결 포함)가 자동 생성됩니다.
+   - `1) 데모 시트 만들기 (setupDemoSheets)` 실행 → 권한 승인 → 11개 시트(`config_org`, `staff`, `students`, `attendance`, `archives`, `scheduled_placements`, `dues`, `teacher_calendar`, `rooms`, `room_bookings`, `culture_requests`)와 헤더, 테스트 샘플 데이터가 자동 생성됩니다. (기존 스프레드시트에 새 탭·열이 없으면 첫 요청 때 헤더와 함께 자동 생성됩니다.)
 4. Apps Script 편집기에서 **배포 → 새 배포 → 웹 앱**
    - 실행 계정: **나**
    - 접근 권한: **모든 사용자(Anyone)** (조직원 누구나 링크로 접속하므로)
@@ -151,7 +171,7 @@
    - 전환 후에는 먼저 **조직 공통 입장 비밀번호**를 입력하고(기본값 `1234`), 이어서 시트의 `staff` 탭에 등록된 **이름 + PIN**으로 로그인합니다. (샘플: 김은혜 / 1002)
    - 입장 비밀번호는 Apps Script 프로젝트의 **프로젝트 설정 → 스크립트 속성**에 `ORG_GATE_PASSWORD`로 저장됩니다. (`setupDemoSheets()` 실행 시 없으면 기본값 `1234`로 등록되며, 이후 서무가 앱의 **관리 → 보안 설정**에서 바꿀 수 있습니다.)
 
-> `setupDemoSheets()`를 다시 실행하면 4개 시트를 샘플 데이터로 덮어씁니다. (이미 데이터가 있으면 확인 창이 뜹니다.)
+> `setupDemoSheets()`를 다시 실행하면 모든 시트를 샘플 데이터로 덮어씁니다. (이미 데이터가 있으면 확인 창이 뜹니다.)
 
 ### 시트 구조
 
@@ -166,14 +186,15 @@
 
 **`staff`** — 조직 구성원
 
-| id | name | role | grade | department | pin | sort |
-| --- | --- | --- | --- | --- | --- | --- |
-| M03 | 김은혜 | 서무 | | | 1002 | 3 |
-| M05 | 정하늘 | 주교사 | 1학년 | | 1004 | 5 |
-| M07 | 한지민 | 교사 | | 사랑부 | 1006 | 7 |
+| id | name | role | grade | department | pin | sort | can_manage_rooms | can_manage_culture |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M03 | 김은혜 | 서무 | | | 1002 | 3 | 1 | 1 |
+| M05 | 정하늘 | 주교사 | 1학년 | | 1004 | 5 | 0 | 0 |
+| M07 | 한지민 | 교사 | | 사랑부 | 1006 | 7 | 0 | 0 |
 
 - `role`: `부장` · `총무` · `서무` · `과장` · `주교사` · `교사`
 - 주교사는 `grade`, 교사는 `department`만 사용합니다.
+- `can_manage_rooms` · `can_manage_culture`: 서무가 메뉴별 관리 권한을 위임한 플래그(1/0). 서무는 직책상 항상 두 권한을 가집니다. 기존 시트에 열이 없으면 권한 변경 시 자동으로 추가됩니다.
 
 **`students`** — 학생 프로필·점수
 
@@ -226,6 +247,51 @@ archive_records, reset_scores, sync_attendance, created_at, created_by, executed
 - `status`: `pending` | `completed` · `student_ids`/`student_names`는 JSON 배열
 - 예정일(`effective_date`)이 오늘(KST) 이하인 `pending` 예약은 `login`/`getData` 또는 일일 트리거 `runScheduledPlacements()`에서 자동 실행되어 `status='completed'`, `executed_at`이 기록됩니다.
 
+**`dues`** — 학생별 월 회비 (2026년 12월~ · 월 10,000원)
+
+```
+id, student_id, month, amount, status, paid_date, memo, updated_by, updated_at
+```
+
+- `month`: `YYYY-MM` (2026-12부터) · `status`: `완납` | `미납` | `면제`(금액 0) · `amount`: 원 단위 정수 · `paid_date`: `YYYY-MM-DD`(완납일)
+- 같은 `(student_id, month)` 조합은 한 건으로 유지되며 다시 저장하면 덮어씁니다. 샘플 6건(완납 3·미납 2·면제 1)이 들어 있습니다.
+
+**`teacher_calendar`** — 교사 일정 · 진행 활동 기록
+
+```
+id, teacher_id, teacher_name, date, start_time, end_time, type, title,
+student_ids, student_names, memo, status, activity, completed_at, updated_by, updated_at
+```
+
+- `type`: `말씀데이트` | `심방` | `상담` | `자기개발` | `개인업무` | `기타` · `status`: `예정`(미진행) | `완료`(진행 완료)
+- `student_ids`/`student_names`: 쉼표 구분. `말씀데이트`·`심방`·`상담`에서만 저장되며 `완료` 일정이 학생 프로필 활동 이력으로 표시됩니다.
+- 완료 저장 시 `activity`(진행 내용) 필수 · `completed_at` 기록. 샘플 10건(완료 7·예정 3) 포함.
+
+**`rooms`** — 룸 목록
+
+```
+id, name, capacity, location, memo, active, sort, updated_at
+```
+
+- `active`: 사용 여부(비활성 룸은 관리자만 보고 신청 불가). 샘플 5개(마지막 1개 비활성).
+
+**`room_bookings`** — 룸 대여 신청 · 승인/반려
+
+```
+id, room_id, room_name, date, start_time, end_time, purpose, department,
+applicant_id, applicant_name, memo, status, reject_reason, reviewed_by, reviewed_at, created_at, updated_at
+```
+
+- `status`: `대기` | `승인` | `반려` · 같은 룸·날짜의 대기·승인 예약과 시간이 겹치면 거부(`conflict`). 샘플 4건.
+
+**`culture_requests`** — 문화부 협조 요청 · 상태 · 수정 지시 이력
+
+```
+id, title, desired_datetime, place, content, status, requester_id, requester_name, history, created_at, updated_by, updated_at
+```
+
+- `status`: `요청` | `수정요청` | `진행중` | `완료` · `desired_datetime`: `YYYY-MM-DD HH:MM` · `history`: `[{at, by, note}]` JSON 배열. 샘플 4건.
+
 ### Apps Script API (`doPost`, JSON)
 
 요청은 모두 `POST` + `Content-Type: text/plain;charset=utf-8` + `JSON.stringify({ action, ... })` 방식입니다. (브라우저 CORS preflight 회피)
@@ -235,8 +301,8 @@ archive_records, reset_scores, sync_attendance, created_at, created_by, executed
 | `ping` | — | 연결 확인 (`{ok, service, version}`) |
 | `verifyGatePassword` | `password` | 웹 입구 잠금 확인. 일치하면 `{ok, gateToken}` (HMAC 서명, 30분 유효). 틀리면 `bad_gate` |
 | `updateGatePassword` | `token`, `newPassword` | 서무 전용. 스크립트 속성 `ORG_GATE_PASSWORD` 변경(4~20자). 기존 `gateToken`은 자동 무효화 |
-| `login` | `name`, `pin`, `gateToken` | 로그인 → `{ok, token, me, org, staff, students, attendance, archives, (서무) scheduledPlacements}` (권한 필터 적용). `gateToken`이 없거나 무효면 `gate_locked`. 로그인 시 예정일 도래 배치 예약 자동 실행 |
-| `getData` | `token` | 최신 조직·인원·학생·출결·아카이브(권한 필터) + 서무 `scheduledPlacements`. 예정일 도래 배치 예약 자동 실행 |
+| `login` | `name`, `pin`, `gateToken` | 로그인 → `{ok, token, me, org, staff, students, attendance, archives, dues, teacherCalendar, rooms, roomBookings, cultureRequests, (서무) scheduledPlacements}` (권한 필터 적용). `gateToken`이 없거나 무효면 `gate_locked`. 로그인 시 예정일 도래 배치 예약 자동 실행 |
+| `getData` | `token` | 최신 조직·인원·학생·출결·아카이브·회비·교사 캘린더·룸/예약·문화부 협조(권한 필터) + 서무 `scheduledPlacements`. 예정일 도래 배치 예약 자동 실행 |
 | `getAttendance` | `token` | 출결만 조회 → `{ok, attendance}` (권한 밖 학생 출결은 응답에서 완전 제외) |
 | `saveAttendance` | `token`, `attendance` (`student_id`, `date`, `service_type`, `status`, `reason`, `memo`) | 출결 저장(같은 날짜·예배·학생은 덮어쓰기) → `{ok, record, attendance}`. 교사는 자기 부서, 주교사는 자기 학년 학생만 가능(`forbidden`). `본예배`는 사유 없이 저장, 나머지 상태는 7개 사유 필수(`bad_request`) |
 | `saveStudent` | `token`, `student` | 학생 추가(신규) 또는 수정 → `{ok, student}` |
@@ -249,6 +315,16 @@ archive_records, reset_scores, sync_attendance, created_at, created_by, executed
 | `schedulePlacement` | `token`, (`batchAssignStudents`와 같은 payload + `effectiveDate`) | **서무 전용** 배치 예약을 `scheduled_placements`에 `pending`으로 저장 → `scheduledPlacementId` 반환 |
 | `cancelScheduledPlacement` | `token`, `id` | **서무 전용** `pending` 예약 취소(행 삭제) |
 | `runScheduledPlacement` | `token`, `id` | **서무 전용** 대기 예약을 예정일과 무관하게 지금 바로 실행하고 `completed`로 이동 |
+| `saveDues` | `token`, `dues` (`student_id`, `month`, `status`, `amount`, `paid_date`, `memo`) | 회비 저장(같은 학생·월 덮어쓰기). 교사·주교사는 담당 범위 학생만 가능(`forbidden`) → 전체 데이터 + `savedDuesId` |
+| `saveCalendarEvent` | `token`, `event` (`id` 있으면 수정, `type`, `date`, `title`, `start_time`, `end_time`, `student_ids`, `memo`, `status`, `activity`) | 일정 등록·진행 완료 처리. 본인 일정만 수정·삭제(`forbidden`), `완료`는 `activity` 필수, 담당 범위 밖 학생 연결 불가 |
+| `deleteCalendarEvent` | `token`, `id` | 본인 일정 삭제 |
+| `saveRoom` / `deleteRoom` | `token`, `room` (`id`, `name`, `capacity`, `location`, `memo`, `active`) / `token`, `id` | **서무 또는 `can_manage_rooms` 위임자만** (`forbidden`) |
+| `saveRoomBooking` | `token`, `booking` (`room_id`, `date`, `start_time`, `end_time`, `purpose`, `department`, `memo`) | 로그인한 구성원 누구나 신청 → `status='대기'`. 비활성 룸·시간 겹침(`conflict`) 거부 |
+| `reviewRoomBooking` | `token`, `id`, `decision`(`approve`/`reject`), `reason` | 룸 관리 권한자 전용. 반려는 사유 필수 |
+| `saveCultureRequest` | `token`, `request` (`id` 있으면 수정, `title`, `desired_datetime`, `place`, `content`) | 요청 등록은 누구나, 수정은 요청자 또는 문화부 협조 관리 권한자. 요청자가 `수정요청` 건을 저장하면 `요청`으로 복귀 |
+| `deleteCultureRequest` | `token`, `id` | 요청자 또는 문화부 협조 관리 권한자 |
+| `reviewCultureRequest` | `token`, `id`, `status`, `note` | 문화부 협조 관리 권한자 전용. `note`는 `history`에 누적, 상태가 `요청`이면 `수정요청`으로 자동 전환 |
+| `saveStaffPermissions` | `token`, `id`, `can_manage_rooms`, `can_manage_culture` | **서무 전용.** 서무 본인은 `bad_request`(기본 보유), 위임한 플래그가 메뉴 관리 권한이 됨 |
 | `doGet` | — | 서비스 상태 JSON (`org-hr-api`) |
 
 오류 응답: `{ ok:false, error:'bad_credentials' | 'gate_locked' | 'bad_gate' | 'same_password' | 'forbidden' | 'unauthorized' | 'in_use' | 'duplicate' | 'bad_request' | 'too_many_attempts' | … , message:'…' }`
@@ -269,7 +345,15 @@ archive_records, reset_scores, sync_attendance, created_at, created_by, executed
 
 `tmp/org_hr_verify/`의 스크립트로 로컬 HTTP 서버를 띄워 검증했습니다.
 
-- **UI 검증 (`verify_ui.py`) — 390개 항목 통과, 콘솔/런타임 에러 0건** (기존 298개 항목 전부 유지 + 조직 배치·진급 아카이브·학기 중 이동·예약·이전 학년 기록 92개 항목 추가)
+- **UI 검증 (`verify_ui.py`) — 390개 항목 통과, 콘솔/런타임 에러 0건** (기존 298개 항목 전부 유지 + 조직 배치·진급 아카이브·학기 중 이동·예약·이전 학년 기록 92개 항목 추가 · 2026-12-20 v3 내비게이션 확장에 맞춰 모바일 하단 내비 개수 확인 항목만 8개(서무)/7개(교사)로 갱신)
+- **v3 신규 기능 UI 검증 (`verify_ui_v3.py`) — 128개 항목 통과, 콘솔/런타임 에러 0건**
+  - **회비 (`#/dues`)** — 2026-12 기본값·월 10,000원, 초기 요약 3/6 완납·30,000원·미납 2·면제 1, 부서별(사랑부 3/5·소망부 0/1)/학년별(1학년 1/3·2학년 2/3) 요약, 상태 버튼 즉시 저장(S02 완납 → 4/6·40,000원), 상세 모달(S03 면제→완납 10,000원·납부일·메모 → 5/6·50,000원·면제 0), 2027-01 이동 시 전원 미납 후 2026-12 복귀·시작월 이전 버튼 비활성, 학생 프로필 회비 내역 연동, 교사(사랑부 5명·S06 미노출·타부서 저장 `forbidden`)·주교사(1학년 3명·2학년 저장 `forbidden`)·과장(6명) 격리
+  - **교사 캘린더 (`#/calendar`)** — 9개 가시 일정(한지민), 예정 일정·목록 행 `repeating-linear-gradient` 빗금 + 반투명, 완료 일정 빗금 없음, 진행 전 이채원 활동 이력 비어 있음 → T06 활동 내용 없이 완료 시 인라인 오류 → 활동 입력 후 완료 시 빗금 제거·`is-done`·불투명도 1, 학생 프로필 활동 이력에 T06(날짜·유형·담당·내용) 자동 저장·T07 예정 제외, 주간 달력 7열·다음 주 이동·12-22 T07 표시, 새 일정 등록(자기개발 시 학생 선택 숨김·예정 빗금), 예정 말씀데이트는 완료 전까지 활동 이력 미표시, 본인 일정 삭제, 주간보고서(12.14~20 · 한지민 4건[말씀데이트2·심방1·상담1]·학생별 4명·교사별 한지민)·전체 텍스트(헤더·건수·학생/교사·활동 내역)·클립보드 복사·주 이동(12.21~27 예정 제외 0건, 12.07~13 상담 1건)
+  - **캘린더 권한** — 오세훈(소망부): T10만 보임·T06 완료 `forbidden`·S01 연결 `forbidden`·주간 1건 / 정하늘(1학년 주교사): T01~T07만(T09·T10 비노출)·T02 수정 `forbidden`·주간 3건 / 최민수(과장): 전체 조회·타인 일정 보기 전용 모달·수정 `forbidden` / 윤서연(2학년 주교사): 전체 10건·주간 5건(한지민3·윤서연1·오세훈1)
+  - **룸 신청 (`#/rooms`)** — 서무: 룸 5개(비활성 R05 포함)·승인 대기 B02·오늘 예약 표시, 대여 신청(대기·지하 미디어실·2026-12-23), 시간 겹침 충돌 거부, 승인(B02·새 신청) → pending 0, 반려 사유 없음 차단→사유 입력 반려, 룸 추가(18명)→수정(22명·비활성)→삭제. 위임 후 한지민: 룸 추가(기도 준비실)·자기 신청 직접 승인. 회수 후: 관리 UI 숨김·비활성 룸 비노출·API `saveRoom`/`reviewRoomBooking` `forbidden`
+  - **문화부 협조 (`#/culture`)** — 요청·수정요청·진행중·완료 4건, 서무 C01 상태 변경+수정 지시(이력 누적), 새 요청 등록 후 `요청`+지시 시 `수정요청` 자동 전환, 상태 필터·삭제. 위임 후 한지민: 상태 변경·이력 작성, 요청자 본인 C01 수정. 윤서연(요청자): `수정요청` 건 수정 저장 시 `요청` 복귀·이력 유지·본인 건 삭제·관리 버튼 없음(API `forbidden`)
+  - **서무 권한 위임 (`관리 → 조직 인원 · 권한`)** — 서무 김은혜 두 체크박스 checked·disabled, 한지민 초기 false/false → 룸 관리·문화부 협조 관리 체크 시 state·localStorage 즉시 저장·재렌더 후 유지, 재로그인 시 `me.can_manage_*` 반영, 회수 후 차단 확인
+  - **모바일 390×844** — 하단 내비 8개 가로 스크롤(페이지 넘침 없음), 회비·캘린더·주간보고서·룸·문화부·권한 관리 화면 가로 넘침 없음
   - **웹 입구 잠금 (Gate Lock)** — 별도 컨텍스트에서 `#/admin` 해시로 첫 로드해도 게이트 화면만 렌더링(로그인/조직도/관리 화면·구성원 이름·PIN·학생 데이터 미노출, 앱 상태 빈 값), 해시 변경·저장된 로그인 세션이 있어도 게이트 전에는 차단, 빈 비번/틀린 비번 인라인 오류 + 게이트 유지 + `sessionStorage` 미저장, 새로고침 후에도 미통과 유지, 게이트 화면에서도 시트 연동 설정 모달 열기·닫기 가능(잘못된 URL로 막혔을 때 복구 경로), 올바른 비번 `1234` 통과 → 로그인 화면 진입 + `sessionStorage`(`org_hr_gate_v1`) 저장, 같은 탭 새로고침 시 통과 유지·세션 복귀
   - **서무 보안 설정** — `관리 → 보안 설정` 탭: 현재 데모 입장 비밀번호 표시, 4자 미만/확인 불일치/현재와 같은 비번 인라인 오류, 비밀번호 변경 성공 토스트 + `localStorage` 저장, 헤더 **잠금 버튼**으로 즉시 재잠금(로그인 세션·입장 통과 해제), 변경 후 옛 비번 `1234` 거부·새 비번 `2468`로만 통과, 새 비번으로 재로그인 후 `1234`로 복구
   - **시트 모드(Apps Script 응답 route 모의)** — 시트 URL 저장 시 게이트 재잠금(데모 `1234` 힌트 숨김), `verifyGatePassword` API 호출·서버 오류 표시, 통과 후 시트 로그인 화면, `login` 요청에 `gateToken` 동봉, `gate_locked` 응답 시 게이트로 되돌림, 데모 복귀 시 게이트 재잠금
@@ -285,6 +369,21 @@ archive_records, reset_scores, sync_attendance, created_at, created_by, executed
   - **이전 학년 기록 섹션** — 학생 프로필 맨 하단(`profile-foot` 바로 위) `📁 이전 학년 기록 (N건)` 기본 접힘(`archive-body hidden`, `aria-expanded=false`) → 클릭 시 진급/이동 유형·이전→새 소속·당시 출석률·내·외적 평균·사유 7종 계수·최근 내역 펼침 → 다시 접힘. 샘플 최시우 1학년 시절 기록(75% · 내적 2.9 · 외적 3.1) 확인.
   - **모바일 390×844** — 조직 배치 탭(모드 카드·필터·목록·예약 목록), 학기 중 이동 모드, 모바일 일괄 진급 적용 후, 프로필 이전 학년 기록 펼침까지 가로 넘침 없음.
 - **Code.gs 로직 검증 (`test_gas.py`, Apps Script 서비스 모의 객체) — 214개 항목 통과**
+- **Code.gs v3 로직 검증 (`test_gas_v3.py`) — 96개 항목 통과**
+  - **시트**: 11개 시트·`dues` 헤더/샘플 6행(3 완납·2 미납·1 면제)·`teacher_calendar` 헤더/샘플 10행(완료 7·예정 3)·`rooms` 5개(마지막 비활성)·`room_bookings` 4건·`culture_requests` 4건·`staff` 권한 열(서무 1/1·타인 0/0)
+  - **조회 권한**: 한지민 회비 5명(S06 제외)·캘린더 9건(T10 제외), 오세훈 회비 1명·캘린더 T10, 정하늘(1학년) 회비 3명·캘린더 T01~T07, 윤서연(2학년) 캘린더 10건, 과장 회비 6명·캘린더 10건
+  - **회비 저장**: 교사 범위 내 저장·타부서 `forbidden`·면제 금액 0 강제·2026-12 이전/잘못된 월·상태·음수 금액 `bad_request`·새 달(2027-01) 별도 행 생성·토큰 없음 `unauthorized`
+  - **교사 캘린더**: T06 활동 입력 후 완료(`completed_at` 설정·같은 행 갱신), 활동 없는 완료 `bad_request`, 학생 2명 새 예정 상담, 담당 범위 밖 학생 연결 `forbidden`, 타인 일정(교사·과장 포함) 수정 `forbidden`, 유형/시간 검증, 비학생 유형은 학생 연결 무시, 삭제(본인만)
+  - **룸·예약**: 권한 없는 룸 생성/삭제/승인 `forbidden`, 룸 생성·중복 이름 `duplicate`·수정(비활성)·삭제, 비활성 룸 신청 거부, 대여 신청(대기)·시간 겹침 `conflict`·인접 시간 허용·반려 건은 차단하지 않음·종료≤시작/목적 누락 `bad_request`, 승인·이미 처리된 건 재처리 거부·반려 사유 필수·반려 저장
+  - **문화부 협조**: 등록·검증(제목/일시), 지시 입력 시 `요청`→`수정요청` 자동·이력 누적·`진행중`/`완료` 전환, 요청자 수정 시 `요청` 복귀, 타인 요청 수정·삭제 `forbidden`, 비권한자 상태 변경 `forbidden`, 요청자·관리자 삭제
+  - **권한 위임**: 비서무 `forbidden`, 서무 대상 `bad_request`, 룸/문화부 권한 각각 부여 후 해당 API 허용·다른 메뉴는 계속 차단, `saveStaff` 수정 시 권한 플래그 보존, 신규 교사 기본 false, 회수 후 차단
+  - **기존 스프레드시트 호환**: 새 탭 없이 `getData` 시 헤더 자동 생성·빈 배열 반환, 권한 열 없는 `staff` 시트에 위임 시 열 자동 추가
+- **v3 스크린샷**
+  - `downloads/org_hr_dues.png` — 학생 회비 관리 (요약·부서/학년별·학생별 상태 버튼, 서무 6명)
+  - `downloads/org_hr_calendar.png` — 교사 캘린더 (빗금 예정 일정 + 활성화된 진행 완료 일정, 한지민)
+  - `downloads/org_hr_weekly_report.png` — 주간보고서 취합 (2026.12.14~20 · 유형별/학생별/교사별 + 전체 텍스트, 서무 전체 5건)
+  - `downloads/org_hr_rooms_culture.png` — 룸 신청 / 문화부 협조 / 서무 인원·권한 관리(메뉴별 권한 위임) 합성
+  - 보조: `tmp/org_hr_verify/v3_student_activity.png`(학생 프로필 활동 이력), `v3_shot_rooms.png`, `v3_shot_culture.png`, `v3_shot_staff.png`
   - `setupDemoSheets()` 생성 시트/헤더/샘플 데이터(4개 시트, `attendance` 30행)와 `ORG_GATE_PASSWORD=1234` 기본 등록, 로그인·토큰 위조/변조 차단, 직책별 응답 필터(응답 JSON에 권한 밖 학생·PIN 미포함), 저장·삭제·사진·조직·인원 요청의 서버 권한 재검증, 조직명 변경 연쇄, 마지막 서무 보호, 로그인 실패 잠금 등
   - **웹 입구 잠금**: `verifyGatePassword` 틀린/빈 비번 거부·정답 시 서명된 `gateToken` 발급(응답에 비밀번호 미포함), `login` 시 `gateToken` 누락·변조·위조 거부(`gate_locked`), 로그인 토큰과 `gateToken`의 용도 혼용 차단, `updateGatePassword` 서무 전용(교사·과장 `forbidden`, 4자 미만·20자 초과·같은 비번 거부), 서무 변경 후 스크립트 속성 갱신·옛 비번 거부·변경 전 `gateToken` 무효화·새 `gateToken`으로 로그인 성공, 게이트 검증 5회 실패 시 5분 잠금
   - **출결 (2026-12~)**: `attendance` 시트 헤더·날짜 텍스트 서식·샘플 5개 예배(12-02 수·12-06 주일·12-09 수·12-13 주일·12-16 수)·30행(사랑부 25 + 소망부 5)·5상태·7사유 포함 확인; 로그인/`getData`/`getAttendance` 응답의 권한 필터(서무 30, 한지민 25·S06 없음, 오세훈 5, 정하늘 15, 윤서연 15); `saveAttendance` 본예배 사유 초기화·즉시 저장·같은 슬롯 덮어쓰기·입력 검증(사유 누락/목록 밖 사유/상태/예배 구분/날짜/2026-12 이전/메모 200자 초과 → `bad_request`); 7사유 × 4상태 저장; 권한 밖 저장 `forbidden`·없는 학생 `not_found`; 서무가 저장한 소망부 출결이 교사 응답에 미포함; 학년·부서 이름 변경 시 출결 시트 연쇄 반영; 학생 삭제 시 출결 행 정리
