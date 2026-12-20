@@ -85,6 +85,23 @@ const CAL_STATUS_DONE = '완료';      /* 진행 완료 (활성화) */
 const CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
 
 /* ---------- 룸 신청 · 문화부 협조 ---------- */
+const ROOM_TIME_START_MIN = 8 * 60;            /* 08:00 */
+const ROOM_TIME_END_MIN = 22 * 60 + 50;        /* 22:50 */
+const ROOM_TIME_STEP_MIN = 10;                 /* 10분 단위 */
+const ROOM_TIME_OPTIONS = (() => {
+  const out = [];
+  for (let m = ROOM_TIME_START_MIN; m <= ROOM_TIME_END_MIN; m += ROOM_TIME_STEP_MIN) {
+    out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  }
+  return out;
+})();
+const ROOM_TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]0$/;   /* 분이 10분 단위(00·10·…·50)인 HH:MM */
+function isValidRoomTime(v) {
+  const s = String(v || '').trim();
+  if (!ROOM_TIME_HHMM_RE.test(s)) return false;
+  const [h, m] = s.split(':').map(Number);
+  return h >= 8 && h <= 22 && m % 10 === 0 && (h < 22 || m <= 50) && (s >= '08:00' && s <= '22:50');
+}
 const ROOM_BOOKING_STATUSES = ['대기', '승인', '반려'];
 const ROOM_STATUS_CLASS = { '대기': 'pending', '승인': 'approved', '반려': 'rejected' };
 const CULTURE_STATUSES = ['요청', '수정요청', '진행중', '완료'];
@@ -119,22 +136,22 @@ const DEMO_SEED = {
     { id: 'M08', name: '오세훈', role: '교사',   grade: '',       department: '소망부', pin: '1007', sort: 8, can_manage_rooms: false, can_manage_culture: false }
   ],
   students: [
-    { id: 'S01', name: '김하은', grade: '1학년', department: '사랑부', school: '천안중학교',       birthdate: '2013-04-12', phone: '010-2345-1101', club: '찬양동아리',     photo_url: '',
+    { id: 'S01', name: '김하은', grade: '1학년', department: '사랑부', birthdate: '2013-04-12', club: '찬양동아리',     photo_url: '',
       in_teacher: 4, in_faith: 4, in_bible: 5, in_hope: 4, in_discern: 3, in_worddate: 4, in_shepherd: 4,
       ex_teacher: 4, ex_worship: 5, ex_club: 4, ex_event: 4, ex_friend: 4, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T06:10:00.000Z' },
-    { id: 'S02', name: '박준서', grade: '1학년', department: '사랑부', school: '천안중학교',       birthdate: '2013-08-03', phone: '010-4821-2203', club: '또래상담동아리', photo_url: '',
+    { id: 'S02', name: '박준서', grade: '1학년', department: '사랑부', birthdate: '2013-08-03', club: '또래상담동아리', photo_url: '',
       in_teacher: 3, in_faith: 4, in_bible: 4, in_hope: 3, in_discern: 3, in_worddate: 3, in_shepherd: 4,
       ex_teacher: 4, ex_worship: 4, ex_club: 3, ex_event: 3, ex_friend: 2, ex_hobby: 3, ex_time: 3, updated_at: '2026-12-19T05:40:00.000Z' },
-    { id: 'S03', name: '이채원', grade: '1학년', department: '사랑부', school: '북중학교',         birthdate: '2013-11-21', phone: '010-7765-3310', club: '밴드동아리',     photo_url: '',
+    { id: 'S03', name: '이채원', grade: '1학년', department: '사랑부', birthdate: '2013-11-21', club: '밴드동아리',     photo_url: '',
       in_teacher: 4, in_faith: 4, in_bible: 4, in_hope: 5, in_discern: 3, in_worddate: 5, in_shepherd: 4,
       ex_teacher: 5, ex_worship: 4, ex_club: 4, ex_event: 5, ex_friend: 4, ex_hobby: 4, ex_time: 3, updated_at: '2026-12-18T13:05:00.000Z' },
-    { id: 'S04', name: '최시우', grade: '2학년', department: '사랑부', school: '천안중학교',       birthdate: '2012-02-17', phone: '010-3140-5521', club: '축구동아리',     photo_url: '',
+    { id: 'S04', name: '최시우', grade: '2학년', department: '사랑부', birthdate: '2012-02-17', club: '축구동아리',     photo_url: '',
       in_teacher: 3, in_faith: 3, in_bible: 4, in_hope: 3, in_discern: 2, in_worddate: 3, in_shepherd: 3,
       ex_teacher: 4, ex_worship: 3, ex_club: 5, ex_event: 4, ex_friend: 4, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-18T10:20:00.000Z' },
-    { id: 'S05', name: '한예린', grade: '2학년', department: '사랑부', school: '천안여자중학교',   birthdate: '2012-09-09', phone: '010-9032-7741', club: '봉사동아리',     photo_url: '',
+    { id: 'S05', name: '한예린', grade: '2학년', department: '사랑부', birthdate: '2012-09-09', club: '봉사동아리',     photo_url: '',
       in_teacher: 5, in_faith: 5, in_bible: 4, in_hope: 5, in_discern: 4, in_worddate: 4, in_shepherd: 5,
       ex_teacher: 5, ex_worship: 5, ex_club: 3, ex_event: 4, ex_friend: 5, ex_hobby: 4, ex_time: 4, updated_at: '2026-12-19T01:15:00.000Z' },
-    { id: 'S06', name: '강도윤', grade: '2학년', department: '소망부', school: '목천중학교',       birthdate: '2012-06-30', phone: '010-2277-8814', club: '코딩동아리',     photo_url: '',
+    { id: 'S06', name: '강도윤', grade: '2학년', department: '소망부', birthdate: '2012-06-30', club: '코딩동아리',     photo_url: '',
       in_teacher: 3, in_faith: 3, in_bible: 3, in_hope: 3, in_discern: 2, in_worddate: 2, in_shepherd: 3,
       ex_teacher: 3, ex_worship: 4, ex_club: 4, ex_event: 3, ex_friend: 3, ex_hobby: 2, ex_time: 2, updated_at: '2026-12-17T14:30:00.000Z' }
   ],
@@ -226,17 +243,17 @@ const DEMO_SEED = {
   ],
   /* 룸 대여 신청 샘플 */
   roomBookings: [
-    { id: 'B01', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-20', start_time: '13:00', end_time: '15:00', purpose: '학생부 연합 찬양 연습', department: '사랑부', applicant_id: 'M07', applicant_name: '한지민', memo: '마이크 2개 필요', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_at: '2026-12-17T10:00:00.000Z', created_at: '2026-12-16T09:00:00.000Z', updated_at: '2026-12-17T10:00:00.000Z' },
-    { id: 'B02', room_id: 'R03', room_name: '3층 세미나실 A', date: '2026-12-21', start_time: '18:00', end_time: '20:00', purpose: '주교사 회의', department: '', applicant_id: 'M05', applicant_name: '정하늘', memo: '', status: '대기', reject_reason: '', reviewed_by: '', reviewed_at: '', created_at: '2026-12-18T09:00:00.000Z', updated_at: '2026-12-18T09:00:00.000Z' },
-    { id: 'B03', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-22', start_time: '10:00', end_time: '12:00', purpose: '학부모 간담회', department: '소망부', applicant_id: 'M08', applicant_name: '오세훈', memo: '', status: '반려', reject_reason: '같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.', reviewed_by: '김은혜', reviewed_at: '2026-12-18T14:00:00.000Z', created_at: '2026-12-18T11:00:00.000Z', updated_at: '2026-12-18T14:00:00.000Z' },
-    { id: 'B04', room_id: 'R01', room_name: '1층 대예배실', date: '2026-12-27', start_time: '09:00', end_time: '12:00', purpose: '송년 감사주일 예배', department: '', applicant_id: 'M03', applicant_name: '김은혜', memo: '음향팀 08:30 사전 점검', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_at: '2026-12-19T09:00:00.000Z', created_at: '2026-12-18T16:00:00.000Z', updated_at: '2026-12-19T09:00:00.000Z' }
+    { id: 'B01', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-20', start_time: '13:00', end_time: '15:00', purpose: '학생부 연합 찬양 연습', department: '사랑부', applicant_id: 'M07', applicant_name: '한지민', memo: '마이크 2개 필요', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-17T10:00:00.000Z', created_at: '2026-12-16T09:00:00.000Z', updated_at: '2026-12-17T10:00:00.000Z' },
+    { id: 'B02', room_id: 'R03', room_name: '3층 세미나실 A', date: '2026-12-21', start_time: '18:00', end_time: '20:00', purpose: '주교사 회의', department: '', applicant_id: 'M05', applicant_name: '정하늘', memo: '', status: '대기', reject_reason: '', reviewed_by: '', reviewed_by_role: '', reviewed_at: '', created_at: '2026-12-18T09:00:00.000Z', updated_at: '2026-12-18T09:00:00.000Z' },
+    { id: 'B03', room_id: 'R02', room_name: '2층 소예배실', date: '2026-12-22', start_time: '10:00', end_time: '12:00', purpose: '학부모 간담회', department: '소망부', applicant_id: 'M08', applicant_name: '오세훈', memo: '', status: '반려', reject_reason: '같은 시간 소예배실 정기 행사가 있어 사용이 어렵습니다.', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-18T14:00:00.000Z', created_at: '2026-12-18T11:00:00.000Z', updated_at: '2026-12-18T14:00:00.000Z' },
+    { id: 'B04', room_id: 'R01', room_name: '1층 대예배실', date: '2026-12-27', start_time: '09:00', end_time: '12:00', purpose: '송년 감사주일 예배', department: '', applicant_id: 'M03', applicant_name: '김은혜', memo: '음향팀 08:30 사전 점검', status: '승인', reject_reason: '', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_at: '2026-12-19T09:00:00.000Z', created_at: '2026-12-18T16:00:00.000Z', updated_at: '2026-12-19T09:00:00.000Z' }
   ],
   /* 문화부 협조 요청 샘플 */
   cultureRequests: [
-    { id: 'C01', title: '송년 감사영상 제작 협조', desired_datetime: '2026-12-27 10:00', place: '본당 1층 대예배실 · 송년감사주일', content: '학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.', status: '요청', requester_id: 'M07', requester_name: '한지민', history: [], created_at: '2026-12-18T09:30:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T09:30:00.000Z' },
-    { id: 'C02', title: '성탄 축하 카드 디자인 · 인쇄', desired_datetime: '2026-12-22 12:00', place: '각 부서 · 성탄주일', content: '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', status: '수정요청', requester_id: 'M06', requester_name: '윤서연', history: [{ at: '2026-12-18T13:20:00.000Z', by: '김은혜', note: '카드 문구를 교회 표준 인사 문구로 통일해 주세요.' }], created_at: '2026-12-17T10:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T13:20:00.000Z' },
-    { id: 'C03', title: '주일 찬양팀 악보 복사', desired_datetime: '2026-12-20 08:00', place: '본당 1층 · 주일예배', content: '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', status: '진행중', requester_id: 'M07', requester_name: '한지민', history: [{ at: '2026-12-18T15:00:00.000Z', by: '김은혜', note: '악보 복사 진행 중입니다.' }], created_at: '2026-12-17T14:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T15:00:00.000Z' },
-    { id: 'C04', title: '수요예배 PPT 제작', desired_datetime: '2026-12-16 19:00', place: '본당 1층 · 수요예배', content: '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', status: '완료', requester_id: 'M08', requester_name: '오세훈', history: [{ at: '2026-12-15T18:00:00.000Z', by: '김은혜', note: 'PPT 제작 완료하여 공유드렸습니다.' }], created_at: '2026-12-14T09:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-16T09:00:00.000Z' }
+    { id: 'C01', title: '송년 감사영상 제작 협조', desired_datetime: '2026-12-27 10:00', place: '본당 1층 대예배실 · 송년감사주일', content: '학생부 송년 감사영상(3분 분량) 편집과 예배 중 영상 송출 협조를 요청드립니다.', status: '요청', requester_id: 'M07', requester_name: '한지민', history: [], created_at: '2026-12-18T09:30:00.000Z', updated_by: '한지민', updated_at: '2026-12-18T09:30:00.000Z', reviewed_by: '', reviewed_by_role: '', reviewed_status: '', reviewed_at: '' },
+    { id: 'C02', title: '성탄 축하 카드 디자인 · 인쇄', desired_datetime: '2026-12-22 12:00', place: '각 부서 · 성탄주일', content: '학생 이름이 들어간 성탄 축하 카드 120장 인쇄와 디자인을 협조 요청드립니다.', status: '수정요청', requester_id: 'M06', requester_name: '윤서연', history: [{ at: '2026-12-18T13:20:00.000Z', by: '김은혜', by_role: '서무', note: '카드 문구를 교회 표준 인사 문구로 통일해 주세요.' }], created_at: '2026-12-17T10:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T13:20:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '수정요청', reviewed_at: '2026-12-18T13:20:00.000Z' },
+    { id: 'C03', title: '주일 찬양팀 악보 복사', desired_datetime: '2026-12-20 08:00', place: '본당 1층 · 주일예배', content: '학생 찬양팀 3곡 악보 15부 복사와 정리를 요청드립니다.', status: '진행중', requester_id: 'M07', requester_name: '한지민', history: [{ at: '2026-12-18T15:00:00.000Z', by: '김은혜', by_role: '서무', note: '악보 복사 진행 중입니다.' }], created_at: '2026-12-17T14:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-18T15:00:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '진행중', reviewed_at: '2026-12-18T15:00:00.000Z' },
+    { id: 'C04', title: '수요예배 PPT 제작', desired_datetime: '2026-12-16 19:00', place: '본당 1층 · 수요예배', content: '수요예배 찬양 가사와 말씀 제목 슬라이드 제작을 요청드립니다.', status: '완료', requester_id: 'M08', requester_name: '오세훈', history: [{ at: '2026-12-15T18:00:00.000Z', by: '김은혜', by_role: '서무', note: 'PPT 제작 완료하여 공유드렸습니다.' }], created_at: '2026-12-14T09:00:00.000Z', updated_by: '김은혜', updated_at: '2026-12-16T09:00:00.000Z', reviewed_by: '김은혜', reviewed_by_role: '서무', reviewed_status: '완료', reviewed_at: '2026-12-16T09:00:00.000Z' }
   ]
 };
 
@@ -333,6 +350,45 @@ function isAdmin(staff) { return !!staff && staff.role === '서무'; }
 function canManageRooms(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_rooms === true); }
 function canManageCulture(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_culture === true); }
 function canDeleteStudents(staff) { return isManagerUp(staff); }
+/* 승인 관리 전용 탭: 서무 또는 룸/문화부 관리 권한을 하나 이상 위임받은 담당 관리자 */
+function canAccessApprovals(staff) { return canManageRooms(staff) || canManageCulture(staff); }
+/* 처리자 라벨 — 이름과 직책을 함께 표시 (예: 김은혜 (서무)) */
+function staffRoleByName(name) {
+  if (!name) return '';
+  if (state.me && state.me.name === name) return state.me.role || '';
+  const s = (state.staff || []).find(x => x.name === name);
+  return s ? s.role : '';
+}
+function roleWithName(name, role) {
+  const n = String(name || '').trim();
+  if (!n) return '';
+  const r = String(role || '').trim() || staffRoleByName(n);
+  return r ? `${n} (${r})` : n;
+}
+function roomReviewLabel(b) {
+  if (!b || (b.status !== '승인' && b.status !== '반려')) return '';
+  const who = roleWithName(b.reviewed_by, b.reviewed_by_role);
+  const parts = [b.status];
+  if (who) parts.push(who);
+  if (b.reviewed_at) parts.push(formatDateTime(b.reviewed_at));
+  return parts.join(' · ');
+}
+function cultureReviewerLabel(c) {
+  if (!c || !c.reviewed_by) return '';
+  const who = roleWithName(c.reviewed_by, c.reviewed_by_role);
+  return `${c.reviewed_status || c.status} · ${who}${c.reviewed_at ? ' · ' + formatDateTime(c.reviewed_at) : ''}`;
+}
+function historyByLabel(h) {
+  const who = roleWithName(h && h.by, h && h.by_role);
+  return `${who}${h && h.at ? ' · ' + formatDateTime(h.at) : ''}`;
+}
+/* 승인 관리 탭 배지: 내가 처리할 수 있는 대기 건수 (룸 승인 대기 + 문화부 신규/수정요청) */
+function approvalPendingCounts() {
+  const me = state.me;
+  const rooms = canManageRooms(me) ? (state.roomBookings || []).filter(b => b.status === '대기').length : 0;
+  const culture = canManageCulture(me) ? (state.cultureRequests || []).filter(c => c.status === '요청' || c.status === '수정요청').length : 0;
+  return { rooms, culture, total: rooms + culture };
+}
 
 function canViewStudent(staff, s) {
   if (!staff || !s) return false;
@@ -447,8 +503,11 @@ const state = {
   rooms: [],
   roomBookings: [],
   roomDate: '',
+  roomBookingEditId: null,   /* 내 대기 신청 수정 중인 id (룸 신청 탭) */
+  roomHistoryFilter: '',     /* 승인 관리: 최근 룸 처리 내역 필터 ('' 전체 | '승인' | '반려') */
   cultureRequests: [],
   cultureFilter: '',
+  cultureApprovalFilter: '', /* 승인 관리: 문화부 상태 필터 */
   cultureModal: null
 };
 
@@ -460,9 +519,7 @@ function validateStudentInput(input, config) {
     name: String(input.name || '').trim(),
     grade: String(input.grade || '').trim(),
     department: String(input.department || '').trim(),
-    school: String(input.school || '').trim(),
     birthdate: String(input.birthdate || '').trim(),
-    phone: String(input.phone || '').trim(),
     club: String(input.club || '').trim()
   };
   if (!data.name) fail('bad_request', '이름을 입력해 주세요.');
@@ -472,7 +529,6 @@ function validateStudentInput(input, config) {
   if (config.grades.indexOf(data.grade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${data.grade}`);
   if (config.departments.indexOf(data.department) < 0) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
   if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
-  if (data.phone && data.phone.length > 30) fail('bad_request', '핸드폰번호가 너무 깁니다.');
   for (const it of ALL_ITEMS) {
     const v = Number(input[it.key]);
     if (!Number.isFinite(v) || Math.floor(v) !== v || v < 1 || v > 5) fail('bad_request', '내적·외적 점수는 1~5 사이의 정수여야 합니다.');
@@ -1543,10 +1599,11 @@ const DemoStore = {
     if (room.active === false) fail('bad_request', '현재 사용 중지된 룸입니다. 다른 룸을 선택해 주세요.');
     const date = String((input && input.date) || '').trim();
     if (!parseYmd(date)) fail('bad_request', '대여 날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
-    const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
     const start_time = String((input && input.start_time) || '').trim();
     const end_time = String((input && input.end_time) || '').trim();
+    const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
     if (!hhmm.test(start_time) || !hhmm.test(end_time)) fail('bad_request', '시작·종료 시간을 HH:MM 형식으로 입력해 주세요.');
+    if (!isValidRoomTime(start_time) || !isValidRoomTime(end_time)) fail('bad_request', '룸 대여 시간은 08:00~22:50 사이 10분 단위로 선택해 주세요.');
     if (end_time <= start_time) fail('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
     const purpose = String((input && input.purpose) || '').trim();
     if (!purpose) fail('bad_request', '사용 목적을 입력해 주세요.');
@@ -1555,13 +1612,38 @@ const DemoStore = {
     if (department.length > 30) fail('bad_request', '부서명은 30자 이하로 입력해 주세요.');
     const memo = String((input && input.memo) || '').trim();
     if (memo.length > 200) fail('bad_request', '메모는 200자 이하로 입력해 주세요.');
-    const conflict = roomBookingConflict(d.roomBookings, roomId, date, start_time, end_time);
+    const id = String((input && input.id) || '').trim();
+    const existing = id ? d.roomBookings.find(b => b.id === id) : null;
+    if (id && !existing) fail('not_found', '룸 대여 신청을 찾을 수 없습니다.');
+    if (existing) {
+      /* 본인 신청(대기 중) 수정 · 서무·룸 관리 권한자는 대기 신청 정리 가능 */
+      if (existing.status !== '대기') fail('bad_request', '승인·반려된 신청은 수정할 수 없습니다.');
+      if (existing.applicant_id !== me.id && !canManageRooms(me)) fail('forbidden', '본인이 신청한 룸 대여만 수정할 수 있습니다.');
+    }
+    const ignoreId = existing ? existing.id : undefined;
+    const conflict = roomBookingConflict(d.roomBookings, roomId, date, start_time, end_time, ignoreId);
     if (conflict) fail('conflict', `같은 시간에 이미 예약(신청)이 있습니다: ${conflict.start_time}~${conflict.end_time} ${conflict.purpose}(${conflict.status})`);
     const now = nowISO();
-    const bk = { id: genId('B'), room_id: roomId, room_name: room.name, date, start_time, end_time, purpose, department, applicant_id: me.id, applicant_name: me.name, memo, status: '대기', reject_reason: '', reviewed_by: '', reviewed_at: '', created_at: now, updated_at: now };
+    if (existing) {
+      Object.assign(existing, { room_id: roomId, room_name: room.name, date, start_time, end_time, purpose, department, memo, updated_at: now });
+      this.save();
+      return { ...this._payload(me, token), savedBookingId: existing.id };
+    }
+    const bk = { id: genId('B'), room_id: roomId, room_name: room.name, date, start_time, end_time, purpose, department, applicant_id: me.id, applicant_name: me.name, memo, status: '대기', reject_reason: '', reviewed_by: '', reviewed_by_role: '', reviewed_at: '', created_at: now, updated_at: now };
     d.roomBookings.push(bk);
     this.save();
     return { ...this._payload(me, token), savedBookingId: bk.id };
+  },
+  async deleteRoomBooking(token, id) {
+    const me = this._meFromToken(token);
+    const d = this.load();
+    const bk = (d.roomBookings || []).find(b => b.id === String(id || ''));
+    if (!bk) fail('not_found', '룸 대여 신청을 찾을 수 없습니다.');
+    if (bk.status !== '대기') fail('bad_request', '승인 대기 중인 신청만 취소할 수 있습니다.');
+    if (bk.applicant_id !== me.id && !canManageRooms(me)) fail('forbidden', '본인이 신청한 룸 대여만 취소할 수 있습니다.');
+    d.roomBookings = d.roomBookings.filter(b => b.id !== bk.id);
+    this.save();
+    return this._payload(me, token);
   },
   async reviewRoomBooking(token, id, action, reason) {
     const me = this._meFromToken(token);
@@ -1582,7 +1664,7 @@ const DemoStore = {
     } else {
       fail('bad_request', '지원하지 않는 처리입니다.');
     }
-    bk.reviewed_by = me.name; bk.reviewed_at = now; bk.updated_at = now;
+    bk.reviewed_by = me.name; bk.reviewed_by_role = me.role; bk.reviewed_at = now; bk.updated_at = now;
     this.save();
     return this._payload(me, token);
   },
@@ -1617,7 +1699,7 @@ const DemoStore = {
       this.save();
       return { ...this._payload(me, token), savedCultureId: existing.id };
     }
-    const req = { id: genId('C'), ...data, status: '요청', requester_id: me.id, requester_name: me.name, history: [], created_at: now, updated_by: me.name, updated_at: now };
+    const req = { id: genId('C'), ...data, status: '요청', requester_id: me.id, requester_name: me.name, history: [], created_at: now, updated_by: me.name, updated_at: now, reviewed_by: '', reviewed_by_role: '', reviewed_status: '', reviewed_at: '' };
     d.cultureRequests.push(req);
     this.save();
     return { ...this._payload(me, token), savedCultureId: req.id };
@@ -1645,10 +1727,11 @@ const DemoStore = {
     const now = nowISO();
     if (nt) {
       if (!Array.isArray(req.history)) req.history = [];
-      req.history.push({ at: now, by: me.name, note: nt });
       if (nextStatus === '요청') nextStatus = '수정요청';
+      req.history.push({ at: now, by: me.name, by_role: me.role, status: nextStatus, note: nt });
     }
     req.status = nextStatus;
+    req.reviewed_by = me.name; req.reviewed_by_role = me.role; req.reviewed_status = nextStatus; req.reviewed_at = now;
     req.updated_by = me.name; req.updated_at = now;
     this.save();
     return this._payload(me, token);
@@ -1816,6 +1899,10 @@ const Api = {
   async reviewRoomBooking(token, id, action, reason) {
     if (appMode() === 'demo') return DemoStore.reviewRoomBooking(token, id, action, reason);
     return callRemote({ action: 'reviewRoomBooking', token, id, decision: action, reason: reason || '' });
+  },
+  async deleteRoomBooking(token, id) {
+    if (appMode() === 'demo') return DemoStore.deleteRoomBooking(token, id);
+    return callRemote({ action: 'deleteRoomBooking', token, id });
   },
   /* ---------- 문화부 협조 ---------- */
   async saveCultureRequest(token, input) {
@@ -2061,7 +2148,10 @@ function applyAuth(data) {
   state.calReportAnchor = todayYmd();
   state.calModal = null;
   state.roomDate = todayYmd();
+  state.roomBookingEditId = null;
+  state.roomHistoryFilter = '';
   state.cultureFilter = '';
+  state.cultureApprovalFilter = '';
   state.cultureModal = null;
 }
 function applyDataPayload(data) {
@@ -2138,6 +2228,16 @@ function routeFromHash() {
     render();
   } else if (p0 === 'culture') {
     state.view = 'culture';
+    render();
+  } else if (p0 === 'approvals') {
+    if (!canAccessApprovals(state.me)) {
+      toast('승인 관리는 서무 또는 권한을 위임받은 담당 관리자만 접근할 수 있습니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
+    state.view = 'approvals';
     render();
   } else if (p0 === 'staff') {
     const id = parts[1];
@@ -2431,7 +2531,12 @@ function renderShell() {
     { id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' },
     { id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' }
   ];
+  if (canAccessApprovals(me)) {
+    const ap = approvalPendingCounts();
+    navItems.push({ id: 'approvals', label: '승인 관리', icon: 'checkSquare', href: '#/approvals', active: state.view === 'approvals', badge: ap.total });
+  }
   if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin' });
+  const navBadge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
   const viewHtml =
     state.view === 'org' ? renderOrgView() :
     state.view === 'list' ? renderListView() :
@@ -2441,6 +2546,7 @@ function renderShell() {
     state.view === 'calendar' ? renderCalendarView() :
     state.view === 'rooms' ? renderRoomsView() :
     state.view === 'culture' ? renderCultureView() :
+    state.view === 'approvals' ? renderApprovalsView() :
     state.view === 'staffProfile' ? renderStaffProfileView() :
     state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
     state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
@@ -2454,7 +2560,7 @@ function renderShell() {
         <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
       </a>
       <nav class="topnav" aria-label="주요 메뉴">
-        ${navItems.map(n => `<a class="topnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}">${icon(n.icon, 17)}<span>${n.label}</span></a>`).join('')}
+        ${navItems.map(n => `<a class="topnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}">${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge')}</a>`).join('')}
       </nav>
       <div class="topbar-right">
         <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
@@ -2469,7 +2575,7 @@ function renderShell() {
   </header>
   <main class="main" id="main">${viewHtml}</main>
   <nav class="bottomnav" aria-label="하단 메뉴">
-    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.label}</span></a>`).join('')}
+    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge-m')}</a>`).join('')}
   </nav>`;
 }
 
@@ -2492,44 +2598,49 @@ function renderPersonCard(s) {
   const isMe = s.id === me.id;
   const showCount = inScope && info.type !== 'none';
   return `
-  <button class="person-card ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
-    ${avatarHTML(s.name, '', 42)}
-    <span class="person-main">
-      <span class="person-name"><b>${esc(s.name)}</b><span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
-      <span class="person-scope">${esc(info.scope)}</span>
-      <span class="person-foot">
-        ${showCount ? `<span class="person-count">학생 ${count}명</span>` : ''}
-        ${!inScope ? `<span class="lock-chip">${icon('lock', 11)} 조회 범위 밖</span>` : ''}
+  <button class="person-card org-node role-${roleClass(s.role)} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(s.name)} ${escAttr(s.role)} 담당 학생 보기">
+    <span class="org-node-top">
+      ${avatarHTML(s.name, '', 40)}
+      <span class="person-main">
+        <span class="person-name"><b>${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
+        <span class="role-badge role-${roleClass(s.role)}">${esc(s.role)}</span>
       </span>
     </span>
-    ${icon('chevron', 17, 'chev')}
+    <span class="person-scope">${esc(info.scope)}</span>
+    <span class="person-foot">
+      ${showCount ? `<span class="person-count">학생 ${count}명</span>` : ''}
+      ${!inScope ? `<span class="lock-chip">${icon('lock', 11)} 조회 범위 밖</span>` : ''}
+    </span>
+    ${icon('chevron', 16, 'chev')}
   </button>`;
 }
 
 function renderOrgView() {
   const me = state.me;
   const visibleCount = state.students.length;
-  const tiersHtml = TIERS.map(tier => {
+  const connector = (n) => `<div class="org-connector" data-testid="org-connector-${n}" aria-hidden="true"></div>`;
+  const tiersHtml = TIERS.map((tier, idx) => {
     const members = state.staff.filter(s => tier.roles.includes(s.role)).sort(sortStaff);
     return `
-    <section class="tier" data-testid="tier-${tier.step}">
+    <section class="tier org-tier tone-${tier.step}" data-testid="tier-${tier.step}">
       <div class="tier-rail">
         <span class="tier-step">${tier.step}</span>
         <div class="tier-rail-text"><b>${tier.title}</b><small>${tier.desc}</small></div>
       </div>
-      <div class="tier-cards">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
-    </section>`;
+      <div class="tier-cards org-branch ${members.length > 1 ? 'multi' : 'single'}">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
+    </section>
+    ${connector(tier.step)}`;
   }).join('');
 
   const studentTierScope = me.role === '주교사' ? `${esc(me.grade)} 담당` : me.role === '교사' ? `${esc(me.department)} 담당` : '전체';
   const studentTier = `
-  <section class="tier tier-students" data-testid="tier-6">
+  <section class="tier org-tier tier-students tone-6" data-testid="tier-6">
     <div class="tier-rail">
       <span class="tier-step">6</span>
       <div class="tier-rail-text"><b>학생들</b><small>${studentTierScope}</small></div>
     </div>
-    <div class="tier-cards">
-      <button class="student-summary-card" data-action="go-students" data-testid="all-students-card">
+    <div class="tier-cards org-branch single">
+      <button class="student-summary-card org-node-empty" data-action="go-students" data-testid="all-students-card">
         <span class="summary-icon">${icon('students', 22)}</span>
         <span class="summary-text"><b>학생 ${visibleCount}명</b><small>${isManagerUp(me) ? '전체 학생 목록 보기' : '내가 볼 수 있는 학생 목록 보기'}</small></span>
         ${icon('chevron', 18)}
@@ -2683,7 +2794,7 @@ function resolveListCtx() {
 function matchesQuery(s, q) {
   const t = String(q || '').trim().toLowerCase();
   if (!t) return true;
-  return [s.name, s.school, s.club, s.grade, s.department].some(v => String(v || '').toLowerCase().includes(t));
+  return [s.name, s.club, s.grade, s.department].some(v => String(v || '').toLowerCase().includes(t));
 }
 
 function filterStudents() {
@@ -2730,7 +2841,6 @@ function renderStudentCards(list) {
         ${icon('chevron', 18, 'chev')}
       </span>
       <span class="student-card-meta">
-        <span>${icon('school', 14)} ${esc(s.school || '학교 정보 없음')}</span>
         <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
       </span>
       <span class="student-card-bottom">
@@ -2991,7 +3101,7 @@ function renderProfileView() {
             <span class="badge badge-grade">${esc(student.grade)}</span>
             <span class="badge badge-dept">${esc(student.department)}</span>
           </div>
-          <p class="profile-sub">${esc(student.school || '학교 정보 없음')} · ${esc(student.club || '동아리 없음')}</p>
+          <p class="profile-sub">${esc(student.club || '동아리 없음')}</p>
           <div class="profile-avg-chips">
             <span class="avg-chip internal">내적 평균 <b>${avgInternal(student).toFixed(1)}</b><small>/ 5</small></span>
             <span class="avg-chip external">외적 평균 <b>${avgExternal(student).toFixed(1)}</b><small>/ 5</small></span>
@@ -2999,9 +3109,7 @@ function renderProfileView() {
         </div>
       </div>
       <dl class="profile-info-grid">
-        ${infoItem('school', '학교', student.school)}
         ${infoItem('cake', '생년월일', student.birthdate)}
-        ${infoItem('phone', '핸드폰번호', student.phone)}
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
@@ -3062,9 +3170,7 @@ function renderProfileEdit(draft, photoUrl, ctx) {
           </div>
         </div>
         <div class="edit-info-grid">
-          <div class="field"><label for="f-school">학교</label><input id="f-school" name="school" type="text" value="${escAttr(draft.school)}" placeholder="예: 천안중학교" maxlength="40" autocomplete="off" data-testid="edit-school"></div>
           <div class="field"><label for="f-birthdate">생년월일</label><input id="f-birthdate" name="birthdate" type="date" value="${escAttr(draft.birthdate)}" data-testid="edit-birthdate"></div>
-          <div class="field"><label for="f-phone">핸드폰번호</label><input id="f-phone" name="phone" type="tel" value="${escAttr(draft.phone)}" placeholder="010-0000-0000" maxlength="20" autocomplete="off" data-testid="edit-phone"></div>
           <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" data-testid="edit-club"></div>
         </div>
       </div>
@@ -3090,7 +3196,7 @@ function openNewStudent() {
     id: '', name: '',
     grade: me.role === '주교사' ? me.grade : (state.org.grades[0] || ''),
     department: me.role === '교사' ? me.department : (state.org.departments[0] || ''),
-    school: '', birthdate: '', phone: '', club: '', photo_url: '', updated_at: ''
+    birthdate: '', club: '', photo_url: '', updated_at: ''
   };
   ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
   state.draft = draft;
@@ -3130,9 +3236,7 @@ function collectDraftFromForm() {
   d.name = v('f-name');
   d.grade = v('f-grade');
   d.department = v('f-dept');
-  d.school = v('f-school');
   d.birthdate = v('f-birthdate');
-  d.phone = v('f-phone');
   d.club = v('f-club');
 }
 
@@ -3231,7 +3335,7 @@ async function handleSaveStudent(e) {
     const payload = {
       id: d.id || undefined,
       name: d.name.trim(), grade: d.grade, department: d.department,
-      school: d.school.trim(), birthdate: d.birthdate.trim(), phone: d.phone.trim(), club: d.club.trim()
+      birthdate: d.birthdate.trim(), club: d.club.trim()
     };
     ALL_ITEMS.forEach(it => { payload[it.key] = Number(d[it.key]); });
     const res = await Api.saveStudent(state.token, payload);
@@ -5237,6 +5341,10 @@ function renderStudentActivitySection(student) {
 function renderRoomBookingRow(b, canManage, testidPrefix) {
   const prefix = testidPrefix || 'room-booking';
   const cls = ROOM_STATUS_CLASS[b.status] || 'pending';
+  const me = state.me;
+  const reviewLabel = roomReviewLabel(b);
+  /* 승인·반려 버튼은 전용 승인 관리 탭에서만 — 룸 신청 탭은 신청·현황·본인 신청 수정/취소에 집중 */
+  const canEditOwn = b.status === '대기' && (b.applicant_id === me.id || canManage);
   return `
   <div class="room-booking-row status-${cls}" data-testid="${prefix}-${escAttr(b.id)}" data-status="${escAttr(b.status)}">
     <div class="rb-main">
@@ -5245,12 +5353,19 @@ function renderRoomBookingRow(b, canManage, testidPrefix) {
       ${roomBookingBadge(b.status)}
     </div>
     ${b.status === '반려' && b.reject_reason ? `<p class="rb-reason">${icon('info', 12)} 반려 사유: ${esc(b.reject_reason)}</p>` : ''}
-    ${b.status === '승인' && b.reviewed_by ? `<small class="rb-review">승인 ${esc(b.reviewed_by)} · ${formatDateTime(b.reviewed_at)}</small>` : ''}
-    ${canManage && b.status === '대기' ? `<div class="rb-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-action="room-approve" data-id="${escAttr(b.id)}" data-testid="room-approve-${escAttr(b.id)}">${icon('check', 14)} 승인</button>
-      <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-reject" data-id="${escAttr(b.id)}" data-testid="room-reject-${escAttr(b.id)}">${icon('x', 14)} 반려</button>
+    ${reviewLabel ? `<small class="rb-review" data-testid="${prefix}-review-${escAttr(b.id)}">${icon('shield', 11)} ${esc(reviewLabel)}</small>` : ''}
+    ${canEditOwn ? `<div class="rb-actions">
+      <button type="button" class="btn btn-outline btn-sm" data-action="room-booking-edit" data-id="${escAttr(b.id)}" data-testid="room-booking-edit-${escAttr(b.id)}">${icon('edit', 13)} 수정</button>
+      <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-booking-cancel" data-id="${escAttr(b.id)}" data-testid="room-booking-cancel-${escAttr(b.id)}">${icon('x', 13)} 신청 취소</button>
     </div>` : ''}
   </div>`;
+}
+
+function roomTimeOptionsHTML(current) {
+  const cur = String(current || '');
+  return ['<option value="">--:--</option>']
+    .concat(ROOM_TIME_OPTIONS.map(t => `<option value="${t}" ${cur === t ? 'selected' : ''}>${t}</option>`))
+    .join('');
 }
 
 function renderRoomsView() {
@@ -5265,13 +5380,16 @@ function renderRoomsView() {
   const bookingsOnDate = bookings.filter(b => b.date === date && (roomsShown.some(r => r.id === b.room_id)));
   const dObj = parseYmd(date);
   const dateLabel = dObj ? `${dObj.getFullYear()}.${pad2(dObj.getMonth() + 1)}.${pad2(dObj.getDate())} (${CAL_DOW_KO[dObj.getDay()]})` : date;
-  const deptOptions = ['<option value="">선택 없음</option>'].concat(state.org.departments.map(d => `<option value="${escAttr(d)}">${esc(d)}</option>`)).join('');
+  const editBk = state.roomBookingEditId ? bookings.find(b => b.id === state.roomBookingEditId && b.status === '대기') : null;
+  const formDate = editBk ? editBk.date : date;
+  const deptOptions = ['<option value="">선택 없음</option>'].concat(state.org.departments.map(d => `<option value="${escAttr(d)}" ${editBk && editBk.department === d ? 'selected' : ''}>${esc(d)}</option>`)).join('');
+  const roomOptions = activeRooms.length ? activeRooms.map(r => `<option value="${escAttr(r.id)}" ${editBk && editBk.room_id === r.id ? 'selected' : ''}>${esc(r.name)} · ${r.capacity}명 · ${esc(r.location || '')}</option>`).join('') : '<option value="">이용 가능한 룸이 없습니다</option>';
   return `
   <div class="page rooms-page" data-testid="rooms-view">
     <div class="page-head">
       <div>
         <h1>룸 신청</h1>
-        <p>등록된 룸의 예약 현황을 확인하고 대여를 신청합니다. <b>서무 또는 룸 관리 권한자</b>는 룸 추가·수정·삭제와 대여 신청 승인·반려를 처리합니다.</p>
+        <p>등록된 룸의 예약 현황을 확인하고 대여를 신청합니다. <b>서무 또는 룸 관리 권한자</b>는 룸 추가·수정·삭제를, 승인·반려는 <b>승인 관리</b> 탭에서 처리합니다.</p>
       </div>
       <div class="stat-chips">
         <span class="stat-chip">${icon('door', 15)} 등록 룸 <b>${roomsAll.length}</b>개</span>
@@ -5282,41 +5400,28 @@ function renderRoomsView() {
     ${canManage ? `<div class="room-admin-bar" data-testid="room-admin-bar">
       <span class="admin-only-badge">${icon('shield', 13)} 룸 관리 권한자</span>
       <button type="button" class="btn btn-primary btn-sm" data-action="room-new" data-testid="room-new">${icon('plus', 15)} 룸 추가</button>
+      <a class="btn btn-outline btn-sm" href="#/approvals" data-testid="rooms-approvals-link">${icon('checkSquare', 14)} 승인 관리에서 승인·반려 처리</a>
     </div>` : ''}
 
     <section class="room-booking-card" data-testid="room-booking-section">
-      <h2>${icon('door', 17)} 룸 대여 신청</h2>
+      <h2>${icon('door', 17)} ${editBk ? '룸 대여 신청 수정' : '룸 대여 신청'}</h2>
       <form class="room-booking-form" data-form="room-booking" data-testid="room-booking-form" novalidate>
         <div class="field"><label for="room-input-room">룸 선택 <span class="req">*</span></label>
-          <select id="room-input-room" name="room_id" data-testid="room-booking-room">${activeRooms.length ? activeRooms.map(r => `<option value="${escAttr(r.id)}">${esc(r.name)} · ${r.capacity}명 · ${esc(r.location || '')}</option>`).join('') : '<option value="">이용 가능한 룸이 없습니다</option>'}</select>
+          <select id="room-input-room" name="room_id" data-testid="room-booking-room">${roomOptions}</select>
         </div>
-        <div class="field"><label for="room-input-date">날짜 <span class="req">*</span></label><input id="room-input-date" name="date" type="date" value="${escAttr(date)}" data-testid="room-booking-date"></div>
-        <div class="field"><label for="room-input-start">시작 시간 <span class="req">*</span></label><input id="room-input-start" name="start_time" type="time" value="" data-testid="room-booking-start"></div>
-        <div class="field"><label for="room-input-end">종료 시간 <span class="req">*</span></label><input id="room-input-end" name="end_time" type="time" value="" data-testid="room-booking-end"></div>
-        <div class="field"><label for="room-input-purpose">사용 목적 <span class="req">*</span></label><input id="room-input-purpose" name="purpose" type="text" maxlength="80" placeholder="예: 학생부 연합 찬양 연습" data-testid="room-booking-purpose"></div>
+        <div class="field"><label for="room-input-date">날짜 <span class="req">*</span></label><input id="room-input-date" name="date" type="date" value="${escAttr(formDate)}" data-testid="room-booking-date"></div>
+        <div class="field"><label for="room-input-start">시작 시간 <small>(10분 단위)</small> <span class="req">*</span></label><select id="room-input-start" name="start_time" data-testid="room-booking-start" data-step="10">${roomTimeOptionsHTML(editBk ? editBk.start_time : '')}</select></div>
+        <div class="field"><label for="room-input-end">종료 시간 <small>(10분 단위)</small> <span class="req">*</span></label><select id="room-input-end" name="end_time" data-testid="room-booking-end" data-step="10">${roomTimeOptionsHTML(editBk ? editBk.end_time : '')}</select></div>
+        <div class="field"><label for="room-input-purpose">사용 목적 <span class="req">*</span></label><input id="room-input-purpose" name="purpose" type="text" maxlength="80" value="${escAttr(editBk ? editBk.purpose : '')}" placeholder="예: 학생부 연합 찬양 연습" data-testid="room-booking-purpose"></div>
         <div class="field"><label for="room-input-dept">부서</label><select id="room-input-dept" name="department" data-testid="room-booking-dept">${deptOptions}</select></div>
-        <div class="field room-memo-field"><label for="room-input-memo">메모</label><input id="room-input-memo" name="memo" type="text" maxlength="200" placeholder="준비물 · 요청사항" data-testid="room-booking-memo"></div>
+        <div class="field room-memo-field"><label for="room-input-memo">메모</label><input id="room-input-memo" name="memo" type="text" maxlength="200" value="${escAttr(editBk ? editBk.memo : '')}" placeholder="준비물 · 요청사항" data-testid="room-booking-memo"></div>
         <div class="room-booking-submit-row">
-          <button type="submit" class="btn btn-primary" data-testid="room-booking-submit">${icon('check', 16)} 룸 대여 신청</button>
+          <button type="submit" class="btn btn-primary" data-testid="room-booking-submit">${icon('check', 16)} ${editBk ? '수정 저장' : '룸 대여 신청'}</button>
+          ${editBk ? `<button type="button" class="btn btn-ghost" data-action="room-booking-edit-cancel" data-testid="room-booking-edit-cancel">수정 취소</button>` : ''}
         </div>
       </form>
+      <p class="room-time-hint">${icon('clock', 12)} 시작·종료 시간은 08:00~22:50 사이 10분 단위로 선택합니다.</p>
     </section>
-
-    ${canManage && pending.length ? `<section class="room-pending" data-testid="room-pending-section">
-      <h2>${icon('clock', 16)} 승인 대기 신청 <span class="count-badge">${pending.length}</span></h2>
-      <div class="room-pending-list">
-        ${pending.map(b => {
-          const d = parseYmd(b.date);
-          return `<div class="room-pending-row" data-testid="room-pending-${escAttr(b.id)}">
-            <div class="rb-text"><b>${esc(b.room_name)} · ${esc(b.date)}${d ? `(${CAL_DOW_KO[d.getDay()]})` : ''} ${esc(b.start_time)}~${esc(b.end_time)}</b><small>${esc(b.purpose)} · ${esc(b.applicant_name)}${b.department ? ` · ${esc(b.department)}` : ''}${b.memo ? ` · ${esc(b.memo)}` : ''}</small></div>
-            <div class="rb-actions">
-              <button type="button" class="btn btn-primary btn-sm" data-action="room-approve" data-id="${escAttr(b.id)}" data-testid="room-pending-approve-${escAttr(b.id)}">${icon('check', 14)} 승인</button>
-              <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-reject" data-id="${escAttr(b.id)}" data-testid="room-pending-reject-${escAttr(b.id)}">${icon('x', 14)} 반려</button>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-    </section>` : ''}
 
     <section class="room-schedule" data-testid="room-schedule">
       <header class="room-schedule-head">
@@ -5385,29 +5490,62 @@ function openRoomRejectModal(bookingId) {
 
 async function handleRoomBookingSubmit(form) {
   const fd = new FormData(form);
+  const editId = state.roomBookingEditId || '';
   const payload = {
+    id: editId || undefined,
     room_id: String(fd.get('room_id') || ''),
     date: String(fd.get('date') || ''), start_time: String(fd.get('start_time') || ''), end_time: String(fd.get('end_time') || ''),
     purpose: String(fd.get('purpose') || '').trim(), department: String(fd.get('department') || ''), memo: String(fd.get('memo') || '').trim()
   };
   if (!payload.room_id) { toast('룸을 선택해 주세요.', 'error'); return; }
   if (!parseYmd(payload.date)) { toast('날짜를 선택해 주세요.', 'error'); return; }
-  if (!payload.start_time || !payload.end_time) { toast('시작·종료 시간을 입력해 주세요.', 'error'); return; }
+  if (!payload.start_time || !payload.end_time) { toast('시작·종료 시간을 선택해 주세요. (10분 단위)', 'error'); return; }
+  if (!isValidRoomTime(payload.start_time) || !isValidRoomTime(payload.end_time)) { toast('시작·종료 시간은 08:00~22:50 사이 10분 단위로 선택해 주세요.', 'error'); return; }
   if (payload.end_time <= payload.start_time) { toast('종료 시간은 시작 시간보다 늦어야 합니다.', 'error'); return; }
   if (!payload.purpose) { toast('사용 목적을 입력해 주세요.', 'error'); return; }
   const btn = form.querySelector('button[type="submit"]');
   if (btn && btn.disabled) return;
-  if (btn) { btn.disabled = true; btn.textContent = '신청 중…'; }
+  if (btn) { btn.disabled = true; btn.textContent = editId ? '저장 중…' : '신청 중…'; }
   try {
     const data = await Api.saveRoomBooking(state.token, payload);
     applyDataPayload(data);
     state.roomDate = payload.date;
-    toast('룸 대여를 신청했습니다. 승인 결과는 예약 현황에 표시됩니다.', 'success');
+    state.roomBookingEditId = null;
+    toast(editId ? '룸 대여 신청을 수정했습니다.' : '룸 대여를 신청했습니다. 승인 결과는 예약 현황에 표시됩니다.', 'success');
     render();
   } catch (err) {
-    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 16)} 룸 대여 신청`; }
-    handleApiError(err, '룸 대여를 신청하지 못했습니다.');
+    if (btn) { btn.disabled = false; btn.innerHTML = `${icon('check', 16)} ${editId ? '수정 저장' : '룸 대여 신청'}`; }
+    handleApiError(err, editId ? '룸 대여 신청을 수정하지 못했습니다.' : '룸 대여를 신청하지 못했습니다.');
   }
+}
+
+function handleRoomBookingEdit(id) {
+  const b = (state.roomBookings || []).find(x => x.id === id);
+  if (!b) return;
+  if (b.status !== '대기') { toast('승인 대기 중인 신청만 수정할 수 있습니다.', 'error'); return; }
+  const me = state.me;
+  if (b.applicant_id !== me.id && !canManageRooms(me)) { toast('본인이 신청한 룸 대여만 수정할 수 있습니다.', 'error'); return; }
+  state.roomBookingEditId = b.id;
+  state.roomDate = b.date;
+  render();
+  const sec = document.querySelector('[data-testid="room-booking-section"]');
+  if (sec && sec.scrollIntoView) { try { sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} }
+}
+
+function handleRoomBookingCancel(id) {
+  const b = (state.roomBookings || []).find(x => x.id === id);
+  if (!b) return;
+  confirmAction('룸 대여 신청 취소', `'${b.room_name}' ${b.date} ${b.start_time}~${b.end_time} 신청을 취소할까요?`, async () => {
+    try {
+      const data = await Api.deleteRoomBooking(state.token, id);
+      applyDataPayload(data);
+      if (state.roomBookingEditId === id) state.roomBookingEditId = null;
+      toast('룸 대여 신청을 취소했습니다.', 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '룸 대여 신청을 취소하지 못했습니다.');
+    }
+  }, '신청 취소');
 }
 
 async function handleRoomApprove(id) {
@@ -5516,7 +5654,7 @@ function renderCultureView() {
       </div>
       <button type="button" class="btn btn-primary btn-sm" data-action="culture-new" data-testid="culture-new">${icon('plus', 15)} 협조 요청</button>
     </div>
-    ${canManage ? `<div class="room-admin-bar"><span class="admin-only-badge">${icon('shield', 13)} 문화부 협조 관리 권한자</span><small>요청 카드의 '상태 · 수정 지시'로 처리합니다.</small></div>` : ''}
+    ${canManage ? `<div class="room-admin-bar" data-testid="culture-admin-bar"><span class="admin-only-badge">${icon('shield', 13)} 문화부 협조 관리 권한자</span><a class="btn btn-outline btn-sm" href="#/approvals" data-testid="culture-approvals-link">${icon('checkSquare', 14)} 승인 관리에서 상태·수정 지시</a><small>상태 변경·수정 지시는 <b>승인 관리</b> 탭에서 처리합니다.</small></div>` : ''}
     <div class="culture-list" data-testid="culture-list">
       ${shown.length ? shown.map(c => {
         const hist = Array.isArray(c.history) ? c.history : [];
@@ -5525,7 +5663,6 @@ function renderCultureView() {
           <header class="culture-card-head">
             <div class="culture-title-row">${cultureStatusBadge(c.status)}<h3>${esc(c.title)}</h3></div>
             <div class="culture-card-actions">
-              ${canManage ? `<button type="button" class="btn btn-outline btn-sm" data-action="culture-review" data-id="${escAttr(c.id)}" data-testid="culture-review-${escAttr(c.id)}">${icon('edit', 14)} 상태 · 수정 지시</button>` : ''}
               ${editable ? `<button type="button" class="icon-btn sm" data-action="culture-edit" data-id="${escAttr(c.id)}" title="요청 수정" aria-label="${escAttr(c.title)} 수정" data-testid="culture-edit-${escAttr(c.id)}">${icon('edit', 15)}</button>
               <button type="button" class="icon-btn sm danger" data-action="culture-delete" data-id="${escAttr(c.id)}" title="삭제" aria-label="${escAttr(c.title)} 삭제" data-testid="culture-delete-${escAttr(c.id)}">${icon('trash', 15)}</button>` : ''}
             </div>
@@ -5536,10 +5673,127 @@ function renderCultureView() {
             <div><dt>요청자</dt><dd>${esc(c.requester_name)}</dd></div>
           </dl>
           <p class="culture-content">${esc(c.content)}</p>
-          ${hist.length ? `<div class="culture-history" data-testid="culture-history-${escAttr(c.id)}"><h4>${icon('megaphone', 13)} 수정 지시 · 처리 이력 <span class="count-badge">${hist.length}</span></h4><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(h.by)} · ${formatDateTime(h.at)}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
+          ${cultureReviewerLabel(c) ? `<p class="culture-reviewer-label" data-testid="culture-reviewer-${escAttr(c.id)}">${icon('shield', 12)} ${esc(cultureReviewerLabel(c))}</p>` : ''}
+          ${hist.length ? `<div class="culture-history" data-testid="culture-history-${escAttr(c.id)}"><h4>${icon('megaphone', 13)} 수정 지시 · 처리 이력 <span class="count-badge">${hist.length}</span></h4><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(historyByLabel(h))}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
         </article>`;
       }).join('') : '<p class="att-empty" data-testid="culture-empty">해당 상태의 협조 요청이 없습니다.</p>'}
     </div>
+  </div>`;
+}
+
+/* =========================================================
+   15-6. 승인 관리 (#/approvals) — 서무·권한 위임 담당 관리자 전용
+   - 룸 대여 승인/반려 + 문화부 협조 상태 변경·수정 지시를 한 곳에서 처리
+   ========================================================= */
+function renderApprovalRoomRow(b) {
+  const d = parseYmd(b.date);
+  return `
+  <div class="approval-row room-approval-row" data-testid="approval-room-${escAttr(b.id)}" data-status="${escAttr(b.status)}">
+    <div class="ap-row-main">
+      <div class="rb-text"><b>${esc(b.room_name)} · ${esc(b.date)}${d ? `(${CAL_DOW_KO[d.getDay()]})` : ''} ${esc(b.start_time)}~${esc(b.end_time)}</b>
+        <small>${esc(b.purpose)} · 신청자 ${esc(b.applicant_name)}${b.department ? ` · ${esc(b.department)}` : ''}${b.memo ? ` · ${esc(b.memo)}` : ''}</small></div>
+      ${roomBookingBadge(b.status)}
+    </div>
+    <div class="rb-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-action="room-approve" data-id="${escAttr(b.id)}" data-testid="approval-room-approve-${escAttr(b.id)}">${icon('check', 14)} 승인</button>
+      <button type="button" class="btn btn-danger-ghost btn-sm" data-action="room-reject" data-id="${escAttr(b.id)}" data-testid="approval-room-reject-${escAttr(b.id)}">${icon('x', 14)} 반려</button>
+    </div>
+  </div>`;
+}
+
+function renderApprovalRoomHistoryRow(b) {
+  const cls = ROOM_STATUS_CLASS[b.status] || 'pending';
+  const label = roomReviewLabel(b);
+  return `
+  <div class="approval-row approval-history-row status-${cls}" data-testid="approval-room-history-${escAttr(b.id)}" data-status="${escAttr(b.status)}">
+    <div class="ap-row-main">
+      <div class="rb-text"><b>${esc(b.room_name)} · ${esc(b.date)} ${esc(b.start_time)}~${esc(b.end_time)}</b>
+        <small>${esc(b.purpose)} · 신청자 ${esc(b.applicant_name)}${b.department ? ` · ${esc(b.department)}` : ''}</small></div>
+      ${roomBookingBadge(b.status)}
+    </div>
+    ${label ? `<p class="ap-reviewer-label" data-testid="approval-room-reviewer-${escAttr(b.id)}">${icon('shield', 12)} ${esc(label)}</p>` : ''}
+    ${b.status === '반려' && b.reject_reason ? `<p class="rb-reason">${icon('info', 12)} 반려 사유: ${esc(b.reject_reason)}</p>` : ''}
+  </div>`;
+}
+
+function renderApprovalCultureRow(c) {
+  const hist = Array.isArray(c.history) ? c.history : [];
+  const label = cultureReviewerLabel(c);
+  return `
+  <article class="approval-row culture-approval-row culture-${CULTURE_STATUS_CLASS[c.status] || 'requested'}" data-testid="approval-culture-${escAttr(c.id)}" data-status="${escAttr(c.status)}">
+    <div class="ap-row-main">
+      <div class="culture-title-row">${cultureStatusBadge(c.status)}<b>${esc(c.title)}</b></div>
+      <small class="ap-meta">${esc(c.desired_datetime)} · ${esc(c.place || '-')} · 요청자 ${esc(c.requester_name)}</small>
+      <p class="culture-content">${esc(c.content)}</p>
+    </div>
+    <div class="ap-row-actions">
+      <button type="button" class="btn btn-outline btn-sm" data-action="culture-review" data-id="${escAttr(c.id)}" data-testid="approval-culture-review-${escAttr(c.id)}">${icon('edit', 14)} 상태 · 수정 지시</button>
+    </div>
+    ${label ? `<p class="ap-reviewer-label" data-testid="approval-culture-reviewer-${escAttr(c.id)}">${icon('shield', 12)} ${esc(label)}</p>` : ''}
+    ${hist.length ? `<div class="culture-history compact" data-testid="approval-culture-history-${escAttr(c.id)}"><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(historyByLabel(h))}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
+  </article>`;
+}
+
+function renderApprovalsView() {
+  const me = state.me;
+  const canRooms = canManageRooms(me);
+  const canCulture = canManageCulture(me);
+  const counts = approvalPendingCounts();
+  const bookings = state.roomBookings || [];
+  const pendingRooms = bookings.filter(b => b.status === '대기')
+    .sort((a, b) => String(a.date + a.start_time).localeCompare(String(b.date + b.start_time)));
+  const histFilter = state.roomHistoryFilter || '';
+  const processed = bookings.filter(b => (b.status === '승인' || b.status === '반려') && (!histFilter || b.status === histFilter))
+    .sort((a, b) => String(b.reviewed_at || b.updated_at || '').localeCompare(String(a.reviewed_at || a.updated_at || '')));
+  const culture = state.cultureRequests || [];
+  const cFilter = state.cultureApprovalFilter || '';
+  const cultureShown = culture.filter(c => !cFilter || c.status === cFilter)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const culturePending = culture.filter(c => c.status === '요청' || c.status === '수정요청').length;
+  const roomSection = canRooms ? `
+    <section class="approval-section" data-testid="approval-room-section">
+      <div class="approval-section-head">
+        <h2>${icon('door', 17)} 룸 대여 승인 <span class="count-badge" data-testid="approval-room-pending-count">${pendingRooms.length}</span></h2>
+        <p>승인 대기 중인 룸 대여 신청을 승인하거나 사유를 남겨 반려합니다.</p>
+      </div>
+      ${pendingRooms.length ? `<div class="approval-list" data-testid="approval-room-pending-list">${pendingRooms.map(renderApprovalRoomRow).join('')}</div>` : '<p class="att-empty" data-testid="approval-room-empty">승인 대기 중인 룸 대여 신청이 없습니다.</p>'}
+      <div class="approval-history-head">
+        <h3>${icon('clock', 14)} 최근 처리 내역 <span class="count-badge" data-testid="approval-room-history-count">${processed.length}</span></h3>
+        <select class="approval-filter-select" data-testid="approval-room-history-filter" aria-label="처리 결과 필터">
+          <option value="" ${!histFilter ? 'selected' : ''}>전체</option>
+          <option value="승인" ${histFilter === '승인' ? 'selected' : ''}>승인</option>
+          <option value="반려" ${histFilter === '반려' ? 'selected' : ''}>반려</option>
+        </select>
+      </div>
+      ${processed.length ? `<div class="approval-list" data-testid="approval-room-history-list">${processed.map(renderApprovalRoomHistoryRow).join('')}</div>` : '<p class="att-empty" data-testid="approval-room-history-empty">해당하는 처리 내역이 없습니다.</p>'}
+    </section>` : '';
+  const cultureSection = canCulture ? `
+    <section class="approval-section" data-testid="approval-culture-section">
+      <div class="approval-section-head">
+        <h2>${icon('megaphone', 17)} 문화부 협조 승인/지시 <span class="count-badge" data-testid="approval-culture-pending-count">${culturePending}</span></h2>
+        <p>문화부 협조 요청의 상태를 바꾸고 추가 수정 지시사항을 남깁니다.</p>
+      </div>
+      <div class="culture-toolbar">
+        <div class="subtabs" role="tablist" aria-label="승인 관리 상태 필터">
+          <button type="button" class="subtab ${!cFilter ? 'active' : ''}" data-action="approval-culture-filter" data-status="" data-testid="approval-culture-filter-all">전체</button>
+          ${CULTURE_STATUSES.map(st => `<button type="button" class="subtab ${cFilter === st ? 'active' : ''}" data-action="approval-culture-filter" data-status="${escAttr(st)}" data-testid="approval-culture-filter-${escAttr(st)}">${esc(st)}</button>`).join('')}
+        </div>
+      </div>
+      ${cultureShown.length ? `<div class="approval-list" data-testid="approval-culture-list">${cultureShown.map(renderApprovalCultureRow).join('')}</div>` : '<p class="att-empty" data-testid="approval-culture-empty">해당 상태의 협조 요청이 없습니다.</p>'}
+    </section>` : '';
+  return `
+  <div class="page approvals-page" data-testid="approvals-view">
+    <div class="page-head">
+      <div>
+        <h1>승인 관리</h1>
+        <p>룸 대여 승인·반려와 문화부 협조 상태 변경·수정 지시를 한 곳에서 처리합니다. 처리한 인원의 이름과 직책이 함께 기록됩니다.</p>
+      </div>
+      <div class="stat-chips">
+        ${canRooms ? `<span class="stat-chip">${icon('door', 15)} 룸 승인 대기 <b>${counts.rooms}</b>건</span>` : ''}
+        ${canCulture ? `<span class="stat-chip">${icon('megaphone', 15)} 문화부 처리 대기 <b>${counts.culture}</b>건</span>` : ''}
+      </div>
+    </div>
+    ${roomSection}${cultureSection}
   </div>`;
 }
 
@@ -5574,7 +5828,7 @@ function openCultureReviewModal(id) {
   modalOpen(`
     <div class="modal-head"><h2>문화부 협조 상태 · 수정 지시</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <p class="modal-message"><b>${esc(c.title)}</b> · 요청자 ${esc(c.requester_name)} · 현재 상태 ${cultureStatusBadge(c.status)}</p>
-    ${hist.length ? `<div class="culture-history compact" data-testid="culture-review-history"><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(h.by)} · ${formatDateTime(h.at)}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
+    ${hist.length ? `<div class="culture-history compact" data-testid="culture-review-history"><ul>${hist.map(h => `<li><span class="culture-history-meta">${esc(historyByLabel(h))}</span><p>${esc(h.note)}</p></li>`).join('')}</ul></div>` : ''}
     <form class="modal-form" data-form="culture-review" data-id="${escAttr(c.id)}" data-testid="culture-review-form" novalidate>
       <div class="field"><label for="cul-review-status">상태 변경</label>
         <select id="cul-review-status" name="status" data-testid="culture-review-status">${CULTURE_STATUSES.map(st => `<option value="${escAttr(st)}" ${c.status === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select>
@@ -5766,12 +6020,16 @@ document.addEventListener('click', (e) => {
       case 'room-delete': handleRoomDelete(el.dataset.id); break;
       case 'room-approve': handleRoomApprove(el.dataset.id); break;
       case 'room-reject': openRoomRejectModal(el.dataset.id); break;
+      case 'room-booking-edit': handleRoomBookingEdit(el.dataset.id); break;
+      case 'room-booking-cancel': handleRoomBookingCancel(el.dataset.id); break;
+      case 'room-booking-edit-cancel': state.roomBookingEditId = null; render(); break;
       /* 문화부 협조 */
       case 'culture-new': openCultureModal(null); break;
       case 'culture-edit': openCultureModal(el.dataset.id); break;
       case 'culture-delete': handleCultureDelete(el.dataset.id); break;
       case 'culture-review': openCultureReviewModal(el.dataset.id); break;
       case 'culture-filter': state.cultureFilter = el.dataset.status || ''; render(); break;
+      case 'approval-culture-filter': state.cultureApprovalFilter = el.dataset.status || ''; render(); break;
       default: break;
     }
     return;
@@ -5863,6 +6121,9 @@ document.addEventListener('change', (e) => {
   }
   else if (t.id === 'room-date-input') {
     if (parseYmd(t.value)) { state.roomDate = t.value; render(); }
+  }
+  else if (t.getAttribute && t.getAttribute('data-testid') === 'approval-room-history-filter') {
+    state.roomHistoryFilter = t.value || ''; render();
   }
   else if (t.hasAttribute && t.hasAttribute('data-perm-staff')) {
     handleStaffPermToggle(t.getAttribute('data-perm-staff'), t.getAttribute('data-perm'), t.checked);

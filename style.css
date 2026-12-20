@@ -213,6 +213,7 @@ img{max-width:100%}
 }
 .topnav-item:hover{background:#f1f5f9;color:var(--ink)}
 .topnav-item.active{background:#eff6ff;color:#1d4ed8}
+.nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:10.5px;font-weight:800;line-height:1;box-shadow:0 2px 6px rgba(220,38,38,.3)}
 .topbar-right{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0}
 .mode-badge{
   display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;padding:5px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap;
@@ -221,6 +222,15 @@ img{max-width:100%}
 .mode-badge.sheet{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}
 .mode-badge:hover{filter:brightness(.97)}
 .user-chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 5px;border-radius:999px;background:#f8fafc;border:1px solid var(--line);min-width:0}
+@media (min-width:821px){
+  .topbar-right,.user-chip{flex:0 0 auto}
+}
+@media (max-width:1300px){
+  .topbar-inner{gap:10px}
+  .topnav{gap:0}
+  .topnav-item{padding:8px 6px;font-size:12.5px;gap:4px}
+  .brand-text small{display:none}
+}
 .user-chip-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
 .user-chip-text b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-chip-text .role-badge{font-size:10px;padding:0 6px;margin-top:2px;width:fit-content;max-width:130px;overflow:hidden;text-overflow:ellipsis}
@@ -294,6 +304,70 @@ img{max-width:100%}
 }
 .scope-chip:hover{border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
 .scope-chip b{background:#fff;border:1px solid var(--line);border-radius:999px;font-size:11.5px;padding:0 7px;color:#1d4ed8}
+
+/* ---------- 조직도 도형(노드 + 연결선) ---------- */
+.org-chart{align-items:center;gap:0;padding:6px 0 2px}
+.org-tier{
+  display:flex;flex-direction:column;align-items:center;gap:13px;width:100%;
+  background:none;border:0;border-radius:0;padding:0;box-shadow:none;
+}
+.org-tier .tier-rail{
+  display:inline-flex;align-items:center;gap:8px;padding:5px 13px 5px 6px;border-radius:999px;
+  background:#fff;border:1px solid var(--line);box-shadow:var(--shadow-sm);
+}
+.org-tier .tier-rail-text{display:flex;align-items:baseline;gap:6px}
+.org-tier .tier-rail-text small{margin-top:0}
+.org-tier .tier-step{width:26px;height:26px;font-size:12px;background:var(--tone-step,#1e3a8a);box-shadow:0 4px 10px rgba(30,64,175,.22)}
+.org-tier.tone-1{--tone-step:linear-gradient(135deg,#4c1d95,#8b5cf6);--tone-border:#a78bfa;--tone-bg:#f5f3ff;--tone-ink:#5b21b6}
+.org-tier.tone-2{--tone-step:linear-gradient(135deg,#1e3a8a,#3b82f6);--tone-border:#60a5fa;--tone-bg:#eff6ff;--tone-ink:#1d4ed8}
+.org-tier.tone-3{--tone-step:linear-gradient(135deg,#115e59,#2dd4bf);--tone-border:#2dd4bf;--tone-bg:#f0fdfa;--tone-ink:#0f766e}
+.org-tier.tone-4{--tone-step:linear-gradient(135deg,#92400e,#f59e0b);--tone-border:#fbbf24;--tone-bg:#fffbeb;--tone-ink:#92400e}
+.org-tier.tone-5{--tone-step:linear-gradient(135deg,#166534,#4ade80);--tone-border:#4ade80;--tone-bg:#f0fdf4;--tone-ink:#166534}
+.org-tier.tone-6{--tone-step:linear-gradient(135deg,#075985,#38bdf8);--tone-border:#38bdf8;--tone-bg:#f0f9ff;--tone-ink:#075985}
+.org-connector{
+  position:relative;width:2px;height:26px;flex:0 0 auto;
+  background:linear-gradient(180deg,#94a3b8,#cbd5e1);
+}
+.org-connector::after{
+  content:'';position:absolute;left:50%;bottom:0;width:8px;height:8px;
+  border-right:2px solid #64748b;border-bottom:2px solid #64748b;
+  transform:translate(-50%,-1px) rotate(45deg);
+}
+.org-branch{
+  position:relative;display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;
+  gap:24px;padding-top:16px;width:fit-content;max-width:100%;min-width:0;
+}
+.org-branch.single::before{
+  content:'';position:absolute;top:0;left:50%;width:2px;height:16px;background:#94a3b8;transform:translateX(-50%);
+}
+.org-branch.multi::before{
+  content:'';position:absolute;top:0;left:105px;right:105px;height:2px;background:#94a3b8;
+}
+.org-branch .tier-empty{padding:10px 4px}
+.person-card.org-node{
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:7px;
+  flex:0 0 210px;width:210px;min-width:0;max-width:210px;padding:12px 12px 10px;
+  border-radius:18px;border:2px solid var(--tone-border,#93c5fd);background:#fff;
+  box-shadow:0 5px 14px rgba(30,64,175,.08);
+}
+.person-card.org-node::before{
+  content:'';position:absolute;top:-18px;left:50%;width:2px;height:18px;background:#94a3b8;transform:translateX(-50%);
+}
+.org-branch.single .person-card.org-node::before{display:none}
+.person-card.org-node:hover{transform:translateY(-2px);border-color:var(--tone-ink,#2563eb);box-shadow:0 12px 24px rgba(30,64,175,.16)}
+.person-card.org-node .org-node-top{display:flex;align-items:center;gap:9px;min-width:0}
+.person-card.org-node .avatar{width:40px;height:40px;font-size:16px}
+.person-card.org-node .person-main{gap:2px}
+.person-card.org-node .person-name b{font-size:14px}
+.person-card.org-node .role-badge{align-self:flex-start;font-size:10.5px;padding:1px 8px}
+.person-card.org-node .person-scope{white-space:nowrap;font-size:11.5px;color:var(--muted)}
+.person-card.org-node .person-foot{min-height:18px}
+.person-card.org-node .person-count{font-size:11.5px;color:var(--tone-ink,#1d4ed8)}
+.person-card.org-node .chev{position:absolute;right:9px;bottom:9px;opacity:.55}
+.person-card.org-node.out-of-scope{background:#f8fafc;border-style:dashed;border-color:#cbd5e1;box-shadow:none}
+.person-card.org-node.is-me{background:var(--tone-bg,#f5f9ff);box-shadow:0 0 0 3px rgba(59,130,246,.16)}
+.student-summary-card.org-node-empty{flex:0 1 300px;max-width:300px;border:2px solid #38bdf8;border-radius:18px;background:#fff;box-shadow:0 5px 14px rgba(3,105,161,.1)}
+.org-chart .tier-students{background:none;border:0}
 
 /* =========================================================
    학생 목록
@@ -895,6 +969,16 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .tier-cards{gap:8px}
   .person-card{min-width:0;flex:1 1 100%;max-width:none}
   .student-summary-card{max-width:none;flex-basis:100%}
+  .org-tier{gap:10px;padding:0}
+  .org-tier .tier-rail{align-self:center}
+  .org-branch{flex-direction:column;align-items:stretch;width:100%;gap:14px;padding-top:14px}
+  .org-branch.multi::before{display:none}
+  .org-branch.single::before{height:14px}
+  .person-card.org-node{flex:1 1 auto;width:100%;max-width:none}
+  .person-card.org-node::before{display:none}
+  .org-branch.multi .person-card.org-node:not(:first-child)::before{display:block;top:-16px;height:16px}
+  .org-connector{height:20px}
+  .student-summary-card.org-node-empty{flex:1 1 auto;max-width:none}
   .bottomnav{
     display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);
     border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));justify-content:flex-start;gap:2px;overflow-x:auto;scrollbar-width:none;
@@ -1198,8 +1282,11 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 .rb-text b{font-size:12.5px;font-weight:800}
 .rb-text small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rb-reason{font-size:11.5px;color:#be123c;font-weight:600}
-.rb-review{font-size:10.5px;color:var(--muted)}
-.rb-actions{display:flex;gap:5px;justify-content:flex-end}
+.rb-review{font-size:10.5px;color:var(--muted);font-weight:700;display:inline-flex;align-items:center;gap:3px}
+.rb-actions{display:flex;gap:5px;justify-content:flex-end;flex-wrap:wrap}
+.room-time-hint{margin-top:8px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.room-booking-form select[data-step="10"]{font-variant-numeric:tabular-nums;font-weight:700}
+.culture-reviewer-label{margin-top:6px;font-size:11.5px;font-weight:700;color:#1d4ed8;display:inline-flex;align-items:center;gap:4px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:2px 9px;width:fit-content}
 .room-status-badge{display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;flex:0 0 auto}
 .room-status-badge.room-status-pending{background:#fef3c7;color:#b45309}
 .room-status-badge.room-status-approved{background:#dcfce7;color:#15803d}
@@ -1235,6 +1322,34 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 .culture-history p{font-size:12.5px;margin-top:1px}
 .culture-history.compact{margin:0 0 10px;max-height:150px;overflow:auto}
 
+/* ---------- 승인 관리 (#/approvals) ---------- */
+.approvals-page .approval-section{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:10px}
+.approval-section-head h2{font-size:16px;font-weight:800;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.approval-section-head p{font-size:12.5px;color:var(--muted);margin-top:3px}
+.approval-list{display:flex;flex-direction:column;gap:8px}
+.approval-row{background:var(--surface-soft);border:1px solid var(--line);border-radius:13px;padding:11px 13px;display:flex;flex-direction:column;gap:6px}
+.approval-row.room-approval-row{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;background:#fffbeb;border-color:#fde68a}
+.approval-row.room-approval-row .ap-row-main{flex:1 1 260px}
+.approval-row .ap-row-main{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.approval-row .ap-row-main .rb-text{width:100%}
+.approval-row .room-status-badge{align-self:flex-start}
+.approval-row.culture-approval-row{border-left:4px solid var(--line-strong)}
+.approval-row.culture-requested{border-left-color:#2563eb}
+.approval-row.culture-revision{border-left-color:#f59e0b}
+.approval-row.culture-progress{border-left-color:#4f46e5}
+.approval-row.culture-done{border-left-color:#16a34a}
+.approval-row .culture-title-row b{font-size:14px;font-weight:800}
+.approval-row .ap-meta{font-size:11.5px;color:var(--muted)}
+.approval-row .culture-content{font-size:12.5px}
+.ap-row-actions{display:flex;justify-content:flex-end}
+.ap-reviewer-label{font-size:11.5px;font-weight:700;color:#1d4ed8;display:inline-flex;align-items:center;gap:4px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:2px 9px;width:fit-content}
+.approval-history-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;padding-top:10px;border-top:1px dashed var(--line-strong)}
+.approval-history-head h3{font-size:13.5px;font-weight:800;display:flex;align-items:center;gap:5px}
+.approval-filter-select{height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;font-weight:700;background:#fff}
+.approval-history-row{background:#fff}
+.approval-history-row.status-approved{border-color:#bbf7d0}
+.approval-history-row.status-rejected{border-color:#fecdd3}
+
 /* ---------- 서무 인원·권한 (메뉴별 관리 권한 위임) ---------- */
 .staff-admin-row{flex-wrap:wrap}
 .staff-perms{flex:1 1 100%;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:6px;margin-top:1px}
@@ -1263,6 +1378,11 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .room-booking-form{grid-template-columns:1fr}
   .room-booking-form .room-memo-field{grid-column:auto}
   .room-cards{grid-template-columns:1fr}
+  .approvals-page .approval-section{padding:13px 12px}
+  .approval-row.room-approval-row{align-items:stretch}
+  .approval-row.room-approval-row .rb-actions{justify-content:flex-start}
+  .ap-row-actions .btn{width:100%}
+  .approval-history-head{align-items:flex-start}
   .culture-meta{grid-template-columns:1fr}
   .cal-nav-label{min-width:110px;font-size:14px}
 }
