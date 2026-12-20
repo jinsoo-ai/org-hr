@@ -124,8 +124,8 @@ var DEMO_STAFF = [
   ['M04', '최민수', '과장',   '',      '',       1003, 4, 0, 0],
   ['M05', '정하늘', '주교사', '1학년', '',       1004, 5, 0, 0],
   ['M06', '윤서연', '주교사', '2학년', '',       1005, 6, 0, 0],
-  ['M07', '한지민', '교사',   '',      '사랑부', 1006, 7, 0, 0],
-  ['M08', '오세훈', '교사',   '',      '소망부', 1007, 8, 0, 0]
+  ['M07', '한지민', '교사',   '1학년', '사랑부', 1006, 7, 0, 0],
+  ['M08', '오세훈', '교사',   '2학년', '소망부', 1007, 8, 0, 0]
 ];
 var DEMO_STUDENTS = [
   ['S01', '김하은', '1학년', '사랑부', '2013-04-12', '찬양동아리',     '',
@@ -1980,7 +1980,9 @@ function apiSaveStaff_(body) {
   } else if (role === '교사') {
     if (!department) fail_('bad_request', '교사는 담당 부서를 선택해 주세요.');
     if (config.departments.indexOf(department) < 0) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
-    grade = '';
+    /* 교사의 grade는 조직도 학년(주교사) 산하 브랜치 소속(선택). 권한 범위는 기존처럼 department 기준 */
+    if (grade && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
+    if (!grade) grade = '';
   } else {
     grade = '';
     department = '';

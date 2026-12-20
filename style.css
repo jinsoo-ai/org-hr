@@ -366,6 +366,44 @@ img{max-width:100%}
 .person-card.org-node .chev{position:absolute;right:9px;bottom:9px;opacity:.55}
 .person-card.org-node.out-of-scope{background:#f8fafc;border-style:dashed;border-color:#cbd5e1;box-shadow:none}
 .person-card.org-node.is-me{background:var(--tone-bg,#f5f9ff);box-shadow:0 0 0 3px rgba(59,130,246,.16)}
+/* 학년 브랜치 안에서는 노드 색조를 직책(주교사=4단계 앰버, 교사=5단계 그린)으로 직접 지정 */
+.person-card.org-node.role-lead{--tone-step:linear-gradient(135deg,#92400e,#f59e0b);--tone-border:#fbbf24;--tone-bg:#fffbeb;--tone-ink:#92400e}
+.person-card.org-node.role-teacher{--tone-step:linear-gradient(135deg,#166534,#4ade80);--tone-border:#4ade80;--tone-bg:#f0fdf4;--tone-ink:#166534}
+
+/* ---------- 학년(주교사)별 산하 교사 브랜치 (과장 아래 좌우 분기) ---------- */
+.grade-branches{
+  position:relative;display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;
+  gap:22px 28px;padding:2px 16px 0;width:100%;max-width:100%;min-width:0;
+}
+.grade-branch{
+  position:relative;display:flex;flex-direction:column;align-items:center;
+  flex:0 1 240px;min-width:220px;max-width:260px;padding-top:20px;
+}
+/* 위쪽 가로 가지선: 연결된 학년 브랜치가 좌우로 이어진다 */
+.grade-branch::before{content:'';position:absolute;top:0;left:-14px;right:-14px;height:2px;background:#94a3b8}
+.grade-branch:first-child::before{left:50%}
+.grade-branch:last-child::before{right:50%}
+.grade-branches.single .grade-branch::before{display:none}
+/* 가로 가지선에서 학년 머리로 내려오는 세로선 */
+.grade-branch::after{content:'';position:absolute;top:0;left:50%;width:2px;height:20px;background:#94a3b8;transform:translateX(-50%)}
+.grade-branch-head{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;white-space:nowrap;max-width:100%;
+  border:1.5px solid #fbbf24;background:#fffbeb;color:#92400e;box-shadow:0 3px 8px rgba(146,64,14,.1);
+}
+.grade-branch-name{font-size:13px;font-weight:800;letter-spacing:-.01em}
+.grade-branch-counts{font-size:10.5px;font-weight:700;color:#b45309;opacity:.85}
+.grade-branch[data-grade=""] .grade-branch-head{border-color:#cbd5e1;background:#f8fafc;color:#475569}
+.grade-branch[data-grade=""] .grade-branch-counts{color:#64748b}
+.grade-branch-link{width:2px;height:16px;background:#94a3b8;flex:0 0 auto}
+.grade-branch-leads,.grade-branch-teachers{display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0}
+.grade-branch .person-card.org-node{flex:0 0 auto;width:210px;max-width:100%}
+.grade-branch .person-card.org-node::before{display:none}
+.grade-branch .person-card.org-node .person-scope{white-space:normal;line-height:1.3}
+.org-placeholder{
+  display:flex;align-items:center;justify-content:center;gap:6px;width:210px;max-width:100%;min-height:54px;padding:10px 12px;
+  border:2px dashed #cbd5e1;border-radius:18px;background:#f8fafc;color:var(--muted);font-size:12px;font-weight:700;text-align:center;
+}
+.grade-branches-empty{font-size:13px;color:var(--muted);padding:14px 4px;text-align:center;width:100%}
 .student-summary-card.org-node-empty{flex:0 1 300px;max-width:300px;border:2px solid #38bdf8;border-radius:18px;background:#fff;box-shadow:0 5px 14px rgba(3,105,161,.1)}
 .org-chart .tier-students{background:none;border:0}
 
@@ -979,6 +1017,13 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .org-branch.multi .person-card.org-node:not(:first-child)::before{display:block;top:-16px;height:16px}
   .org-connector{height:20px}
   .student-summary-card.org-node-empty{flex:1 1 auto;max-width:none}
+  /* 학년별 브랜치: 모바일에서는 위아래로 차례로 쌓고 세로선으로 이어 준다 */
+  .grade-branches{flex-direction:column;align-items:stretch;gap:0;padding:0;width:100%}
+  .grade-branch{flex:1 1 auto;width:100%;min-width:0;max-width:none;padding-top:16px}
+  .grade-branch::before{display:none}
+  .grade-branch::after{height:16px}
+  .grade-branch .person-card.org-node{width:100%;max-width:none}
+  .grade-branch .org-placeholder{width:100%;max-width:none}
   .bottomnav{
     display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);
     border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));justify-content:flex-start;gap:2px;overflow-x:auto;scrollbar-width:none;
