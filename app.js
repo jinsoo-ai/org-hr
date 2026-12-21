@@ -10,11 +10,26 @@
 /* =========================================================
    1. 상수 · 아이콘
    ========================================================= */
-const ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장', '주교사', '교사'];
-const MANAGER_ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장'];
-const ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '교육과장': 3, '심방과장': 3, '문화과장': 3, '주교사': 4, '교사': 5 };
-const ROLE_CLASS = { '부장': 'head', '총무': 'general', '서무': 'admin', '과장': 'manager', '교육과장': 'manager', '심방과장': 'manager', '문화과장': 'manager', '주교사': 'lead', '교사': 'teacher' };
-const DIVISION_ROLES = ['교육과장', '심방과장', '문화과장'];
+/* =========================================================
+   직책 정의 — config_org의 role_defs로 서무가 이름 변경·추가·삭제할 수 있다.
+   한 직책: { id, name, tier, style, is_admin }
+   tier 1 부장급(전체) / 2 총무·서무급(전체, is_admin=관리자) / 3 과장급(전체) /
+        4 주교사급(담당 학년 전체) / 5 교사급(담당 학년+부서)
+   ========================================================= */
+const DEFAULT_ROLE_DEFS = [
+  { id: 'head', name: '부장', tier: 1, style: 'head', is_admin: false },
+  { id: 'general', name: '총무', tier: 2, style: 'general', is_admin: false },
+  { id: 'admin', name: '서무', tier: 2, style: 'admin', is_admin: true },
+  { id: 'manager', name: '과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'edu', name: '교육과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'counsel', name: '상담과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'culture', name: '문화과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'lead', name: '주교사', tier: 4, style: 'lead', is_admin: false },
+  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false }
+];
+const ROLE_TIER_STYLES = { 1: 'head', 2: 'general', 3: 'manager', 4: 'lead', 5: 'teacher' };
+const ROLE_TIER_LABELS = { 1: '부장급', 2: '총무 · 서무급', 3: '과장급', 4: '주교사급', 5: '교사급' };
+const ROLE_TIER_DESCS = { 1: '조직 총괄', 2: '행정 · 주 관리', 3: '과장급 직책' };
 
 const INTERNAL_ITEMS = [
   { key: 'in_teacher',  label: '교사에 대한 마음',              lines: ['교사에 대한', '마음'] },
@@ -36,12 +51,8 @@ const EXTERNAL_ITEMS = [
 ];
 const ALL_ITEMS = INTERNAL_ITEMS.concat(EXTERNAL_ITEMS);
 
-const TIERS = [
-  { step: 1, title: '부장',       roles: ['부장'],         desc: '조직 총괄' },
-  { step: 2, title: '총무 · 서무', roles: ['총무', '서무'], desc: '행정 · 주 관리' },
-  { step: 3, title: '과장',       roles: ['과장', '교육과장', '심방과장', '문화과장'], desc: '교육 · 심방 · 문화과장' }
-];
-/* 4·5단계(주교사 → 교사)는 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기한다 */
+/* 1~3단계(부장·총무/서무·과장급) 상단 티어는 role_defs에서 동적으로 만든다 (roleTiers()).
+ * 4·5단계(주교사 → 교사)는 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기한다 */
 
 const STORE_KEYS = {
   sheetUrl: 'org_hr_sheet_url_v1',
@@ -51,7 +62,7 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 2;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
+const DEMO_SEED_VERSION = 3;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
@@ -200,7 +211,18 @@ function defaultPlacementState() {
 
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
-  "seedVersion": 2,
+  "seedVersion": 3,
+  "role_defs": [
+    { "id": "head", "name": "부장", "tier": 1, "style": "head", "is_admin": false },
+    { "id": "general", "name": "총무", "tier": 2, "style": "general", "is_admin": false },
+    { "id": "admin", "name": "서무", "tier": 2, "style": "admin", "is_admin": true },
+    { "id": "manager", "name": "과장", "tier": 3, "style": "manager", "is_admin": false },
+    { "id": "edu", "name": "교육과장", "tier": 3, "style": "manager", "is_admin": false },
+    { "id": "counsel", "name": "상담과장", "tier": 3, "style": "manager", "is_admin": false },
+    { "id": "culture", "name": "문화과장", "tier": 3, "style": "manager", "is_admin": false },
+    { "id": "lead", "name": "주교사", "tier": 4, "style": "lead", "is_admin": false },
+    { "id": "teacher", "name": "교사", "tier": 5, "style": "teacher", "is_admin": false }
+  ],
   "grades": [
     "중1",
     "중2",
@@ -343,7 +365,7 @@ const DEMO_SEED = {
     {
       "id": "M09",
       "name": "박지훈",
-      "role": "심방과장",
+      "role": "상담과장",
       "grade": "",
       "department": "",
       "pin": "1008",
@@ -4019,13 +4041,80 @@ function formatDateTime(iso) {
   return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function roleClass(role) { return ROLE_CLASS[role] || 'teacher'; }
-function isManagerRole(role) { return MANAGER_ROLES.includes(role); }
+/* ---------- 동적 직책(role_defs) 공용 헬퍼 ---------- */
+let __roleDefsOverride = null;
+function roleStyleForTier(tier) { return ROLE_TIER_STYLES[Number(tier)] || 'teacher'; }
+function normalizeRoleDefs(list) {
+  const src = Array.isArray(list) && list.length ? list : DEFAULT_ROLE_DEFS;
+  const out = [];
+  src.forEach((r, i) => {
+    if (!r || typeof r !== 'object') return;
+    const name = String(r.name || '').trim();
+    if (!name) return;
+    if (out.some(x => x.name === name)) return;
+    let tier = Math.round(Number(r.tier));
+    if (!Number.isFinite(tier) || tier < 1 || tier > 5) tier = 5;
+    const id = String(r.id || '').trim() || `role_${i + 1}`;
+    const style = String(r.style || '').trim() || roleStyleForTier(tier);
+    out.push({ id, name, tier, style, is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1 });
+  });
+  if (!out.length) return DEFAULT_ROLE_DEFS.map(r => ({ ...r }));
+  return out;
+}
+function activeRoleDefs() {
+  if (__roleDefsOverride) return __roleDefsOverride;
+  const rd = state.org && state.org.role_defs;
+  return Array.isArray(rd) && rd.length ? rd : DEFAULT_ROLE_DEFS;
+}
+function roleDefs() { return activeRoleDefs(); }
+function roleDefsSorted(defs) {
+  const list = (defs || roleDefs()).slice();
+  const idx = new Map(list.map((d, i) => [d.id || d.name, i]));
+  return list.sort((a, b) => (Number(a.tier) || 5) - (Number(b.tier) || 5) || ((idx.get(a.id || a.name) || 0) - (idx.get(b.id || b.name) || 0)));
+}
+function roleNames(defs) { return roleDefsSorted(defs).map(d => d.name); }
+function findRoleDefExact(role, defs) {
+  const n = String(role || '').trim();
+  if (!n) return null;
+  const list = defs || roleDefs();
+  return list.find(d => d.name === n || d.id === n) || null;
+}
+function roleDefOf(role, defs) {
+  const n = String(role || '').trim();
+  if (!n) return null;
+  const list = defs || roleDefs();
+  const d = findRoleDefExact(n, list);
+  if (d) return d;
+  if (n === '심방과장') return list.find(x => x.id === 'counsel' || x.name === '상담과장') || null;
+  return null;
+}
+function roleTierOf(role, defs) { const d = roleDefOf(role, defs); return d ? Number(d.tier) || 9 : 9; }
+function roleClass(role, defs) {
+  const d = roleDefOf(role, defs);
+  if (d) return d.style || roleStyleForTier(d.tier);
+  return (!defs && __roleDefsOverride) ? (__roleDefsOverride.find(x => x.name === role) || {}).style || 'teacher' : 'teacher';
+}
+function isManagerRole(role, defs) { const d = roleDefOf(role, defs); return !!d && Number(d.tier) <= 3; }
 function isManagerUp(staff) { return !!staff && isManagerRole(staff.role); }
-function isAdmin(staff) { return !!staff && staff.role === '서무'; }
-/* 메뉴별 관리 권한 위임 — 서무는 기본 보유, 그 외는 서무가 부여한 플래그로 결정 */
-function canManageRooms(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_rooms === true); }
-function canManageCulture(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_culture === true); }
+function isAdminRole(role, defs) { const d = roleDefOf(role, defs); return !!d && d.is_admin === true; }
+function isAdmin(staff) { return !!staff && isAdminRole(staff.role); }
+function isLeadTeacherRole(role, defs) { const d = roleDefOf(role, defs); return !!d && Number(d.tier) === 4; }
+function isTeacherRole(role, defs) { const d = roleDefOf(role, defs); return !!d && Number(d.tier) === 5; }
+function roleTierLabel(tier) { return ROLE_TIER_LABELS[Number(tier)] || `${tier}단계`; }
+function roleTiers() {
+  const defs = roleDefsSorted();
+  const namesOf = t => defs.filter(d => Number(d.tier) === t).map(d => d.name);
+  const fallback = { 1: '부장', 2: '총무 · 서무', 3: '과장' };
+  return [1, 2, 3].map(step => {
+    const roles = namesOf(step);
+    const title = roles.join(' · ') || fallback[step];
+    const desc = step === 3 ? (roles.join(' · ') || ROLE_TIER_DESCS[3]) : ROLE_TIER_DESCS[step];
+    return { step, tier: step, title, roles, desc };
+  });
+}
+/* 메뉴별 관리 권한 위임 — 관리자(is_admin) 직책은 기본 보유, 그 외는 서무가 부여한 플래그로 결정 */
+function canManageRooms(staff) { return !!staff && (isAdminRole(staff.role) || staff.can_manage_rooms === true); }
+function canManageCulture(staff) { return !!staff && (isAdminRole(staff.role) || staff.can_manage_culture === true); }
 function canDeleteStudents(staff) { return isManagerUp(staff); }
 /* 승인 관리 전용 탭: 서무 또는 룸/문화부 관리 권한을 하나 이상 위임받은 담당 관리자 */
 function canAccessApprovals(staff) { return canManageRooms(staff) || canManageCulture(staff); }
@@ -4077,19 +4166,19 @@ function teacherScopeMatches(staff, grade, department) {
 function canViewStudent(staff, s) {
   if (!staff || !s) return false;
   if (isManagerUp(staff)) return true;
-  if (staff.role === '주교사') return !!staff.grade && s.grade === staff.grade;
-  if (staff.role === '교사') return teacherScopeMatches(staff, s.grade, s.department);
+  if (isLeadTeacherRole(staff.role)) return !!staff.grade && s.grade === staff.grade;
+  if (isTeacherRole(staff.role)) return teacherScopeMatches(staff, s.grade, s.department);
   return false;
 }
 
-function sortStaff(a, b) {
-  return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
+function sortStaff(a, b, defs) {
+  return roleTierOf(a.role, defs) - roleTierOf(b.role, defs) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
 }
 
 function staffScopeInfo(s) {
   if (isManagerRole(s.role)) return { scope: '전체 학생 열람·관리', type: 'all', value: '' };
-  if (s.role === '주교사') return { scope: s.grade ? `${s.grade} 담당` : '담당 학년 미지정', type: 'grade', value: s.grade || '' };
-  if (s.role === '교사') {
+  if (isLeadTeacherRole(s.role)) return { scope: s.grade ? `${s.grade} 담당` : '담당 학년 미지정', type: 'grade', value: s.grade || '' };
+  if (isTeacherRole(s.role)) {
     const base = s.department ? `${s.department} 담당` : '담당 부서 미지정';
     return { scope: s.grade && s.department ? `${s.grade} ${s.department} 담당` : (s.grade ? `${s.grade} ${base}` : base), type: 'dept', value: s.department || '', grade: s.grade || '' };
   }
@@ -4101,8 +4190,8 @@ function isStaffInViewerScope(me, staff) {
   if (staff.id === me.id) return true;
   if (isManagerUp(me)) return true;
   /* 주교사는 자기 학년의 주교사·교사(산하 교사 브랜치)를 같은 범위로 본다 */
-  if (me.role === '주교사') return !!me.grade && (staff.role === '주교사' || staff.role === '교사') && staff.grade === me.grade;
-  if (me.role === '교사') return staff.role === '교사' && staff.department === me.department && (!me.grade || staff.grade === me.grade);
+  if (isLeadTeacherRole(me.role)) return !!me.grade && (isLeadTeacherRole(staff.role) || isTeacherRole(staff.role)) && staff.grade === me.grade;
+  if (isTeacherRole(me.role)) return isTeacherRole(staff.role) && staff.department === me.department && (!me.grade || staff.grade === me.grade);
   return false;
 }
 
@@ -4145,7 +4234,7 @@ const state = {
   mode: 'demo',
   token: null,
   me: null,
-  org: { grades: [], departments: [], grade_departments: {} },
+  org: { grades: [], departments: [], grade_departments: {}, role_defs: DEFAULT_ROLE_DEFS.map(r => ({ ...r })) },
   staff: [],
   students: [],
   attendance: [],
@@ -4229,7 +4318,7 @@ function normalizeOrgObject(org) {
     list.forEach(d => { if (!union.includes(d)) union.push(d); });
   });
   legacy.forEach(d => { if (!union.includes(d)) union.push(d); });
-  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd };
+  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd, role_defs: normalizeRoleDefs(o.role_defs) };
 }
 function normalizeOrg(org) { return normalizeOrgObject(org); }
 function gradeDepts(grade) {
@@ -4369,16 +4458,16 @@ function attRecordDept(rec) { return rec.department || (studentById(rec.student_
 function recordMatchesScope(staff, rec) {
   if (!staff) return false;
   if (isManagerRole(staff.role)) return true;
-  if (staff.role === '주교사') return !!staff.grade && rec.grade === staff.grade;
-  if (staff.role === '교사') return teacherScopeMatches(staff, rec.grade, rec.department);
+  if (isLeadTeacherRole(staff.role)) return !!staff.grade && rec.grade === staff.grade;
+  if (isTeacherRole(staff.role)) return teacherScopeMatches(staff, rec.grade, rec.department);
   return false;
 }
 /* 특정 구성원의 담당 범위에 속하는 출결 기록 — 현재 학생이 아니라 기록 스냅샷 기준 */
 function attScopeRecords(staff) {
   if (!staff) return [];
   if (isManagerRole(staff.role)) return state.attendance.slice();
-  if (staff.role === '주교사') return state.attendance.filter(r => !!staff.grade && attRecordGrade(r) === staff.grade);
-  if (staff.role === '교사') return state.attendance.filter(r => teacherScopeMatches(staff, attRecordGrade(r), attRecordDept(r)));
+  if (isLeadTeacherRole(staff.role)) return state.attendance.filter(r => !!staff.grade && attRecordGrade(r) === staff.grade);
+  if (isTeacherRole(staff.role)) return state.attendance.filter(r => teacherScopeMatches(staff, attRecordGrade(r), attRecordDept(r)));
   return [];
 }
 function attRecordsByStudent(studentId) {
@@ -4399,8 +4488,8 @@ function attViewerScopeStudents() {
   return state.students.filter(s => {
     if (!canViewStudent(me, s)) return false;
     if (isManagerUp(me)) return true;
-    if (me.role === '주교사') return !!me.grade && s.grade === me.grade;
-    if (me.role === '교사') return teacherScopeMatches(me, s.grade, s.department);
+    if (isLeadTeacherRole(me.role)) return !!me.grade && s.grade === me.grade;
+    if (isTeacherRole(me.role)) return teacherScopeMatches(me, s.grade, s.department);
     return false;
   });
 }
@@ -4448,13 +4537,13 @@ function attDefaultSelection() {
 function canViewDeptProfile(me, name) {
   if (!me || !name) return false;
   if (isManagerUp(me)) return state.org.departments.includes(name) || state.students.some(s => s.department === name);
-  if (me.role === '교사') return name === me.department;
+  if (isTeacherRole(me.role)) return name === me.department;
   return false;
 }
 function canViewGradeProfile(me, name) {
   if (!me || !name) return false;
   if (isManagerUp(me)) return state.org.grades.includes(name) || state.students.some(s => s.grade === name);
-  if (me.role === '주교사') return name === me.grade;
+  if (isLeadTeacherRole(me.role)) return name === me.grade;
   return false;
 }
 
@@ -4576,17 +4665,17 @@ function calendarEventVisibleFor(me, ev, students, staffList) {
   const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
   const byId = {};
   (students || []).forEach(s => { byId[s.id] = s; });
-  if (me.role === '주교사') {
+  if (isLeadTeacherRole(me.role)) {
     if (me.grade && ids.some(id => byId[id] && byId[id].grade === me.grade)) return true;
     const teacher = (staffList || []).find(x => x.id === ev.teacher_id);
-    if (teacher && teacher.role === '주교사' && teacher.grade === me.grade) return true;
-    if (teacher && teacher.role === '교사' && teacher.department) {
+    if (teacher && isLeadTeacherRole(teacher.role) && teacher.grade === me.grade) return true;
+    if (teacher && isTeacherRole(teacher.role) && teacher.department) {
       if (teacher.grade && teacher.grade !== me.grade) return false;
       return (students || []).some(s => s.grade === me.grade && s.department === teacher.department);
     }
     return false;
   }
-  if (me.role === '교사') {
+  if (isTeacherRole(me.role)) {
     return !!me.department && ids.some(id => byId[id] && teacherScopeMatches(me, byId[id].grade, byId[id].department));
   }
   return false;
@@ -4645,7 +4734,7 @@ function shiftCalAnchor(delta) {
 function buildWeeklyReportData(events, weekStart, weekEnd, me) {
   const inWeek = (events || []).filter(ev => ev.status === CAL_STATUS_DONE && CAL_REPORT_TYPES.includes(ev.type) && ev.date >= weekStart && ev.date <= weekEnd);
   /* 교사는 본인 활동만, 주교사는 자기 학년 범위(이미 조회 범위로 걸러진 목록), 과장 이상·서무는 전체 */
-  const scoped = (me && !isManagerUp(me) && me.role === '교사') ? inWeek.filter(ev => ev.teacher_id === me.id) : inWeek;
+  const scoped = (me && !isManagerUp(me) && isTeacherRole(me.role)) ? inWeek.filter(ev => ev.teacher_id === me.id) : inWeek;
   const byType = {}; CAL_REPORT_TYPES.forEach(t => { byType[t] = 0; });
   const byStudent = {}, byTeacher = {};
   scoped.forEach(ev => {
@@ -4910,14 +4999,17 @@ const DemoStore = {
     if (invalid || d.seedVersion !== DEMO_SEED_VERSION) {
       d = deepClone(DEMO_SEED);
       d.seedVersion = DEMO_SEED_VERSION;
+      d.role_defs = normalizeRoleDefs(d.role_defs);
       (d.staff || []).forEach(s => {
-        if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
-        if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
+        if (s.can_manage_rooms === undefined) s.can_manage_rooms = isAdminRole(s.role, d.role_defs);
+        if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
       });
       this._data = d;
+      if (state && state.org) state.org.role_defs = d.role_defs;
       this.save();
       return d;
     }
+    d.role_defs = normalizeRoleDefs(d.role_defs);
     /* 기존 저장 데이터(출결·아카이브 추가 전)에는 샘플을 채워 넣어 마이그레이션 */
     if (!Array.isArray(d.attendance)) d.attendance = deepClone(DEMO_SEED.attendance);
     if (!Array.isArray(d.archives)) d.archives = deepClone(DEMO_SEED.archives || []);
@@ -4930,22 +5022,24 @@ const DemoStore = {
     if (!Array.isArray(d.cultureRequests)) d.cultureRequests = deepClone(DEMO_SEED.cultureRequests || []);
     if (!Array.isArray(d.stageChecks)) d.stageChecks = deepClone(DEMO_SEED.stageChecks || []);
     (d.staff || []).forEach(s => {
-      if (s.can_manage_rooms === undefined) s.can_manage_rooms = s.role === '서무';
-      if (s.can_manage_culture === undefined) s.can_manage_culture = s.role === '서무';
+      if (s.can_manage_rooms === undefined) s.can_manage_rooms = isAdminRole(s.role, d.role_defs);
+      if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
     });
     /* 학년별 부서 마이그레이션 — grade_departments가 없으면 기존 departments를 학년마다 복사해 채운다 */
     const norm = normalizeOrgObject(d);
     d.departments = norm.departments;
     d.grade_departments = norm.grade_departments;
+    d.role_defs = norm.role_defs;
     this._data = d;
+    if (state && state.org) state.org.role_defs = d.role_defs;
     return d;
   },
   save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
-  reset() { this._data = deepClone(DEMO_SEED); this._data.seedVersion = DEMO_SEED_VERSION; this.save(); },
+  reset() { this._data = deepClone(DEMO_SEED); this._data.seedVersion = DEMO_SEED_VERSION; this._data.role_defs = normalizeRoleDefs(this._data.role_defs); this.save(); if (state && state.org) state.org.role_defs = this._data.role_defs; },
   _publicStaff(s) {
     return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
-      can_manage_rooms: s.role === '서무' || s.can_manage_rooms === true,
-      can_manage_culture: s.role === '서무' || s.can_manage_culture === true };
+      can_manage_rooms: isAdminRole(s.role) || s.can_manage_rooms === true,
+      can_manage_culture: isAdminRole(s.role) || s.can_manage_culture === true };
   },
   _meFromToken(token) {
     if (!token || !String(token).startsWith('demo:')) fail('unauthorized', '로그인이 필요합니다.');
@@ -4997,8 +5091,8 @@ const DemoStore = {
       ok: true,
       token,
       me: this._publicStaff(me),
-      org: { grades: [...d.grades], departments: [...d.departments], grade_departments: deepClone(d.grade_departments || {}) },
-      staff: d.staff.map(s => this._publicStaff(s)).sort(sortStaff),
+      org: { grades: [...d.grades], departments: [...d.departments], grade_departments: deepClone(d.grade_departments || {}), role_defs: deepClone(d.role_defs || DEFAULT_ROLE_DEFS) },
+      staff: d.staff.map(s => this._publicStaff(s)).sort((a, b) => sortStaff(a, b, d.role_defs)),
       students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
       attendance: this._visibleAttendance(me, d),
       archives: this._visibleArchives(me, d),
@@ -5009,7 +5103,7 @@ const DemoStore = {
       roomBookings: deepClone(d.roomBookings || []).sort((a, b) => String(a.date + a.start_time).localeCompare(String(b.date + b.start_time))),
       cultureRequests: deepClone(d.cultureRequests || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
     };
-    if (me.role === '서무') out.scheduledPlacements = this._visibleScheduled(d);
+    if (isAdminRole(me.role, d.role_defs)) out.scheduledPlacements = this._visibleScheduled(d);
     return out;
   },
   _visibleScheduled(d) {
@@ -5032,7 +5126,7 @@ const DemoStore = {
   },
   async updateGatePassword(token, newPassword) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '웹 입장 비밀번호는 서무만 변경할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '웹 입장 비밀번호는 서무만 변경할 수 있습니다.');
     const pw = String(newPassword === null || newPassword === undefined ? '' : newPassword).trim();
     if (pw.length < GATE_PASSWORD_MIN || pw.length > GATE_PASSWORD_MAX) fail('bad_request', `입장 비밀번호는 ${GATE_PASSWORD_MIN}~${GATE_PASSWORD_MAX}자로 입력해 주세요.`);
     if (pw === this.gatePassword()) fail('same_password', '현재 입장 비밀번호와 다른 새 비밀번호를 입력해 주세요.');
@@ -5090,11 +5184,11 @@ const DemoStore = {
     if (id && !existing) fail('not_found', '학생 정보를 찾을 수 없습니다.');
     if (existing && !canViewStudent(me, existing)) fail('forbidden', '이 학생에 대한 접근 권한이 없습니다.');
     const raw = { ...input };
-    if (me.role === '주교사') {
+    if (isLeadTeacherRole(me.role)) {
       if (!String(raw.grade || '').trim()) raw.grade = me.grade;
       if (String(raw.grade).trim() !== me.grade) fail('forbidden', '주교사는 자기 학년 학생만 저장할 수 있습니다.');
     }
-    if (me.role === '교사') {
+    if (isTeacherRole(me.role)) {
       if (!String(raw.department || '').trim()) raw.department = me.department;
       if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
       if (me.grade) {
@@ -5142,7 +5236,7 @@ const DemoStore = {
   },
   async orgConfig(token, op, type, name, newName, grade) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '학년·부서 관리는 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '학년·부서 관리는 서무만 할 수 있습니다.');
     if (type !== 'grade' && type !== 'department') fail('bad_request', 'type이 올바르지 않습니다.');
     const d = this.load();
     const nm = String(name || '').trim();
@@ -5215,7 +5309,7 @@ const DemoStore = {
         if (!scoped) (d.roomBookings || []).forEach(b => { if (b.department === nm) b.department = nn; });
         /* 레거시(grade가 빈 값) 교사·학생은 이 학년 소속 부서로 귀속해 소속이 끊기지 않게 한다 */
         if (scoped) {
-          d.staff.forEach(m => { if (m.role === '교사' && !String(m.grade || '').trim() && m.department === nn) m.grade = gr; });
+          d.staff.forEach(m => { if (isTeacherRole(m.role) && !String(m.grade || '').trim() && m.department === nn) m.grade = gr; });
           d.students.forEach(s => { if (!String(s.grade || '').trim() && s.department === nn) s.grade = gr; });
         }
       } else if (op === 'delete') {
@@ -5232,6 +5326,71 @@ const DemoStore = {
     const norm = normalizeOrgObject(d);
     d.departments = norm.departments;
     d.grade_departments = norm.grade_departments;
+    this.save();
+    return this._payload(me, token);
+  },
+  /* ---------- 직책 관리 (서무 전용) ---------- */
+  _cascadeRoleRename(oldName, newName) {
+    const d = this.load();
+    d.staff.forEach(s => { if (s.role === oldName) s.role = newName; });
+    const roleKeys = ['reviewed_by_role', 'requester_role', 'decided_by_role', 'applicant_role'];
+    const fix = obj => { if (!obj) return; roleKeys.forEach(k => { if (obj[k] === oldName) obj[k] = newName; }); };
+    (d.roomBookings || []).forEach(fix);
+    (d.cultureRequests || []).forEach(c => {
+      fix(c);
+      if (Array.isArray(c.history)) c.history.forEach(h => fix(h));
+      if (Array.isArray(c.history)) c.history.forEach(h => { if (h && h.by_role === oldName) h.by_role = newName; });
+    });
+  },
+  async renameRole(token, name, newName) {
+    const me = this._meFromToken(token);
+    if (!isAdmin(me)) fail('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const nm = String(name || '').trim();
+    const nn = String(newName || '').trim();
+    if (!nm) fail('bad_request', '변경할 직책을 지정해 주세요.');
+    if (!nn) fail('bad_request', '새 직책 이름을 입력해 주세요.');
+    if (nn.length > 30) fail('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
+    const defs = d.role_defs;
+    const idx = defs.findIndex(r => r.name === nm || r.id === nm);
+    if (idx < 0) fail('not_found', `'${nm}' 직책을 찾을 수 없습니다.`);
+    const cur = defs[idx].name;
+    if (cur === nn) { const sameMe = d.staff.find(s => s.id === me.id) || me; return this._payload(sameMe, token); }
+    if (defs.some(r => r.name === nn)) fail('duplicate', `'${nn}' 직책은(는) 이미 있습니다.`);
+    defs[idx] = { ...defs[idx], name: nn };
+    this._cascadeRoleRename(cur, nn);
+    this.save();
+    const freshMe = d.staff.find(s => s.id === me.id) || me;
+    return this._payload(freshMe, token);
+  },
+  async addRole(token, name, tier) {
+    const me = this._meFromToken(token);
+    if (!isAdmin(me)) fail('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const nm = String(name || '').trim();
+    const t = Math.round(Number(tier));
+    if (!nm) fail('bad_request', '직책 이름을 입력해 주세요.');
+    if (nm.length > 30) fail('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
+    if (!Number.isFinite(t) || t < 1 || t > 5) fail('bad_request', '권한 단계가 올바르지 않습니다.');
+    if (d.role_defs.some(r => r.name === nm)) fail('duplicate', `'${nm}' 직책은(는) 이미 있습니다.`);
+    const style = t === 2 ? 'general' : roleStyleForTier(t);
+    d.role_defs.push({ id: genId('R'), name: nm, tier: t, style, is_admin: false });
+    this.save();
+    return this._payload(me, token);
+  },
+  async deleteRole(token, name) {
+    const me = this._meFromToken(token);
+    if (!isAdmin(me)) fail('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+    const d = this.load();
+    const nm = String(name || '').trim();
+    if (!nm) fail('bad_request', '삭제할 직책을 지정해 주세요.');
+    const idx = d.role_defs.findIndex(r => r.name === nm || r.id === nm);
+    if (idx < 0) fail('not_found', `'${nm}' 직책을 찾을 수 없습니다.`);
+    const target = d.role_defs[idx];
+    const use = d.staff.filter(s => s.role === target.name).length;
+    if (use > 0) fail('in_use', `'${target.name}' 직책에는 구성원 ${use}명이 있어 삭제할 수 없습니다. 먼저 구성원의 직책을 다른 직책으로 변경해 주세요.`);
+    if (target.is_admin === true && d.role_defs.filter(r => r.is_admin === true).length <= 1) fail('last_admin', `'${target.name}'은(는) 마지막 관리자 직책이라 삭제할 수 없습니다.`);
+    d.role_defs.splice(idx, 1);
     this.save();
     return this._payload(me, token);
   },
@@ -5335,7 +5494,7 @@ const DemoStore = {
   },
   async batchAssignStudents(token, payload) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '학생 일괄 학년·부서 배치는 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '학생 일괄 학년·부서 배치는 서무만 할 수 있습니다.');
     const p = payload && typeof payload === 'object' ? payload : {};
     const opt = this._normalizePlacement(p);
     const counts = this._applyPlacementCore(me, opt);
@@ -5343,7 +5502,7 @@ const DemoStore = {
   },
   async schedulePlacement(token, payload) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '조직 배치 예약은 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '조직 배치 예약은 서무만 할 수 있습니다.');
     const p = payload && typeof payload === 'object' ? payload : {};
     const opt = this._normalizePlacement(p);
     const effectiveDate = String(p.effectiveDate || opt.effectiveDate || '').trim();
@@ -5365,7 +5524,7 @@ const DemoStore = {
   },
   async cancelScheduledPlacement(token, id) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '조직 배치 예약 취소는 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '조직 배치 예약 취소는 서무만 할 수 있습니다.');
     const d = this.load();
     const list = d.scheduledPlacements || [];
     const target = list.find(x => x.id === id);
@@ -5377,7 +5536,7 @@ const DemoStore = {
   },
   async runScheduledPlacement(token, id) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '조직 배치 예약 실행은 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '조직 배치 예약 실행은 서무만 할 수 있습니다.');
     const d = this.load();
     const item = (d.scheduledPlacements || []).find(x => x.id === id);
     if (!item) fail('not_found', '예약을 찾을 수 없습니다.');
@@ -5433,7 +5592,7 @@ const DemoStore = {
   },
   async saveStaff(token, input) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
     const d = this.load();
     const id = String(input.id || '').trim();
     const existing = id ? d.staff.find(s => s.id === id) : null;
@@ -5445,13 +5604,13 @@ const DemoStore = {
     const pinRaw = input.pin === null || input.pin === undefined ? '' : String(input.pin).trim();
     if (!name) fail('bad_request', '이름을 입력해 주세요.');
     if (name.length > 20) fail('bad_request', '이름은 20자 이하로 입력해 주세요.');
-    if (!ROLES.includes(role)) fail('bad_request', '직책이 올바르지 않습니다.');
+    if (!findRoleDefExact(role, d.role_defs)) fail('bad_request', '직책이 올바르지 않습니다.');
     if (d.staff.some(s => s.name === name && (!existing || s.id !== existing.id))) fail('duplicate', `'${name}' 이름은 이미 등록되어 있습니다.`);
-    if (role === '주교사') {
+    if (isLeadTeacherRole(role, d.role_defs)) {
       if (!grade) fail('bad_request', '주교사는 담당 학년을 선택해 주세요.');
       if (!d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
       department = '';
-    } else if (role === '교사') {
+    } else if (isTeacherRole(role, d.role_defs)) {
       if (!department) fail('bad_request', '교사는 담당 부서를 선택해 주세요.');
       /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
       if (!deptAllowedInOrg(d, grade, department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
@@ -5466,14 +5625,14 @@ const DemoStore = {
     } else if (!existing) {
       fail('bad_request', 'PIN은 숫자 4~8자리로 입력해 주세요.');
     }
-    if (existing && existing.role === '서무' && role !== '서무') {
-      if (d.staff.filter(s => s.role === '서무').length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
+    if (existing && isAdminRole(existing.role, d.role_defs) && !isAdminRole(role, d.role_defs)) {
+      if (d.staff.filter(s => isAdminRole(s.role, d.role_defs)).length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
     }
     if (existing) {
       Object.assign(existing, { name, role, grade, department, pin });
     } else {
       const maxSort = d.staff.reduce((m, s) => Math.max(m, Number(s.sort) || 0), 0);
-      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1, can_manage_rooms: role === '서무', can_manage_culture: role === '서무' });
+      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1, can_manage_rooms: isAdminRole(role, d.role_defs), can_manage_culture: isAdminRole(role, d.role_defs) });
     }
     this.save();
     const freshMe = d.staff.find(s => s.id === me.id) || me;
@@ -5481,12 +5640,12 @@ const DemoStore = {
   },
   async deleteStaff(token, id) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '조직 인원 관리는 서무만 할 수 있습니다.');
     const d = this.load();
     const target = d.staff.find(s => s.id === id);
     if (!target) fail('not_found', '구성원을 찾을 수 없습니다.');
     if (target.id === me.id) fail('self_delete', '현재 로그인한 본인 계정은 삭제할 수 없습니다.');
-    if (target.role === '서무' && d.staff.filter(s => s.role === '서무').length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다.');
+    if (isAdminRole(target.role) && d.staff.filter(s => isAdminRole(s.role)).length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다.');
     d.staff = d.staff.filter(s => s.id !== id);
     this.save();
     return this._payload(me, token);
@@ -5772,11 +5931,11 @@ const DemoStore = {
   /* ---------- 메뉴별 관리 권한 위임 (서무 전용) ---------- */
   async saveStaffPermissions(token, id, perms) {
     const me = this._meFromToken(token);
-    if (me.role !== '서무') fail('forbidden', '메뉴별 관리 권한 위임은 서무만 할 수 있습니다.');
+    if (!isAdmin(me)) fail('forbidden', '메뉴별 관리 권한 위임은 서무만 할 수 있습니다.');
     const d = this.load();
     const target = d.staff.find(s => s.id === String(id || ''));
     if (!target) fail('not_found', '구성원을 찾을 수 없습니다.');
-    if (target.role === '서무') fail('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
+    if (isAdminRole(target.role)) fail('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
     const p = perms && typeof perms === 'object' ? perms : {};
     target.can_manage_rooms = p.can_manage_rooms === true;
     target.can_manage_culture = p.can_manage_culture === true;
@@ -5849,6 +6008,18 @@ const Api = {
   async orgConfig(token, op, type, name, newName, grade) {
     if (appMode() === 'demo') return DemoStore.orgConfig(token, op, type, name, newName, grade);
     return callRemote({ action: 'orgConfig', token, op, type, name, newName: newName || '', grade: grade || '' });
+  },
+  async renameRole(token, name, newName) {
+    if (appMode() === 'demo') return DemoStore.renameRole(token, name, newName);
+    return callRemote({ action: 'renameRole', token, name, newName });
+  },
+  async addRole(token, name, tier) {
+    if (appMode() === 'demo') return DemoStore.addRole(token, name, tier);
+    return callRemote({ action: 'addRole', token, name, tier });
+  },
+  async deleteRole(token, name) {
+    if (appMode() === 'demo') return DemoStore.deleteRole(token, name);
+    return callRemote({ action: 'deleteRole', token, name });
   },
   async saveStaff(token, staff) {
     if (appMode() === 'demo') return DemoStore.saveStaff(token, staff);
@@ -6450,12 +6621,19 @@ function showLoginError(msg) {
 
 function renderLoginView() {
   const mode = appMode();
+  /* 데모 원클릭 계정의 직책은 현재 role_defs(이름 변경 반영)에서 동적으로 읽는다 */
+  const demoData = mode === 'demo' ? (() => { try { return DemoStore.load(); } catch (e) { return null; } })() : null;
+  const demoDefs = demoData ? demoData.role_defs : DEFAULT_ROLE_DEFS;
   const demoButtons = [
     { id: 'M03', role: '서무',   name: '김은혜', desc: '전체 관리 · 조직/시트 설정' },
-    { id: 'M04', role: '교육과장', name: '최민수', desc: '과장 이상 전체 학생 열람·관리' },
+    { id: 'M04', role: '교육과장', name: '최민수', desc: '과장급 이상 전체 학생 열람·관리' },
     { id: 'M05', role: '주교사', name: '정하늘', desc: '중1 담당' },
     { id: 'M07', role: '교사',   name: '한지민', desc: '중1 1부 담당' }
-  ];
+  ].map(b => {
+    const st = demoData && (demoData.staff || []).find(x => x.id === b.id);
+    const role = st ? st.role : b.role;
+    return { ...b, role, cls: roleClass(role, demoDefs) };
+  });
   return `
   <div class="login-wrap" data-testid="login-view">
     <div class="login-card">
@@ -6482,8 +6660,8 @@ function renderLoginView() {
       <div class="login-divider"><span>데모 모드 원클릭 체험</span></div>
       <div class="quick-logins">
         ${demoButtons.map(b => `
-        <button type="button" class="quick-login" data-action="quick-login" data-id="${b.id}" data-testid="quick-login-${roleClass(b.role)}">
-          <span class="role-badge role-${roleClass(b.role)}">${esc(b.role)}</span>
+        <button type="button" class="quick-login" data-action="quick-login" data-id="${b.id}" data-testid="quick-login-${b.cls}">
+          <span class="role-badge role-${b.cls}">${esc(b.role)}</span>
           <span class="quick-login-text"><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></span>
           ${icon('chevron', 15)}
         </button>`).join('')}
@@ -6664,7 +6842,7 @@ function renderShell() {
     state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
     state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
     state.view === 'admin' ? renderAdminView() : '';
-  const scopeLabel = me.role === '주교사' ? ` · ${esc(me.grade)}` : me.role === '교사' ? ` · ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)}` : '';
+  const scopeLabel = isLeadTeacherRole(me.role) ? ` · ${esc(me.grade)}` : isTeacherRole(me.role) ? ` · ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)}` : '';
   return `
   <header class="topbar">
     <div class="topbar-inner">
@@ -6698,8 +6876,9 @@ function renderShell() {
 function targetScopeCount(staff) {
   /* state.students는 이미 권한으로 걸러진 목록 → 범위 밖 인원 수가 새어 나가지 않음 */
   if (isManagerRole(staff.role)) return state.students.length;
-  if (staff.role === '주교사') return state.students.filter(s => s.grade === staff.grade).length;
-  if (staff.role === '교사') return state.students.filter(s => s.department === staff.department && (!staff.grade || s.grade === staff.grade)).length;
+  /* 주교사급(tier 4)은 담당 학년의 모든 부서 학생 — 학년 전체 인원 */
+  if (isLeadTeacherRole(staff.role)) return !!staff.grade ? state.students.filter(s => s.grade === staff.grade).length : 0;
+  if (isTeacherRole(staff.role)) return state.students.filter(s => s.department === staff.department && (!staff.grade || s.grade === staff.grade)).length;
   return 0;
 }
 
@@ -6708,20 +6887,26 @@ function renderPersonCard(s, compact) {
   const inScope = isStaffInViewerScope(me, s);
   const count = targetScopeCount(s);
   const isMe = s.id === me.id;
-  const isStudentFacing = s.role === '주교사' || s.role === '교사';
-  const roleLabel = s.role === '교사'
-    ? (s.department ? `${s.department} 교사` : '교사')
+  const isLead = isLeadTeacherRole(s.role);
+  const isTeacher = isTeacherRole(s.role);
+  const isStudentFacing = isLead || isTeacher;
+  const roleLabel = isTeacher
+    ? (s.department ? `${s.department} ${s.role}` : s.role)
     : s.role;
+  /* 주교사 카드(student-tier 4)는 담당 학년 전체 인원임이 드러나게 '중1 총 2명' / 학년 미지정이면 '총 2명' */
+  const countText = isLead
+    ? `${s.grade ? `${s.grade} ` : ''}총 ${count}명`
+    : `학생 ${count}명`;
   const roleCls = roleClass(s.role);
   const aria = isStudentFacing
-    ? `${s.name} ${roleLabel} 학생 ${count}명 보기`
+    ? `${s.name} ${roleLabel} ${countText} 보기`
     : `${s.name} ${s.role} 프로필 보기`;
   return `
   <button class="person-card org-node org-node-slim ${isStudentFacing ? 'org-node-staff' : 'org-node-manager'} ${compact ? 'org-node-compact' : ''} role-${roleCls} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(aria)}">
     <span class="org-slim-name-row"><b class="org-slim-name">${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
     <span class="org-slim-meta">
       <span class="role-badge role-${roleCls}">${esc(roleLabel)}</span>
-      ${isStudentFacing && inScope ? `<span class="person-count">학생 ${count}명</span>` : ''}
+      ${isStudentFacing && inScope ? `<span class="person-count">${esc(countText)}</span>` : ''}
     </span>
     ${!inScope ? `<span class="lock-chip">${icon('lock', 10)} 조회 범위 밖</span>` : ''}
   </button>`;
@@ -6744,8 +6929,8 @@ function deptRangeLabel(list) {
    - 학년이 배정되지 않은 주교사·교사는 "학년 미배정" 브랜치로 모아 예외 없이 보여 준다. */
 function orgGradeBranches() {
   const grades = state.org.grades.slice();
-  const leads = state.staff.filter(s => s.role === '주교사').sort(sortStaff);
-  const teachers = state.staff.filter(s => s.role === '교사').sort(sortStaff);
+  const leads = state.staff.filter(s => isLeadTeacherRole(s.role)).sort(sortStaff);
+  const teachers = state.staff.filter(s => isTeacherRole(s.role)).sort(sortStaff);
   const ensureGrade = (g) => { if (g && !grades.includes(g)) grades.push(g); };
   leads.forEach(s => ensureGrade(s.grade));
   teachers.forEach(s => ensureGrade(s.grade));
@@ -6800,13 +6985,14 @@ function renderOrgView() {
   const me = state.me;
   const visibleCount = state.students.length;
   const connector = (n) => `<div class="org-connector" data-testid="org-connector-${n}" aria-hidden="true"></div>`;
-  const tiersHtml = TIERS.map(tier => {
-    const members = state.staff.filter(s => tier.roles.includes(s.role)).sort(sortStaff);
+  const tiersHtml = roleTiers().map(tier => {
+    /* 동적 role_defs 기준으로 해당 tier 직책을 가진 구성원을 모은다 (이름 변경·추가 직책도 자동 표시) */
+    const members = state.staff.filter(s => roleTierOf(s.role) === tier.tier).sort(sortStaff);
     return `
     <section class="tier org-tier tone-${tier.step}" data-testid="tier-${tier.step}">
       <div class="tier-rail">
         <span class="tier-step">${tier.step}</span>
-        <div class="tier-rail-text"><b>${tier.title}</b><small>${tier.desc}</small></div>
+        <div class="tier-rail-text"><b>${esc(tier.title)}</b><small>${esc(tier.desc)}</small></div>
       </div>
       <div class="tier-cards org-branch ${members.length > 1 ? 'multi' : 'single'}">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
     </section>
@@ -6819,7 +7005,7 @@ function renderOrgView() {
     ? `<div class="grade-branches ${branches.length > 1 ? 'multi' : 'single'}" data-testid="grade-branches">${branches.map(renderGradeBranch).join('')}</div>`
     : `<div class="grade-branches-empty" data-testid="grade-branches-empty">등록된 학년 · 주교사 · 교사가 없습니다.</div>`;
 
-  const studentTierScope = me.role === '주교사' ? `${esc(me.grade)} 담당` : me.role === '교사' ? `${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당` : '전체';
+  const studentTierScope = isLeadTeacherRole(me.role) ? `${esc(me.grade)} 담당` : isTeacherRole(me.role) ? `${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당` : '전체';
   const studentTier = `
   <section class="tier org-tier tier-students tone-6" data-testid="tier-6">
     <div class="tier-rail">
@@ -6904,7 +7090,7 @@ function handleOpenStaff(staffId) {
   state.filters = { q: '', grade: '', dept: '' };
   /* 부장·총무·서무·과장·주교사 노드는 학생 목록 대신 해당 인원의 인원 프로필로 이동한다.
      학생 목록(담당 학생·출석·사유 계수)은 담당 교사 노드나 전체 학생 카드·학생 탭에서만 연다. */
-  if (target.role !== '교사') {
+  if (!isTeacherRole(target.role)) {
     if (!isStaffInViewerScope(me, target)) {
       toast(`${target.name} ${target.role}님의 프로필은 조회 범위 밖입니다.`, 'info');
       return;
@@ -6955,8 +7141,8 @@ function resolveListCtx() {
   const me = state.me;
   let ctx = state.listCtx || defaultListCtx();
   if (!isManagerUp(me)) {
-    if (me.role === '주교사' && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
-    else if (me.role === '교사' && ctx.type === 'dept' && ctx.value === me.department && (!me.grade || !ctx.grade || ctx.grade === me.grade)) { /* 허용 */ }
+    if (isLeadTeacherRole(me.role) && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
+    else if (isTeacherRole(me.role) && ctx.type === 'dept' && ctx.value === me.department && (!me.grade || !ctx.grade || ctx.grade === me.grade)) { /* 허용 */ }
     else ctx = { type: 'mine', staffId: ctx.staffId || me.id };
   }
   let title = ctx.title || '';
@@ -6974,8 +7160,8 @@ function resolveListCtx() {
     subtitle = subtitle || '부서 담당 범위';
     filterFn = s => s.department === ctx.value && (!ctx.grade || s.grade === ctx.grade);
   } else if (ctx.type === 'mine') {
-    if (me.role === '주교사') { title = `${me.grade} 학생`; subtitle = `${me.name} 주교사 담당`; filterFn = s => s.grade === me.grade; }
-    else if (me.role === '교사') {
+    if (isLeadTeacherRole(me.role)) { title = `${me.grade} 학생`; subtitle = `${me.name} ${me.role} 담당`; filterFn = s => s.grade === me.grade; }
+    else if (isTeacherRole(me.role)) {
       title = me.grade ? `${me.grade} ${me.department} 학생` : `${me.department} 학생`;
       subtitle = `${me.name} 교사 담당`;
       filterFn = s => s.department === me.department && (!me.grade || s.grade === me.grade);
@@ -7061,8 +7247,8 @@ function renderListView() {
   if (ctx.type === 'dept' && canViewDeptProfile(me, ctx.value)) scopeProfileLink = `<a class="btn btn-outline btn-sm" href="#/dept/${encodeURIComponent(ctx.value)}" data-testid="list-scope-profile-link">${icon('checkSquare', 14)} ${esc(ctx.value)} 부서 프로필</a>`;
   else if (ctx.type === 'grade' && canViewGradeProfile(me, ctx.value)) scopeProfileLink = `<a class="btn btn-outline btn-sm" href="#/grade/${encodeURIComponent(ctx.value)}" data-testid="list-scope-profile-link">${icon('checkSquare', 14)} ${esc(ctx.value)} 학년 프로필</a>`;
 
-  const showGradeSelect = isManagerUp(me) || me.role === '교사';
-  const showDeptSelect = isManagerUp(me) || me.role === '주교사';
+  const showGradeSelect = isManagerUp(me) || isTeacherRole(me.role);
+  const showDeptSelect = isManagerUp(me) || isLeadTeacherRole(me.role);
   const gradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseAccessible.map(s => s.grade)));
   /* 학년 필터를 고르면 부서 필터 옵션이 그 학년 grade_departments로 좁혀진다 (기존 선택·레거시 값은 유지) */
   const deptSource = isManagerUp(me)
@@ -7079,8 +7265,8 @@ function renderListView() {
       <option value="">전체 부서</option>
       ${deptSource.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
     </select>` : '';
-  const fixedChip = me.role === '주교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade)} 담당</span>`
-    : me.role === '교사' ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당</span>` : '';
+  const fixedChip = isLeadTeacherRole(me.role) ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade)} 담당</span>`
+    : isTeacherRole(me.role) ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당</span>` : '';
 
   return `
   <div class="page" data-testid="list-view">
@@ -7097,7 +7283,7 @@ function renderListView() {
         </div>
       </div>
       <div class="filter-bar">
-        <label class="search-box">${icon('search', 16)}<input id="search-input" type="search" placeholder="이름 · 학교 · 동아리 검색" value="${escAttr(f.q)}" data-testid="search-input" autocomplete="off" aria-label="학생 검색"></label>
+        <label class="search-box">${icon('search', 16)}<input id="search-input" type="search" placeholder="이름 · 동아리 검색" value="${escAttr(f.q)}" data-testid="search-input" autocomplete="off" aria-label="학생 검색"></label>
         ${fixedChip}${gradeSelect}${deptSelect}
       </div>
     </div>
@@ -7326,8 +7512,8 @@ function renderProfileView() {
 function renderProfileEdit(draft, photoUrl, ctx) {
   const me = state.me;
   const isNew = !state.currentStudentId;
-  const lockedGrade = me.role === '주교사' || (me.role === '교사' && !!me.grade);
-  const lockedDept = me.role === '교사';
+  const lockedGrade = isLeadTeacherRole(me.role) || (isTeacherRole(me.role) && !!me.grade);
+  const lockedDept = isTeacherRole(me.role);
   const grades = selectOptions(state.org.grades, draft.grade);
   /* 학년별 부서: 선택한 학년의 grade_departments만 보여 주되, 기존 레거시 부서 값은 임시 옵션으로 보존 */
   const depts = deptOptionsForGrade(draft.grade, draft.department);
@@ -7388,11 +7574,11 @@ function openNewStudent() {
   state.currentStudentId = null;
   state.editing = true;
   state.pendingPhoto = null;
-  const initGrade = me.role === '주교사' ? me.grade : me.role === '교사' && me.grade ? me.grade : (state.org.grades[0] || '');
+  const initGrade = isLeadTeacherRole(me.role) ? me.grade : isTeacherRole(me.role) && me.grade ? me.grade : (state.org.grades[0] || '');
   const draft = {
     id: '', name: '',
     grade: initGrade,
-    department: me.role === '교사' ? me.department : (gradeDepts(initGrade)[0] || state.org.departments[0] || ''),
+    department: isTeacherRole(me.role) ? me.department : (gradeDepts(initGrade)[0] || state.org.departments[0] || ''),
     birthdate: '', club: '', photo_url: '', updated_at: ''
   };
   ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
@@ -7664,6 +7850,57 @@ function currentOrgDeptGrade() {
   return gs.includes(state.orgDeptGrade) ? state.orgDeptGrade : (gs[0] || '');
 }
 
+function roleUsageCount(name) { return (state.staff || []).filter(s => s.role === name).length; }
+function renderRoleAdmin() {
+  const defs = roleDefsSorted();
+  const editing = state.orgEditing && state.orgEditing.type === 'role' ? state.orgEditing : null;
+  const rows = defs.map(d => {
+    const use = roleUsageCount(d.name);
+    if (editing && editing.name === d.name) {
+      return `
+      <li class="config-row editing role-row" data-testid="role-row-${escAttr(d.name)}">
+        <input class="text-input" id="org-rename-input" value="${escAttr(d.name)}" maxlength="30" aria-label="직책 새 이름" data-testid="role-rename-input">
+        <div class="config-row-actions">
+          <button class="btn btn-sm btn-primary" data-action="role-rename-save" data-old="${escAttr(d.name)}" data-testid="role-rename-save">저장</button>
+          <button class="btn btn-sm btn-ghost" data-action="org-rename-cancel" data-testid="role-rename-cancel">취소</button>
+        </div>
+      </li>`;
+    }
+    return `
+    <li class="config-row role-row" data-testid="role-row-${escAttr(d.name)}">
+      <div class="config-row-main">
+        <div class="role-row-title">
+          <span class="role-badge role-${escAttr(d.style || roleStyleForTier(d.tier))}">${esc(d.name)}</span>
+          <span class="role-tier-chip tier-${escAttr(String(d.tier))}">${esc(roleTierLabel(d.tier))}</span>
+          ${d.is_admin ? '<span class="role-admin-chip">관리자</span>' : ''}
+        </div>
+        <span class="config-usage">구성원 ${use}명${d.is_admin ? ' · 서무 관리자 권한' : ''}</span>
+      </div>
+      <div class="config-row-actions">
+        <button class="icon-btn sm" data-action="role-rename-start" data-name="${escAttr(d.name)}" title="이름 변경" aria-label="${escAttr(d.name)} 이름 변경" data-testid="role-rename-${escAttr(d.name)}">${icon('edit', 15)}</button>
+        <button class="icon-btn sm danger" data-action="role-delete" data-name="${escAttr(d.name)}" title="${use > 0 ? '구성원이 있어 삭제 불가' : '삭제'}" aria-label="${escAttr(d.name)} 삭제" data-testid="role-delete-${escAttr(d.name)}">${icon('trash', 15)}</button>
+      </div>
+    </li>`;
+  }).join('');
+  return `
+  <section class="role-admin" data-testid="role-admin">
+    <header class="grade-dept-head">
+      <div>
+        <h2>${icon('shield', 16)} 직책 관리 <span class="count-badge" data-testid="role-count">${defs.length}</span></h2>
+        <p>직책 이름을 바꾸면 구성원·조직도·직책 선택 목록·권한·승인 라벨에 자동 반영됩니다. 권한 단계를 골라 새 직책도 추가할 수 있고, 구성원이 있는 직책은 삭제할 수 없습니다.</p>
+      </div>
+    </header>
+    <ul class="config-list role-list">${rows || '<li class="config-empty">등록된 직책이 없습니다.</li>'}</ul>
+    <form class="config-add role-add" data-form="role-add" novalidate>
+      <input class="text-input" name="name" placeholder="새 직책 이름 (예: 새가족과장)" maxlength="30" aria-label="새 직책 이름" data-testid="role-add-input" autocomplete="off">
+      <select class="text-input select role-tier-select" name="tier" data-testid="role-add-tier" aria-label="권한 단계">
+        ${[1, 2, 3, 4, 5].map(t => `<option value="${t}" ${t === 3 ? 'selected' : ''}>${esc(roleTierLabel(t))}</option>`).join('')}
+      </select>
+      <button type="submit" class="btn btn-primary btn-sm" data-testid="role-add-btn">${icon('plus', 15)} 추가</button>
+    </form>
+  </section>`;
+}
+
 function renderAdminOrg() {
   const grade = currentOrgDeptGrade();
   const list = gradeDepts(grade);
@@ -7692,8 +7929,9 @@ function renderAdminOrg() {
         </div>
       </div>
     </section>
+    ${renderRoleAdmin()}
   </div>
-  <p class="admin-note">${icon('info', 14)} 학년·부서 이름을 바꾸면 소속 학생과 담당 구성원에 자동으로 반영됩니다. 학생이나 담당자가 소속된 항목은 삭제할 수 없으니 먼저 소속을 옮겨 주세요. 학년별 부서 변경은 그 학년 소속 학생·담당 교사에게만 반영됩니다.</p>`;
+  <p class="admin-note">${icon('info', 14)} 학년·부서 이름을 바꾸면 소속 학생과 담당 구성원에 자동으로 반영됩니다. 직책 이름을 바꾸면 구성원·조직도·드롭다운·권한·승인 라벨이 함께 바뀝니다. 학생이나 담당자가 소속된 항목은 삭제할 수 없으니 먼저 소속을 옮겨 주세요.</p>`;
 }
 
 function renderAdminStaff() {
@@ -7703,14 +7941,14 @@ function renderAdminStaff() {
     <div class="staff-admin-head">
       <div>
         <h2>인원 · 권한 관리 <span class="count-badge">${sorted.length}</span></h2>
-        <p>부장·총무·서무·과장·주교사·교사 구성원의 직책과 담당 범위, PIN을 관리하고 메뉴별 관리 권한(룸 관리 · 문화부 협조 관리)을 위임합니다. 서무는 두 권한을 기본으로 가집니다.</p>
+        <p>${esc(roleNames().join(' · '))} 구성원의 직책과 담당 범위, PIN을 관리하고 메뉴별 관리 권한(룸 관리 · 문화부 협조 관리)을 위임합니다. 관리자 직책은 두 권한을 기본으로 가집니다.</p>
       </div>
       <button class="btn btn-primary btn-sm" data-action="staff-new" data-testid="staff-new">${icon('plus', 15)} 구성원 추가</button>
     </div>
     <ul class="staff-admin-list">
       ${sorted.map(s => {
         const info = staffScopeInfo(s);
-        const isAdminRow = s.role === '서무';
+        const isAdminRow = isAdmin(s);
         const permRooms = isAdminRow || s.can_manage_rooms === true;
         const permCulture = isAdminRow || s.can_manage_culture === true;
         return `
@@ -8448,29 +8686,93 @@ function handleOrgDelete(type, name, grade) {
   }, '삭제');
 }
 
+/* ---------- 직책 관리 (서무 전용) ---------- */
+async function handleRoleAdd(form) {
+  const input = form.querySelector('input[name="name"]');
+  const tierEl = form.querySelector('select[name="tier"]');
+  const name = (input ? input.value : '').trim();
+  const tier = Number(tierEl ? tierEl.value : 3);
+  if (!name) { toast('직책 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
+  if (name.length > 30) { toast('직책 이름은 30자 이하로 입력해 주세요.', 'error'); return; }
+  if (!Number.isFinite(tier) || tier < 1 || tier > 5) { toast('권한 단계를 선택해 주세요.', 'error'); return; }
+  try {
+    const data = await Api.addRole(state.token, name, tier);
+    applyDataPayload(data);
+    toast(`'${name}' 직책을 ${roleTierLabel(tier)}으로 추가했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '직책을 추가하지 못했습니다.');
+  }
+}
+
+async function handleRoleRename(oldName) {
+  const input = document.getElementById('org-rename-input');
+  const newName = input ? input.value.trim() : '';
+  if (!newName) { toast('새 직책 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
+  if (newName.length > 30) { toast('직책 이름은 30자 이하로 입력해 주세요.', 'error'); return; }
+  if (newName === oldName) { state.orgEditing = null; render(); return; }
+  try {
+    const data = await Api.renameRole(state.token, oldName, newName);
+    applyDataPayload(data);
+    state.orgEditing = null;
+    toast(`'${oldName}' 직책을 '${newName}'(으)로 변경했습니다. 구성원과 관련 기록에 모두 반영됩니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, '직책 이름을 변경하지 못했습니다.');
+  }
+}
+
+function handleRoleDelete(name) {
+  const def = findRoleDefExact(name);
+  const use = roleUsageCount(name);
+  if (use > 0) {
+    toast(`'${name}' 직책에는 구성원 ${use}명이 있어 삭제할 수 없습니다. 먼저 구성원의 직책을 다른 직책으로 변경해 주세요.`, 'error');
+    return;
+  }
+  if (def && def.is_admin === true && roleDefs().filter(d => d.is_admin === true).length <= 1) {
+    toast(`'${name}'은(는) 마지막 관리자 직책이라 삭제할 수 없습니다.`, 'error');
+    return;
+  }
+  confirmAction('직책 삭제', `'${name}' 직책을 삭제할까요?`, async () => {
+    try {
+      const data = await Api.deleteRole(state.token, name);
+      applyDataPayload(data);
+      toast(`'${name}' 직책을 삭제했습니다.`, 'success');
+      render();
+    } catch (err) {
+      handleApiError(err, '직책을 삭제하지 못했습니다.');
+    }
+  }, '삭제');
+}
+
 /* ---------- 조직 인원 CRUD ---------- */
 function openStaffModal(staffId) {
   const editing = staffId ? state.staff.find(s => s.id === staffId) : null;
-  const s = editing || { id: '', name: '', role: '교사', grade: '', department: '', pin: '' };
+  const defaultTeacherRole = (roleDefsSorted().find(d => Number(d.tier) === 5) || {}).name || '교사';
+  const s = editing || { id: '', name: '', role: defaultTeacherRole, grade: '', department: '', pin: '' };
   const grades = state.org.grades;
-  /* 교사 담당 부서: 담당 학년을 골랐으면 그 학년 grade_departments만, 미배정이면 전체 부서 (기존 레거시 값 보존) */
-  const depts = deptOptionsForGrade(s.role === '교사' ? (s.grade || '') : '', s.role === '교사' ? s.department : '');
+  /* 교사급 담당 부서: 담당 학년을 골랐으면 그 학년 grade_departments만, 미배정이면 전체 부서 (기존 레거시 값 보존) */
+  const sIsTeacher = isTeacherRole(s.role);
+  const depts = deptOptionsForGrade(sIsTeacher ? (s.grade || '') : '', sIsTeacher ? s.department : '');
+  /* 직책 드롭다운은 동적 role_defs 목록 — 예전 이름 등 목록에 없는 현재 직책은 임시 옵션으로 보존 */
+  const roleOptions = roleNames();
+  if (s.role && !roleOptions.includes(s.role)) roleOptions.push(s.role);
   modalOpen(`
     <div class="modal-head"><h2>${editing ? '구성원 수정' : '구성원 추가'}</h2><button class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="staff-save" data-id="${editing ? escAttr(editing.id) : ''}" data-testid="staff-form" novalidate>
       <div class="field"><label for="m-name">이름 <span class="req">*</span></label><input id="m-name" name="name" type="text" value="${escAttr(s.name)}" maxlength="20" autocomplete="off" placeholder="예: 한지민" data-testid="staff-input-name"></div>
       <div class="field"><label for="m-role">직책 <span class="req">*</span></label>
-        <select id="m-role" name="role" data-testid="staff-input-role">${ROLES.map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+        <select id="m-role" name="role" data-testid="staff-input-role">${roleOptions.map(r => `<option value="${escAttr(r)}" ${s.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
       </div>
-      <div class="field" id="staff-grade-field" ${s.role === '주교사' ? '' : 'hidden'}>
+      <div class="field" id="staff-grade-field" ${isLeadTeacherRole(s.role) ? '' : 'hidden'}>
         <label for="m-grade">담당 학년 <span class="req">*</span></label>
         <select id="m-grade" name="grade" data-testid="staff-input-grade"><option value="">선택</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       </div>
-      <div class="field" id="staff-dept-field" ${s.role === '교사' ? '' : 'hidden'}>
+      <div class="field" id="staff-dept-field" ${sIsTeacher ? '' : 'hidden'}>
         <label for="m-dept">담당 부서 <span class="req">*</span></label>
         <select id="m-dept" name="department" data-testid="staff-input-dept"><option value="">선택</option>${depts.map(d => `<option value="${escAttr(d)}" ${s.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       </div>
-      <div class="field" id="staff-teacher-grade-field" ${s.role === '교사' ? '' : 'hidden'}>
+      <div class="field" id="staff-teacher-grade-field" ${sIsTeacher ? '' : 'hidden'}>
         <label for="m-teacher-grade">담당 학년 <small>(선택 · 비우면 부서 기준으로만 열람 · 조직도 학년 브랜치)</small></label>
         <select id="m-teacher-grade" name="teacher_grade" data-testid="staff-input-teacher-grade"><option value="">미배정</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       </div>
@@ -8490,19 +8792,22 @@ function openStaffModal(staffId) {
 async function handleStaffSave(form) {
   const fd = new FormData(form);
   const role = String(fd.get('role') || '');
+  const isLead = isLeadTeacherRole(role);
+  const isTeach = isTeacherRole(role);
   const payload = {
     id: form.dataset.id || undefined,
     name: String(fd.get('name') || '').trim(),
     role,
-    grade: role === '주교사' ? String(fd.get('grade') || '') : role === '교사' ? String(fd.get('teacher_grade') || '') : '',
-    department: role === '교사' ? String(fd.get('department') || '') : '',
+    grade: isLead ? String(fd.get('grade') || '') : isTeach ? String(fd.get('teacher_grade') || '') : '',
+    department: isTeach ? String(fd.get('department') || '') : '',
     pin: String(fd.get('pin') || '').trim()
   };
   if (!payload.pin) delete payload.pin;
   if (!payload.name) { toast('이름을 입력해 주세요.', 'error'); return; }
-  if (role === '주교사' && !payload.grade) { toast('주교사는 담당 학년을 선택해 주세요.', 'error'); return; }
-  if (role === '교사' && !payload.department) { toast('교사는 담당 부서를 선택해 주세요.', 'error'); return; }
-  if (role === '교사' && payload.grade && !state.org.grades.includes(payload.grade)) { toast('등록되지 않은 학년입니다.', 'error'); return; }
+  if (!findRoleDefExact(role)) { toast('직책이 올바르지 않습니다.', 'error'); return; }
+  if (isLead && !payload.grade) { toast(`${role}은(는) 담당 학년을 선택해 주세요.`, 'error'); return; }
+  if (isTeach && !payload.department) { toast(`${role}은(는) 담당 부서를 선택해 주세요.`, 'error'); return; }
+  if (isTeach && payload.grade && !state.org.grades.includes(payload.grade)) { toast('등록되지 않은 학년입니다.', 'error'); return; }
   if (payload.pin && !/^\d{4,8}$/.test(payload.pin)) { toast('PIN은 숫자 4~8자리로 입력해 주세요.', 'error'); return; }
   const btn = form.querySelector('button[type="submit"]');
   if (btn && btn.disabled) return;
@@ -8754,10 +9059,10 @@ function renderAttendanceView() {
   const scopeStudents = attViewerScopeStudents();
   const scopeRecords = isManagerUp(me) ? state.attendance : attScopeRecords(me);
   const stats = attStats(scopeRecords.filter(r => r.date >= range.start && r.date <= range.end));
-  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : isLeadTeacherRole(me.role) ? `${me.grade} 담당` : isTeacherRole(me.role) ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
   const savedCount = visible.filter(s => attFindRecord(s.id, date, service)).length;
-  const showAttGrade = isManagerUp(me) || me.role === '교사';
-  const showAttDept = isManagerUp(me) || me.role === '주교사';
+  const showAttGrade = isManagerUp(me) || isTeacherRole(me.role);
+  const showAttDept = isManagerUp(me) || isLeadTeacherRole(me.role);
   const attGradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseVisible.map(s => s.grade)));
   const attDeptSource = isManagerUp(me) ? deptOptionsForGrade(ag, ad) : Array.from(new Set(baseVisible.map(s => s.department)));
   const attFilterBar = (showAttGrade || showAttDept) ? `
@@ -8768,13 +9073,12 @@ function renderAttendanceView() {
       ${(ag || ad) ? `<button type="button" class="btn btn-ghost btn-sm" data-action="att-filter-reset" data-testid="att-filter-reset">필터 초기화</button>` : ''}
     </section>` : '';
 
+  /* 출결 화면 상단 바로가기는 학년 프로필만 — 부서별 프로필(1부~10부) 버튼은 두지 않는다.
+     부서 출결은 교사별 프로필/학년 프로필의 교사 링크를 통해 확인한다. */
   const scopeLinks = [];
   if (isManagerUp(me)) {
     state.org.grades.forEach(g => { if (canViewGradeProfile(me, g)) scopeLinks.push({ type: 'grade', name: g }); });
-    state.org.departments.forEach(d => { if (canViewDeptProfile(me, d)) scopeLinks.push({ type: 'dept', name: d }); });
-  } else if (me.role === '교사' && me.department && canViewDeptProfile(me, me.department)) {
-    scopeLinks.push({ type: 'dept', name: me.department });
-  } else if (me.role === '주교사' && me.grade && canViewGradeProfile(me, me.grade)) {
+  } else if (isLeadTeacherRole(me.role) && me.grade && canViewGradeProfile(me, me.grade)) {
     scopeLinks.push({ type: 'grade', name: me.grade });
   }
 
@@ -8978,7 +9282,7 @@ function renderStaffProfileView() {
   const info = staffScopeInfo(target);
   /* 학생 관련 항목(담당 학생 출석률·사유 계수·학생 목록)은 담당 교사에게만 표시.
      부장·총무·서무·과장·주교사는 직책·담당 범위 등 인원 정보만 보여 주는 인원 프로필로 연다. */
-  if (target.role !== '교사') return renderStaffPersonProfile(target, info);
+  if (!isTeacherRole(target.role)) return renderStaffPersonProfile(target, info);
   const scopeStudents = attStaffScopeStudents(target);
   const records = attScopeRecords(target);   /* 기록 스냅샷 기준 — 중간 이동 학생의 과거 기록 보존 */
   const anchor = attAnchorYmd();
@@ -9030,9 +9334,9 @@ function renderStaffProfileView() {
 function renderStaffPersonProfile(target, info) {
   const me = state.me;
   const perms = [];
-  if (target.role === '서무') perms.push('학년·부서 관리', '조직 인원 관리', '조직 배치', '시트 연동', '보안 설정');
-  if (target.role === '서무' || target.can_manage_rooms === true) perms.push('룸 관리');
-  if (target.role === '서무' || target.can_manage_culture === true) perms.push('문화부 협조 관리');
+  if (isAdmin(target)) perms.push('학년·부서 관리', '직책 관리', '조직 인원 관리', '조직 배치', '시트 연동', '보안 설정');
+  if (isAdmin(target) || target.can_manage_rooms === true) perms.push('룸 관리');
+  if (isAdmin(target) || target.can_manage_culture === true) perms.push('문화부 협조 관리');
   return `
   <div class="page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
     <div class="profile-topbar">
@@ -9079,7 +9383,7 @@ function renderScopeProfileView(type, name) {
   const range = attPeriodRange(period, anchor);
   const stats = attStats(records.filter(r => r.date >= range.start && r.date <= range.end));
   const allStats = attStats(records);
-  const staffList = state.staff.filter(m => (isDept ? (m.role === '교사' && m.department === name) : ((m.role === '주교사' || m.role === '교사') && m.grade === name)) && isStaffInViewerScope(me, m)).sort(sortStaff);
+  const staffList = state.staff.filter(m => (isDept ? (isTeacherRole(m.role) && m.department === name) : ((isLeadTeacherRole(m.role) || isTeacherRole(m.role)) && m.grade === name)) && isStaffInViewerScope(me, m)).sort(sortStaff);
   const periodLabel = attPeriodLabelOf(period);
   const monthRange = attPeriodRange('month', anchor);
   return `
@@ -9198,9 +9502,9 @@ function renderDuesView() {
   students.forEach(s => { if (s.department && !deptNames.includes(s.department)) deptNames.push(s.department); });
   const gradeNames = state.org.grades.filter(g => students.some(s => s.grade === g));
   students.forEach(s => { if (s.grade && !gradeNames.includes(s.grade)) gradeNames.push(s.grade); });
-  const scopeTitle = isManagerUp(me) ? '전체 학생' : me.role === '주교사' ? `${me.grade} 담당` : me.role === '교사' ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
-  const showDuesGrade = isManagerUp(me) || me.role === '교사';
-  const showDuesDept = isManagerUp(me) || me.role === '주교사';
+  const scopeTitle = isManagerUp(me) ? '전체 학생' : isLeadTeacherRole(me.role) ? `${me.grade} 담당` : isTeacherRole(me.role) ? `${me.grade ? `${me.grade} ` : ''}${me.department} 담당` : '';
+  const showDuesGrade = isManagerUp(me) || isTeacherRole(me.role);
+  const showDuesDept = isManagerUp(me) || isLeadTeacherRole(me.role);
   const duesGradeSource = isManagerUp(me) ? state.org.grades : Array.from(new Set(baseStudents.map(s => s.grade)));
   const duesDeptSource = isManagerUp(me) ? deptOptionsForGrade(dg, dd) : Array.from(new Set(baseStudents.map(s => s.department)));
   const duesFilterBar = (showDuesGrade || showDuesDept) ? `
@@ -10606,7 +10910,7 @@ function handleCultureDelete(id) {
 async function handleStaffPermToggle(staffId, perm, checked) {
   const target = state.staff.find(s => s.id === staffId);
   if (!target) return;
-  if (target.role === '서무') { render(); return; }
+  if (isAdmin(target)) { render(); return; }
   if (!['can_manage_rooms', 'can_manage_culture'].includes(perm)) return;
   const perms = { can_manage_rooms: target.can_manage_rooms === true, can_manage_culture: target.can_manage_culture === true };
   perms[perm] = !!checked;
@@ -10661,6 +10965,9 @@ document.addEventListener('click', (e) => {
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
       case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old, el.dataset.grade || ''); break;
       case 'org-delete': handleOrgDelete(el.dataset.type, el.dataset.name, el.dataset.grade || ''); break;
+      case 'role-rename-start': state.orgEditing = { type: 'role', name: el.dataset.name, grade: '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
+      case 'role-rename-save': handleRoleRename(el.dataset.old); break;
+      case 'role-delete': handleRoleDelete(el.dataset.name); break;
       /* 출결·회비 필터 초기화 */
       case 'att-filter-reset': state.attGrade = ''; state.attDept = ''; render(); break;
       case 'dues-filter-reset': state.duesGrade = ''; state.duesDept = ''; render(); break;
@@ -10764,6 +11071,7 @@ document.addEventListener('submit', (e) => {
   else if (form.id === 'login-form') handleLogin();
   else if (form.id === 'student-form') handleSaveStudent(e);
   else if (form.dataset.form === 'org-add') handleOrgAdd(form);
+  else if (form.dataset.form === 'role-add') handleRoleAdd(form);
   else if (form.dataset.form === 'staff-save') handleStaffSave(form);
   else if (form.dataset.form === 'att-reason') handleAttReasonSave(form);
   else if (form.dataset.form === 'dues-detail') handleDuesDetailSave(form);
@@ -10898,9 +11206,9 @@ document.addEventListener('change', (e) => {
     const gf = document.getElementById('staff-grade-field');
     const df = document.getElementById('staff-dept-field');
     const tgf = document.getElementById('staff-teacher-grade-field');
-    if (gf) gf.hidden = v !== '주교사';
-    if (df) df.hidden = v !== '교사';
-    if (tgf) tgf.hidden = v !== '교사';
+    if (gf) gf.hidden = !isLeadTeacherRole(v);
+    if (df) df.hidden = !isTeacherRole(v);
+    if (tgf) tgf.hidden = !isTeacherRole(v);
   }
   else if (t.id === 'dues-month-input') {
     const v = t.value;
@@ -10941,7 +11249,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && modalState.open) closeModal();
   if (e.key === 'Enter' && state.orgEditing && e.target && e.target.id === 'org-rename-input') {
     e.preventDefault();
-    handleOrgRename(state.orgEditing.type, state.orgEditing.name, state.orgEditing.grade || '');
+    if (state.orgEditing.type === 'role') handleRoleRename(state.orgEditing.name);
+    else handleOrgRename(state.orgEditing.type, state.orgEditing.name, state.orgEditing.grade || '');
   }
 });
 

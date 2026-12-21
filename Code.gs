@@ -188,9 +188,26 @@ var SCORE_KEYS = [
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
 var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime'];
-var ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장', '주교사', '교사'];
-var MANAGER_ROLES = ['부장', '총무', '서무', '과장', '교육과장', '심방과장', '문화과장'];
-var ROLE_ORDER = { '부장': 1, '총무': 2, '서무': 2, '과장': 3, '교육과장': 3, '심방과장': 3, '문화과장': 3, '주교사': 4, '교사': 5 };
+/* 기본 직책 정의 — config_org 시트의 type='role_defs' 행(JSON)에 저장·편집되며,
+ * 시트에 role_defs가 없으면 이 기본값으로 안전하게 폴백한다.
+ * { id, name, tier, style, is_admin } — tier 1 부장급 / 2 총무·서무급 / 3 과장급 / 4 주교사급 / 5 교사급 */
+var DEFAULT_ROLE_DEFS = [
+  { id: 'head', name: '부장', tier: 1, style: 'head', is_admin: false },
+  { id: 'general', name: '총무', tier: 2, style: 'general', is_admin: false },
+  { id: 'admin', name: '서무', tier: 2, style: 'admin', is_admin: true },
+  { id: 'manager', name: '과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'edu', name: '교육과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'counsel', name: '상담과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'culture', name: '문화과장', tier: 3, style: 'manager', is_admin: false },
+  { id: 'lead', name: '주교사', tier: 4, style: 'lead', is_admin: false },
+  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false }
+];
+var ROLE_TIER_STYLES = { 1: 'head', 2: 'general', 3: 'manager', 4: 'lead', 5: 'teacher' };
+/* 레거시 호환 상수 — 실제 권한 판별은 config_org의 동적 role_defs를 사용한다 */
+var ROLES = DEFAULT_ROLE_DEFS.map(function (d) { return d.name; });
+var MANAGER_ROLES = DEFAULT_ROLE_DEFS.filter(function (d) { return d.tier <= 3; }).map(function (d) { return d.name; });
+var ROLE_ORDER = {}; DEFAULT_ROLE_DEFS.forEach(function (d) { ROLE_ORDER[d.name] = d.tier; });
+var __ROLE_DEFS_CACHE = null; /* 한 실행(요청) 안에서만 쓰는 role_defs 메모 */
 var TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 var GATE_PASSWORD_PROP = 'ORG_GATE_PASSWORD';
 var GATE_DEFAULT_PASSWORD = '1234';
@@ -204,7 +221,7 @@ var DEMO_STAFF = [
   ['M02', '이수진', '총무', '', '', 1001, 2, 0, 0],
   ['M03', '김은혜', '서무', '', '', 1002, 3, 1, 1],
   ['M04', '최민수', '교육과장', '', '', 1003, 4, 0, 0],
-  ['M09', '박지훈', '심방과장', '', '', 1008, 5, 0, 0],
+  ['M09', '박지훈', '상담과장', '', '', 1008, 5, 0, 0],
   ['M10', '서지영', '문화과장', '', '', 1009, 6, 0, 0],
   ['M05', '정하늘', '주교사', '중1', '', 1004, 7, 0, 0],
   ['M06', '윤서연', '주교사', '중2', '', 1005, 8, 0, 0],
@@ -504,6 +521,7 @@ function setupDemoSheets() {
     } catch (e) { proceed = true; }
     if (!proceed) return;
   }
+  __ROLE_DEFS_CACHE = null;
   writeSheet_(ss, SHEET_CONFIG, CONFIG_HEADERS, buildConfigRows_());
   writeSheet_(ss, SHEET_STAFF, STAFF_HEADERS, DEMO_STAFF);
   writeSheet_(ss, SHEET_STUDENTS, STUDENT_HEADERS, DEMO_STUDENTS);
@@ -552,6 +570,8 @@ function setupDemoSheets() {
 
 function buildConfigRows_() {
   var rows = [];
+  /* 직책 정의(role_defs) — 한 행의 name 열에 JSON 배열로 저장 */
+  rows.push(['role_defs', JSON.stringify(DEFAULT_ROLE_DEFS), 0, '']);
   DEMO_GRADES.forEach(function (g, i) { rows.push(['grade', g, i + 1, '']); });
   DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['department', d, i + 1, '']); });
   /* 학년별 소속 부서 — 데모 기본값은 중1~고3 각각 1부~10부 */
@@ -627,6 +647,7 @@ function doGet(e) {
 
 function doPost(e) {
   try {
+    __ROLE_DEFS_CACHE = null;
     var raw = (e && e.postData && e.postData.contents) || '{}';
     var body = JSON.parse(raw);
     var action = String(body.action || '');
@@ -641,6 +662,9 @@ function doPost(e) {
       case 'deleteStudent': result = apiDeleteStudent_(body); break;
       case 'uploadPhoto': result = apiUploadPhoto_(body); break;
       case 'orgConfig': result = apiOrgConfig_(body); break;
+      case 'renameRole': result = apiRenameRole_(body); break;
+      case 'addRole': result = apiAddRole_(body); break;
+      case 'deleteRole': result = apiDeleteRole_(body); break;
       case 'saveStaff': result = apiSaveStaff_(body); break;
       case 'deleteStaff': result = apiDeleteStaff_(body); break;
       case 'getAttendance': result = apiGetAttendance_(body); break;
@@ -923,10 +947,105 @@ function toScore_(v) {
 }
 
 /* ---------- 도메인 읽기 ---------- */
+function normalizeRoleDefs_(raw) {
+  var list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (e) { list = null; }
+  }
+  var base = (Array.isArray(list) && list.length) ? list : DEFAULT_ROLE_DEFS;
+  var out = [];
+  base.forEach(function (r, i) {
+    if (!r || typeof r !== 'object') return;
+    var name = String(r.name === null || r.name === undefined ? '' : r.name).trim();
+    if (!name) return;
+    if (out.some(function (x) { return x.name === name; })) return;
+    var tier = Math.round(Number(r.tier));
+    if (!isFinite(tier) || tier < 1 || tier > 5) tier = 5;
+    var id = String(r.id || '').trim() || ('role_' + (i + 1));
+    var style = String(r.style || '').trim() || (ROLE_TIER_STYLES[tier] || 'teacher');
+    out.push({
+      id: id,
+      name: name,
+      tier: tier,
+      style: style,
+      is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1 || r.is_admin === '1'
+    });
+  });
+  if (!out.length) {
+    return DEFAULT_ROLE_DEFS.map(function (d) { return { id: d.id, name: d.name, tier: d.tier, style: d.style, is_admin: d.is_admin }; });
+  }
+  return out;
+}
+
+function roleDefsFromRows_(items) {
+  var raw = null;
+  (items || []).forEach(function (r) {
+    var ty = String(r.type || '').trim().toLowerCase();
+    if (ty === 'role_defs') raw = r.name;
+  });
+  return normalizeRoleDefs_(raw);
+}
+
+/* 현재 직책 정의 — config_org의 role_defs가 없으면 기본값으로 폴백 */
+function getRoleDefs_(config) {
+  if (config && Array.isArray(config.role_defs)) return config.role_defs;
+  if (__ROLE_DEFS_CACHE) return __ROLE_DEFS_CACHE;
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  __ROLE_DEFS_CACHE = roleDefsFromRows_(t.rows);
+  return __ROLE_DEFS_CACHE;
+}
+
+/* role_defs 행을 config_org 시트에 다시 저장 (기존 role_defs 행 제거 후 1행 추가) */
+function writeRoleDefs_(defs) {
+  var sh = getSpreadsheet_().getSheetByName(SHEET_CONFIG);
+  if (!sh) fail_('sheet_missing', "'" + SHEET_CONFIG + "' 시트가 없습니다. 스프레드시트에서 setupDemoSheets()를 먼저 실행해 주세요.");
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  var oldRows = t.rows.filter(function (r) { return String(r.type || '').trim().toLowerCase() === 'role_defs'; });
+  oldRows.sort(function (a, b) { return b._row - a._row; }).forEach(function (r) { t.sheet.deleteRow(r._row); });
+  var norm = normalizeRoleDefs_(defs);
+  appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: 'role_defs', name: JSON.stringify(norm), sort: 0, grade: '' });
+  __ROLE_DEFS_CACHE = norm;
+  return norm;
+}
+
+function findRoleDefExact_(name, defs) {
+  var n = String(name || '').trim();
+  if (!n) return null;
+  var list = defs || getRoleDefs_();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].name === n || list[i].id === n) return list[i];
+  }
+  return null;
+}
+/* 직책 이름(또는 id)으로 정의를 찾는다. 예전 이름 '심방과장'은 '상담과장'(id=counsel) 정의로 호환 */
+function roleDefOf_(role, defs) {
+  var n = String(role || '').trim();
+  if (!n) return null;
+  var list = defs || getRoleDefs_();
+  var d = findRoleDefExact_(n, list);
+  if (d) return d;
+  if (n === '심방과장') {
+    for (var i = 0; i < list.length; i++) { if (list[i].id === 'counsel' || list[i].name === '상담과장') return list[i]; }
+  }
+  return null;
+}
+function roleNameOf_(role, defs) { var d = roleDefOf_(role, defs); return d ? d.name : String(role || '').trim(); }
+function roleTier_(role, defs) { var d = roleDefOf_(role, defs); return d ? d.tier : 9; }
+function roleStyle_(role, defs) { var d = roleDefOf_(role, defs); return d ? d.style : 'teacher'; }
+function isManagerRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.tier <= 3; }
+function isAdminRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.is_admin === true; }
+function isLeadRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.tier === 4; }
+function isTeacherRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.tier === 5; }
+function adminRoleNames_(defs) {
+  return (defs || getRoleDefs_()).filter(function (d) { return d.is_admin === true; }).map(function (d) { return d.name; });
+}
+function isAdmin_(staff) { return !!staff && isAdminRole_(staff.role); }
+
 function readConfig_() {
   var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
   var items = t.rows.slice().sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); });
   var grades = [], legacyDepartments = [], explicit = {};
+  var roleDefs = roleDefsFromRows_(items);
   items.forEach(function (r) {
     var type = String(r.type || '').trim().toLowerCase();
     var name = String(r.name || '').trim();
@@ -951,7 +1070,8 @@ function readConfig_() {
     gradeDepartments[g].forEach(function (d) { if (departments.indexOf(d) < 0) departments.push(d); });
   });
   if (!grades.length) departments = legacyDepartments.slice();
-  return { grades: grades, departments: departments, grade_departments: gradeDepartments };
+  __ROLE_DEFS_CACHE = roleDefs;
+  return { grades: grades, departments: departments, grade_departments: gradeDepartments, role_defs: roleDefs };
 }
 
 /* 학년별 부서 목록 조회 (fallback: 전체 부서 목록) */
@@ -1097,8 +1217,8 @@ function teacherScopeMatches_(staff, grade, department) {
 function recordInScope_(staff, r) {
   if (!staff) return false;
   if (isManagerRole_(staff.role)) return true;
-  if (staff.role === '주교사') return !!staff.grade && r.grade === staff.grade;
-  if (staff.role === '교사') return teacherScopeMatches_(staff, r.grade, r.department);
+  if (isLeadRole_(staff.role)) return !!staff.grade && r.grade === staff.grade;
+  if (isTeacherRole_(staff.role)) return teacherScopeMatches_(staff, r.grade, r.department);
   return false;
 }
 
@@ -1249,8 +1369,8 @@ function deleteDuesForStudent_(studentId) {
 function publicStaff_(s) {
   return {
     id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
-    can_manage_rooms: s.role === '서무' || s.can_manage_rooms === true,
-    can_manage_culture: s.role === '서무' || s.can_manage_culture === true
+    can_manage_rooms: isAdminRole_(s.role) || s.can_manage_rooms === true,
+    can_manage_culture: isAdminRole_(s.role) || s.can_manage_culture === true
   };
 }
 
@@ -1265,26 +1385,23 @@ function publicStudent_(s) {
 }
 
 /* =========================================================
- *  5. 권한 규칙 (서버 재검증)
+ *  5. 권한 규칙 (서버 재검증) — config_org의 동적 role_defs 기준
  * ========================================================= */
-function isManagerRole_(role) { return MANAGER_ROLES.indexOf(role) >= 0; }
-
 function canView_(staff, s) {
   if (!staff || !s) return false;
-  if (isManagerRole_(staff.role)) return true;              /* 부장·총무·서무·과장(교육/심방/문화포함): 전체 */
-  if (staff.role === '주교사') return !!staff.grade && s.grade === staff.grade;          /* 자기 학년만 */
-  if (staff.role === '교사') return teacherScopeMatches_(staff, s.grade, s.department); /* 자기 학년+부서(학년 미배정 레거시는 부서만) */
+  if (isManagerRole_(staff.role)) return true;              /* tier 1~3 (부장·총무·서무·과장급): 전체 */
+  if (isLeadRole_(staff.role)) return !!staff.grade && s.grade === staff.grade;          /* 주교사급(tier 4): 자기 학년 전체 */
+  if (isTeacherRole_(staff.role)) return teacherScopeMatches_(staff, s.grade, s.department); /* 교사급(tier 5): 자기 학년+부서 */
   return false;
 }
 
 function canEdit_(staff, s) { return canView_(staff, s); }
-function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장 이상·서무 */
-function isAdmin_(staff) { return !!staff && staff.role === '서무'; }
-function canManageRooms_(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_rooms === true); }
-function canManageCulture_(staff) { return !!staff && (staff.role === '서무' || staff.can_manage_culture === true); }
+function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장급 이상·관리자 */
+function canManageRooms_(staff) { return !!staff && (isAdminRole_(staff.role) || staff.can_manage_rooms === true); }
+function canManageCulture_(staff) { return !!staff && (isAdminRole_(staff.role) || staff.can_manage_culture === true); }
 
 function sortStaffPublic_(a, b) {
-  return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
+  return roleTier_(a.role) - roleTier_(b.role) || (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko');
 }
 
 /* =========================================================
@@ -1363,18 +1480,18 @@ function calendarEventVisibleFor_(me, ev, students, staffList) {
   var ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
   var byId = {};
   (students || []).forEach(function (s) { byId[s.id] = s; });
-  if (me.role === '주교사') {
+  if (isLeadRole_(me.role)) {
     if (me.grade && ids.some(function (id) { return byId[id] && byId[id].grade === me.grade; })) return true;
     var teacher = null;
     (staffList || []).forEach(function (x) { if (x.id === ev.teacher_id) teacher = x; });
-    if (teacher && teacher.role === '주교사' && teacher.grade === me.grade) return true;
-    if (teacher && teacher.role === '교사' && teacher.department) {
+    if (teacher && isLeadRole_(teacher.role) && teacher.grade === me.grade) return true;
+    if (teacher && isTeacherRole_(teacher.role) && teacher.department) {
       if (teacher.grade && teacher.grade !== me.grade) return false;
       return (students || []).some(function (s) { return s.grade === me.grade && s.department === teacher.department; });
     }
     return false;
   }
-  if (me.role === '교사') {
+  if (isTeacherRole_(me.role)) {
     return !!me.department && ids.some(function (id) { return byId[id] && teacherScopeMatches_(me, byId[id].grade, byId[id].department); });
   }
   return false;
@@ -1623,12 +1740,12 @@ function apiSaveStudent_(body) {
     birthdate: String(input.birthdate || '').trim(),
     club: String(input.club || '').trim()
   };
-  /* 주교사는 자기 학년, 교사는 자기 학년+부서(학년 미배정 레거시는 부서) 학생만 저장 가능 */
-  if (me.role === '주교사') {
+  /* 주교사급은 자기 학년, 교사급은 자기 학년+부서(학년 미배정 레거시는 부서) 학생만 저장 가능 */
+  if (isLeadRole_(me.role)) {
     if (!data.grade) data.grade = me.grade;
     if (data.grade !== me.grade) fail_('forbidden', '주교사는 자기 학년 학생만 저장할 수 있습니다.');
   }
-  if (me.role === '교사') {
+  if (isTeacherRole_(me.role)) {
     if (!data.department) data.department = me.department;
     if (data.department !== me.department) fail_('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
     if (me.grade) {
@@ -1848,6 +1965,136 @@ function apiOrgConfigDepartment_(op, name, newName, grade, config) {
   }
 }
 
+/* =========================================================
+ *  직책 관리 (서무 전용) — renameRole / addRole / deleteRole
+ *  config_org의 role_defs(JSON)를 변경하고, 이름 변경 시 관련 시트의
+ *  staff.role · room_bookings · culture_requests(처리자·요청자·결정자 라벨)를 연쇄 갱신한다.
+ * ========================================================= */
+function freshMeFor_(me) {
+  if (!me) return me;
+  var all = readStaff_();
+  for (var i = 0; i < all.length; i++) { if (all[i].id === me.id) return all[i]; }
+  return me;
+}
+
+/* 시트의 지정된 헤더 열들에서 값이 oldName인 셀을 모두 newName으로 바꾼다 (헤더에 없는 열은 건너뜀) */
+function cascadeRoleCols_(sheetName, fieldNames, oldName, newName) {
+  var sh = getSpreadsheet_().getSheetByName(sheetName);
+  if (!sh) return 0;
+  var head = headerMap_(sh);
+  var cols = [];
+  fieldNames.forEach(function (h) { var idx = head.indexOf(h); if (idx >= 0) cols.push(idx + 1); });
+  if (!cols.length) return 0;
+  var values = sh.getDataRange().getValues();
+  var n = 0;
+  for (var r = 1; r < values.length; r++) {
+    for (var c = 0; c < cols.length; c++) {
+      var col = cols[c];
+      var v = values[r][col - 1];
+      if (String(v === null || v === undefined ? '' : v).trim() === oldName) {
+        sh.getRange(r + 1, col).setValue(newName);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+function cascadeRoleRename_(oldName, newName) {
+  cascadeRoleCols_(SHEET_STAFF, ['role'], oldName, newName);
+  cascadeRoleCols_(SHEET_ROOM_BOOKINGS, ['reviewed_by_role', 'requester_role', 'decided_by_role', 'applicant_role'], oldName, newName);
+  cascadeRoleCols_(SHEET_CULTURE, ['reviewed_by_role', 'requester_role', 'decided_by_role', 'applicant_role'], oldName, newName);
+  /* culture_requests.history JSON의 by_role 등도 연쇄 변경 */
+  try {
+    var sh = getSpreadsheet_().getSheetByName(SHEET_CULTURE);
+    if (sh) {
+      var t = readObjects_(SHEET_CULTURE, CULTURE_HEADERS);
+      var hcol = t.headers.indexOf('history') + 1;
+      if (hcol > 0) {
+        for (var i = 0; i < t.rows.length; i++) {
+          var raw = String(t.rows[i].history || '').trim();
+          if (!raw) continue;
+          var arr;
+          try { arr = JSON.parse(raw); } catch (e) { continue; }
+          if (!Array.isArray(arr)) continue;
+          var changed = false;
+          arr.forEach(function (h) {
+            if (!h || typeof h !== 'object') return;
+            ['by_role', 'decided_by_role', 'requester_role', 'reviewed_by_role'].forEach(function (k) {
+              if (String(h[k] || '').trim() === oldName) { h[k] = newName; changed = true; }
+            });
+          });
+          if (changed) sh.getRange(t.rows[i]._row, hcol).setValue(JSON.stringify(arr));
+        }
+      }
+    }
+  } catch (e) {}
+}
+
+function apiRenameRole_(body) {
+  var me = verifyToken_(body.token);
+  if (!isAdmin_(me)) fail_('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+  var oldName = String(body.name || body.oldName || '').trim();
+  var newName = String(body.newName || '').trim();
+  if (!oldName) fail_('bad_request', '변경할 직책을 지정해 주세요.');
+  if (!newName) fail_('bad_request', '새 직책 이름을 입력해 주세요.');
+  if (newName.length > 30) fail_('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
+  var defs = getRoleDefs_().slice();
+  var idx = -1;
+  for (var i = 0; i < defs.length; i++) { if (defs[i].name === oldName || defs[i].id === oldName) { idx = i; break; } }
+  if (idx < 0) fail_('not_found', "'" + oldName + "' 직책을 찾을 수 없습니다.");
+  var curName = defs[idx].name;
+  if (newName === curName) return buildData_(freshMeFor_(me), body.token);
+  for (var k = 0; k < defs.length; k++) {
+    if (k !== idx && defs[k].name === newName) fail_('duplicate', "'" + newName + "' 직책은(는) 이미 있습니다.");
+  }
+  defs[idx] = { id: defs[idx].id, name: newName, tier: defs[idx].tier, style: defs[idx].style, is_admin: defs[idx].is_admin === true };
+  writeRoleDefs_(defs);
+  cascadeRoleRename_(curName, newName);
+  return buildData_(freshMeFor_(me), body.token);
+}
+
+function apiAddRole_(body) {
+  var me = verifyToken_(body.token);
+  if (!isAdmin_(me)) fail_('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+  var name = String(body.name || '').trim();
+  var tier = Math.round(Number(body.tier));
+  if (!name) fail_('bad_request', '직책 이름을 입력해 주세요.');
+  if (name.length > 30) fail_('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
+  if (!isFinite(tier) || tier < 1 || tier > 5) fail_('bad_request', '권한 단계가 올바르지 않습니다.');
+  var defs = getRoleDefs_().slice();
+  for (var i = 0; i < defs.length; i++) {
+    if (defs[i].name === name) fail_('duplicate', "'" + name + "' 직책은(는) 이미 있습니다.");
+  }
+  var style = tier === 2 ? 'general' : (ROLE_TIER_STYLES[tier] || 'teacher');
+  defs.push({ id: genId_('R'), name: name, tier: tier, style: style, is_admin: false });
+  writeRoleDefs_(defs);
+  return buildData_(freshMeFor_(me), body.token);
+}
+
+function apiDeleteRole_(body) {
+  var me = verifyToken_(body.token);
+  if (!isAdmin_(me)) fail_('forbidden', '직책 관리는 서무만 할 수 있습니다.');
+  var name = String(body.name || '').trim();
+  if (!name) fail_('bad_request', '삭제할 직책을 지정해 주세요.');
+  var defs = getRoleDefs_().slice();
+  var idx = -1;
+  for (var i = 0; i < defs.length; i++) { if (defs[i].name === name || defs[i].id === name) { idx = i; break; } }
+  if (idx < 0) fail_('not_found', "'" + name + "' 직책을 찾을 수 없습니다.");
+  var target = defs[idx];
+  var useCount = readStaff_().filter(function (s) { return s.role === target.name; }).length;
+  if (useCount > 0) {
+    fail_('in_use', "'" + target.name + "' 직책에는 구성원 " + useCount + "명이 있어 삭제할 수 없습니다. 먼저 구성원의 직책을 다른 직책으로 변경해 주세요.");
+  }
+  if (target.is_admin === true) {
+    var adminRoleCount = defs.filter(function (d) { return d.is_admin === true; }).length;
+    if (adminRoleCount <= 1) fail_('last_admin', "'" + target.name + "'은(는) 마지막 관리자 직책이라 삭제할 수 없습니다.");
+  }
+  defs.splice(idx, 1);
+  writeRoleDefs_(defs);
+  return buildData_(freshMeFor_(me), body.token);
+}
+
 /* 학년·부서 이름 변경 연쇄 반영 — 관련 시트 전체(students · staff · attendance · archives · scheduled_placements 등)를 갱신한다.
  * gradeScope가 있으면(학년별 부서 이름변경) 그 학년 소속 행 + grade가 비어 있는 레거시 행까지 함께 바꾼다. */
 function cascadeRenameCol_(sheetName, headers, targetField, gradeField, oldName, newName, scope, allowEmptyGrade) {
@@ -1902,7 +2149,7 @@ function cascadeRename_(type, oldName, newName, gradeScope) {
         var rcolS = ts.headers.indexOf('role') + 1;
         for (var i = 0; i < ts.rows.length; i++) {
           var rr = ts.rows[i];
-          if (String(rr.department || '').trim() === newName && !String(rr.grade || '').trim() && String(rr.role || '').trim() === '교사') {
+          if (String(rr.department || '').trim() === newName && !String(rr.grade || '').trim() && isTeacherRole_(String(rr.role || '').trim())) {
             ts.sheet.getRange(rr._row, gcolS).setValue(scope);
           }
         }
@@ -2439,7 +2686,7 @@ function apiSaveStaff_(body) {
 
   if (!name) fail_('bad_request', '이름을 입력해 주세요.');
   if (name.length > 20) fail_('bad_request', '이름은 20자 이하로 입력해 주세요.');
-  if (ROLES.indexOf(role) < 0) fail_('bad_request', '직책이 올바르지 않습니다.');
+  if (!findRoleDefExact_(role, getRoleDefs_())) fail_('bad_request', '직책이 올바르지 않습니다.');
 
   var staff = readStaff_();
   var existing = null;
@@ -2450,11 +2697,11 @@ function apiSaveStaff_(body) {
   }
 
   var config = readConfig_();
-  if (role === '주교사') {
+  if (isLeadRole_(role, config.role_defs)) {
     if (!grade) fail_('bad_request', '주교사는 담당 학년을 선택해 주세요.');
     if (config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
     department = '';
-  } else if (role === '교사') {
+  } else if (isTeacherRole_(role, config.role_defs)) {
     if (!department) fail_('bad_request', '교사는 담당 부서를 선택해 주세요.');
     /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
     if (!deptAllowedForGrade_(config, grade, department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
@@ -2474,16 +2721,16 @@ function apiSaveStaff_(body) {
     fail_('bad_request', 'PIN은 숫자 4~8자리로 입력해 주세요.');
   }
 
-  if (existing && existing.role === '서무' && role !== '서무') {
+  if (existing && isAdminRole_(existing.role, config.role_defs) && !isAdminRole_(role, config.role_defs)) {
     var adminCount = 0;
-    staff.forEach(function (s) { if (s.role === '서무') adminCount++; });
+    staff.forEach(function (s) { if (isAdminRole_(s.role, config.role_defs)) adminCount++; });
     if (adminCount <= 1) fail_('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
   }
 
   var data = {
     name: name, role: role, grade: grade, department: department, pin: pin,
-    can_manage_rooms: existing ? (existing.can_manage_rooms ? 1 : 0) : (role === '서무' ? 1 : 0),
-    can_manage_culture: existing ? (existing.can_manage_culture ? 1 : 0) : (role === '서무' ? 1 : 0)
+    can_manage_rooms: existing ? (existing.can_manage_rooms ? 1 : 0) : (isAdminRole_(role, config.role_defs) ? 1 : 0),
+    can_manage_culture: existing ? (existing.can_manage_culture ? 1 : 0) : (isAdminRole_(role, config.role_defs) ? 1 : 0)
   };
   if (existing) {
     data.id = existing.id;
@@ -2513,9 +2760,9 @@ function apiDeleteStaff_(body) {
   for (var i = 0; i < staff.length; i++) { if (staff[i].id === id) { target = staff[i]; break; } }
   if (!target) fail_('not_found', '구성원을 찾을 수 없습니다.');
   if (target.id === me.id) fail_('self_delete', '현재 로그인한 본인 계정은 삭제할 수 없습니다.');
-  if (target.role === '서무') {
+  if (isAdminRole_(target.role)) {
     var adminCount = 0;
-    staff.forEach(function (s) { if (s.role === '서무') adminCount++; });
+    staff.forEach(function (s) { if (isAdminRole_(s.role)) adminCount++; });
     if (adminCount <= 1) fail_('last_admin', '서무가 최소 1명은 있어야 합니다.');
   }
   var t = readObjects_(SHEET_STAFF, STAFF_HEADERS);
@@ -3030,7 +3277,7 @@ function apiSaveStaffPermissions_(body) {
   var target = null;
   for (var i = 0; i < staff.length; i++) { if (staff[i].id === id) { target = staff[i]; break; } }
   if (!target) fail_('not_found', '구성원을 찾을 수 없습니다.');
-  if (target.role === '서무') fail_('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
+  if (isAdminRole_(target.role)) fail_('bad_request', '서무는 룸 관리·문화부 협조 관리 권한을 기본적으로 모두 가집니다.');
   ensureColumn_(SHEET_STAFF, 'can_manage_rooms');
   ensureColumn_(SHEET_STAFF, 'can_manage_culture');
   var sh = getSpreadsheet_().getSheetByName(SHEET_STAFF);
