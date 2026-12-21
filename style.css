@@ -1617,3 +1617,59 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .stage-group-head{padding:9px 10px}
   .stage-title{font-size:12px}
 }
+
+/* =========================================================
+   동아리부(문화과장 산하) · 학생 사명 · 전체 공유 일정
+   ========================================================= */
+.person-card.org-node.role-club_teacher{--tone-step:linear-gradient(135deg,#0f766e,#14b8a6);--tone-border:#5eead4;--tone-bg:#f0fdfa;--tone-ink:#0f766e}
+.role-badge.role-club_teacher, .role-club_teacher.role-badge{background:#ccfbf1;color:#0f766e}
+.club-branch{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;padding-top:18px;margin-top:2px;min-width:0}
+.club-branch::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:#94a3b8}
+.club-branch::after{content:'';position:absolute;top:0;left:50%;width:2px;height:18px;background:#94a3b8;transform:translateX(-50%)}
+.club-branch-head{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:3px 10px;border-radius:999px;border:1.5px solid #5eead4;background:#f0fdfa;color:#0f766e;box-shadow:0 3px 8px rgba(15,118,110,.1);white-space:nowrap;max-width:100%}
+.club-branch-title{font-size:12px;font-weight:800;letter-spacing:-.01em}
+.club-branch-counts{font-size:9px;font-weight:700;color:#0f766e;opacity:.85}
+.club-branch-cards{position:relative;display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;padding-top:16px;gap:10px;width:fit-content;max-width:100%;min-width:0}
+.club-branch-cards::before{content:'';position:absolute;top:0;left:70px;right:70px;height:2px;background:#94a3b8}
+.club-branch-cards .person-card.org-node{flex:0 0 150px;width:150px;max-width:150px}
+.club-branch-cards .person-card.org-node::before{content:'';position:absolute;top:-16px;left:50%;width:2px;height:16px;background:#94a3b8;transform:translateX(-50%)}
+.club-branch .grade-unassigned-chip{max-width:520px}
+/* 학생 사명 라벨 */
+.duty-badges{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.duty-badge{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;background:#fef3c7;border:1px solid #fcd34d;color:#92400e;font-size:10.5px;font-weight:800;white-space:nowrap;line-height:1.35}
+.duty-badge-remove{cursor:pointer;font-family:inherit}
+.duty-badge-remove:hover{background:#fde68a}
+.duty-empty{font-size:10.5px;color:var(--muted);font-weight:700}
+.student-card-duties{margin:2px 0 1px}
+.profile-duty-row{margin-top:6px}
+.duty-edit-section,.duty-history-section{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:10px}
+.duty-edit-head h2{font-size:15px;font-weight:800;display:flex;align-items:center;gap:6px}
+.duty-edit-head p,.duty-history-section .att-section-head p{font-size:12px;color:var(--muted);margin-top:3px}
+.duty-preset-list{display:flex;flex-wrap:wrap;gap:6px}
+.duty-chip{appearance:none;border:1.5px solid var(--line);background:#fff;color:var(--ink-2,#334155);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;min-height:34px}
+.duty-chip:hover{border-color:#f59e0b;background:#fffbeb}
+.duty-chip.selected{background:#fef3c7;border-color:#f59e0b;color:#92400e}
+.duty-selected-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.duty-selected-label{font-size:11px;font-weight:800;color:var(--muted)}
+.duty-custom-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.duty-custom-row .text-input{flex:1 1 220px;min-width:0}
+.duty-history-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.duty-history-item{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fafcff}
+.duty-history-meta{font-size:12px;font-weight:700;color:var(--ink-2,#334155)}
+.duty-history-date{font-size:10.5px;color:var(--muted);font-weight:700}
+/* 전체 교사 공유 일정 배지 */
+.cal-shared-badge{display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;border-radius:999px;padding:1px 7px;white-space:nowrap;line-height:1.4}
+.cal-ev-shared-tag{font-size:8.5px;font-weight:800;color:#92400e;background:#fef3c7;border:1px solid #fcd34d;border-radius:999px;padding:0 4px;white-space:nowrap;line-height:1.35}
+.cal-ev.is-shared{box-shadow:inset 0 0 0 1.5px #f59e0b}
+.cal-list-row.is-shared{background:#fffdf5;box-shadow:inset 3px 0 0 #f59e0b}
+.cal-share-check{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1.5px solid #fcd34d;background:#fffbeb;border-radius:12px;cursor:pointer;font-size:12.5px;line-height:1.45}
+.cal-share-check input{margin-top:3px;width:18px;height:18px;flex:0 0 auto;accent-color:#d97706}
+.cal-share-check b{display:inline}
+.cal-share-check small{display:block;color:#78350f;font-size:11px;margin-top:2px}
+.cal-shared-owner{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px}
+.cal-shared-owner small{font-size:11px;color:var(--muted);font-weight:700}
+.archive-duties{margin-top:4px}
+@media (max-width:820px){
+  .duty-edit-section,.duty-history-section{padding:13px 12px}
+  .club-branch-cards .person-card.org-node{flex:1 1 130px;width:auto;max-width:190px}
+}

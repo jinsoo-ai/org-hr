@@ -10,11 +10,11 @@
 /* =========================================================
    1. 상수 · 아이콘
    ========================================================= */
-/* =========================================================
+/* =
    직책 정의 — config_org의 role_defs로 서무가 이름 변경·추가·삭제할 수 있다.
-   한 직책: { id, name, tier, style, is_admin }
-   tier 1 부장급(전체) / 2 총무·서무급(전체, is_admin=관리자) / 3 과장급(전체) /
-        4 주교사급(담당 학년 전체) / 5 교사급(담당 학년+부서)
+   한 직책: { id, name, tier, style, is_admin, is_club_teacher }
+   tier 1 부장(전체) / 2 총무·서무(전체, is_admin=관리자) / 3 과장(전체) /
+        4 주교사(담당 학년 전체) / 5 교사(담당 학년+부서, 동아리 교사는 담당 동아리)
    ========================================================= */
 const DEFAULT_ROLE_DEFS = [
   { id: 'head', name: '부장', tier: 1, style: 'head', is_admin: false },
@@ -25,11 +25,13 @@ const DEFAULT_ROLE_DEFS = [
   { id: 'counsel', name: '상담과장', tier: 3, style: 'manager', is_admin: false },
   { id: 'culture', name: '문화과장', tier: 3, style: 'manager', is_admin: false },
   { id: 'lead', name: '주교사', tier: 4, style: 'lead', is_admin: false },
-  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false }
+  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false },
+  { id: 'club', name: '동아리 교사', tier: 5, style: 'club_teacher', is_admin: false, is_club_teacher: true }
 ];
 const ROLE_TIER_STYLES = { 1: 'head', 2: 'general', 3: 'manager', 4: 'lead', 5: 'teacher' };
-const ROLE_TIER_LABELS = { 1: '부장급', 2: '총무 · 서무급', 3: '과장급', 4: '주교사급', 5: '교사급' };
-const ROLE_TIER_DESCS = { 1: '조직 총괄', 2: '행정 · 주 관리', 3: '과장급 직책' };
+/* 역할 구분 라벨 — 등급 표현 없이 직책 이름으로만 표시 */
+const ROLE_TIER_LABELS = { 1: '부장', 2: '총무 · 서무', 3: '과장', 4: '주교사', 5: '교사' };
+const ROLE_TIER_DESCS = { 1: '조직 총괄', 2: '행정 · 주 관리', 3: '과장 직책' };
 
 const INTERNAL_ITEMS = [
   { key: 'in_teacher',  label: '교사에 대한 마음',              lines: ['교사에 대한', '마음'] },
@@ -51,8 +53,9 @@ const EXTERNAL_ITEMS = [
 ];
 const ALL_ITEMS = INTERNAL_ITEMS.concat(EXTERNAL_ITEMS);
 
-/* 1~3단계(부장·총무/서무·과장급) 상단 티어는 role_defs에서 동적으로 만든다 (roleTiers()).
- * 4·5단계(주교사 → 교사)는 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기한다 */
+/* 1~3단계(부장·총무/서무·과장) 상단 티어는 role_defs에서 동적으로 만든다 (roleTiers()).
+ * 4·5단계(주교사 → 교사)는 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기하고,
+ * 동아리 교사는 문화과장 산하 동아리부 브랜치에 표시한다 */
 
 const STORE_KEYS = {
   sheetUrl: 'org_hr_sheet_url_v1',
@@ -62,7 +65,7 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 3;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
+const DEMO_SEED_VERSION = 4;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
@@ -95,6 +98,9 @@ const CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
 const CAL_STATUS_PLANNED = '예정';   /* 미진행 (빗금 표시) */
 const CAL_STATUS_DONE = '완료';      /* 진행 완료 (활성화) */
 const CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+
+/* ---------- 학생 사명(직분·역할) — 프로필 라벨 · 학년별 사명 이력 ---------- */
+const DUTY_PRESETS = ['학생회장', '총무', '서기', '학년장', '구역장', '부구역장', '동아리 단장', '동아리 부단장', '팀장', '파트장', '기능부 사명자'];
 
 /* ---------- 0~8단계 성장 체크리스트 (교사시트샘플 설정 탭 문구 그대로, 총 49항목) ---------- */
 const STAGE_DEFS = [
@@ -205,23 +211,86 @@ function defaultPlacementState() {
     archiveMode: null,            /* null = 자동(학년이 바뀌면 ON) | true | false */
     resetScores: true,            /* 진급 아카이브 시 점수 초기화 (기본 ON) */
     syncAttendance: false,
+    keepDuties: false,            /* 진급 시 현재 사명 유지 (기본: 이력에 보관하고 비움) */
     applying: false
   };
 }
 
 /* 테스트용 1개 부서(사랑부) 중심 + 권한 격리 확인용 타 부서(소망부) 1명 */
 const DEMO_SEED = {
-  "seedVersion": 3,
+  "seedVersion": 4,
   "role_defs": [
-    { "id": "head", "name": "부장", "tier": 1, "style": "head", "is_admin": false },
-    { "id": "general", "name": "총무", "tier": 2, "style": "general", "is_admin": false },
-    { "id": "admin", "name": "서무", "tier": 2, "style": "admin", "is_admin": true },
-    { "id": "manager", "name": "과장", "tier": 3, "style": "manager", "is_admin": false },
-    { "id": "edu", "name": "교육과장", "tier": 3, "style": "manager", "is_admin": false },
-    { "id": "counsel", "name": "상담과장", "tier": 3, "style": "manager", "is_admin": false },
-    { "id": "culture", "name": "문화과장", "tier": 3, "style": "manager", "is_admin": false },
-    { "id": "lead", "name": "주교사", "tier": 4, "style": "lead", "is_admin": false },
-    { "id": "teacher", "name": "교사", "tier": 5, "style": "teacher", "is_admin": false }
+    {
+      "id": "head",
+      "name": "부장",
+      "tier": 1,
+      "style": "head",
+      "is_admin": false
+    },
+    {
+      "id": "general",
+      "name": "총무",
+      "tier": 2,
+      "style": "general",
+      "is_admin": false
+    },
+    {
+      "id": "admin",
+      "name": "서무",
+      "tier": 2,
+      "style": "admin",
+      "is_admin": true
+    },
+    {
+      "id": "manager",
+      "name": "과장",
+      "tier": 3,
+      "style": "manager",
+      "is_admin": false
+    },
+    {
+      "id": "edu",
+      "name": "교육과장",
+      "tier": 3,
+      "style": "manager",
+      "is_admin": false
+    },
+    {
+      "id": "counsel",
+      "name": "상담과장",
+      "tier": 3,
+      "style": "manager",
+      "is_admin": false
+    },
+    {
+      "id": "culture",
+      "name": "문화과장",
+      "tier": 3,
+      "style": "manager",
+      "is_admin": false
+    },
+    {
+      "id": "lead",
+      "name": "주교사",
+      "tier": 4,
+      "style": "lead",
+      "is_admin": false
+    },
+    {
+      "id": "teacher",
+      "name": "교사",
+      "tier": 5,
+      "style": "teacher",
+      "is_admin": false
+    },
+    {
+      "id": "club",
+      "name": "동아리 교사",
+      "tier": 5,
+      "style": "club_teacher",
+      "is_admin": false,
+      "is_club_teacher": true
+    }
   ],
   "grades": [
     "중1",
@@ -317,6 +386,19 @@ const DEMO_SEED = {
       "10부"
     ]
   },
+  "clubs": [
+    "찬양동아리",
+    "또래상담동아리",
+    "밴드동아리",
+    "축구동아리",
+    "봉사동아리",
+    "코딩동아리",
+    "미술동아리",
+    "농구동아리",
+    "오케스트라",
+    "문학동아리",
+    "댄스동아리"
+  ],
   "staff": [
     {
       "id": "M01",
@@ -327,7 +409,8 @@ const DEMO_SEED = {
       "pin": "1000",
       "sort": 1,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M02",
@@ -338,7 +421,8 @@ const DEMO_SEED = {
       "pin": "1001",
       "sort": 2,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M03",
@@ -349,7 +433,8 @@ const DEMO_SEED = {
       "pin": "1002",
       "sort": 3,
       "can_manage_rooms": true,
-      "can_manage_culture": true
+      "can_manage_culture": true,
+      "club": ""
     },
     {
       "id": "M04",
@@ -360,7 +445,8 @@ const DEMO_SEED = {
       "pin": "1003",
       "sort": 4,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M09",
@@ -371,7 +457,8 @@ const DEMO_SEED = {
       "pin": "1008",
       "sort": 5,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M10",
@@ -382,7 +469,8 @@ const DEMO_SEED = {
       "pin": "1009",
       "sort": 6,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M05",
@@ -393,7 +481,8 @@ const DEMO_SEED = {
       "pin": "1004",
       "sort": 7,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M06",
@@ -404,7 +493,8 @@ const DEMO_SEED = {
       "pin": "1005",
       "sort": 8,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M11",
@@ -415,7 +505,8 @@ const DEMO_SEED = {
       "pin": "1010",
       "sort": 9,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M12",
@@ -426,7 +517,8 @@ const DEMO_SEED = {
       "pin": "1011",
       "sort": 10,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M13",
@@ -437,7 +529,8 @@ const DEMO_SEED = {
       "pin": "1012",
       "sort": 11,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M14",
@@ -448,7 +541,8 @@ const DEMO_SEED = {
       "pin": "1013",
       "sort": 12,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M07",
@@ -459,7 +553,8 @@ const DEMO_SEED = {
       "pin": "1006",
       "sort": 13,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M15",
@@ -470,7 +565,8 @@ const DEMO_SEED = {
       "pin": "1014",
       "sort": 14,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M16",
@@ -481,7 +577,8 @@ const DEMO_SEED = {
       "pin": "1015",
       "sort": 15,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M17",
@@ -492,7 +589,8 @@ const DEMO_SEED = {
       "pin": "1016",
       "sort": 16,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M18",
@@ -503,7 +601,8 @@ const DEMO_SEED = {
       "pin": "1017",
       "sort": 17,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M08",
@@ -514,7 +613,8 @@ const DEMO_SEED = {
       "pin": "1007",
       "sort": 18,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M19",
@@ -525,7 +625,8 @@ const DEMO_SEED = {
       "pin": "1018",
       "sort": 19,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M20",
@@ -536,7 +637,8 @@ const DEMO_SEED = {
       "pin": "1019",
       "sort": 20,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M21",
@@ -547,7 +649,8 @@ const DEMO_SEED = {
       "pin": "1020",
       "sort": 21,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M22",
@@ -558,7 +661,8 @@ const DEMO_SEED = {
       "pin": "1021",
       "sort": 22,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M23",
@@ -569,7 +673,8 @@ const DEMO_SEED = {
       "pin": "1022",
       "sort": 23,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M24",
@@ -580,7 +685,8 @@ const DEMO_SEED = {
       "pin": "1023",
       "sort": 24,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M25",
@@ -591,7 +697,8 @@ const DEMO_SEED = {
       "pin": "1100",
       "sort": 25,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M26",
@@ -602,7 +709,8 @@ const DEMO_SEED = {
       "pin": "1101",
       "sort": 26,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M27",
@@ -613,7 +721,8 @@ const DEMO_SEED = {
       "pin": "1102",
       "sort": 27,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M28",
@@ -624,7 +733,8 @@ const DEMO_SEED = {
       "pin": "1103",
       "sort": 28,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M29",
@@ -635,7 +745,8 @@ const DEMO_SEED = {
       "pin": "1104",
       "sort": 29,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M30",
@@ -646,7 +757,8 @@ const DEMO_SEED = {
       "pin": "1105",
       "sort": 30,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M31",
@@ -657,7 +769,8 @@ const DEMO_SEED = {
       "pin": "1106",
       "sort": 31,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M32",
@@ -668,7 +781,8 @@ const DEMO_SEED = {
       "pin": "1107",
       "sort": 32,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M33",
@@ -679,7 +793,8 @@ const DEMO_SEED = {
       "pin": "1108",
       "sort": 33,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M34",
@@ -690,7 +805,8 @@ const DEMO_SEED = {
       "pin": "1109",
       "sort": 34,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M35",
@@ -701,7 +817,8 @@ const DEMO_SEED = {
       "pin": "1110",
       "sort": 35,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M36",
@@ -712,7 +829,8 @@ const DEMO_SEED = {
       "pin": "1111",
       "sort": 36,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M37",
@@ -723,7 +841,8 @@ const DEMO_SEED = {
       "pin": "1112",
       "sort": 37,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M38",
@@ -734,7 +853,8 @@ const DEMO_SEED = {
       "pin": "1113",
       "sort": 38,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M39",
@@ -745,7 +865,8 @@ const DEMO_SEED = {
       "pin": "1114",
       "sort": 39,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M40",
@@ -756,7 +877,8 @@ const DEMO_SEED = {
       "pin": "1115",
       "sort": 40,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M41",
@@ -767,7 +889,8 @@ const DEMO_SEED = {
       "pin": "1116",
       "sort": 41,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M42",
@@ -778,7 +901,8 @@ const DEMO_SEED = {
       "pin": "1117",
       "sort": 42,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M43",
@@ -789,7 +913,8 @@ const DEMO_SEED = {
       "pin": "1118",
       "sort": 43,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M44",
@@ -800,7 +925,8 @@ const DEMO_SEED = {
       "pin": "1119",
       "sort": 44,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M45",
@@ -811,7 +937,8 @@ const DEMO_SEED = {
       "pin": "1120",
       "sort": 45,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M46",
@@ -822,7 +949,8 @@ const DEMO_SEED = {
       "pin": "1121",
       "sort": 46,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M47",
@@ -833,7 +961,8 @@ const DEMO_SEED = {
       "pin": "1122",
       "sort": 47,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M48",
@@ -844,7 +973,8 @@ const DEMO_SEED = {
       "pin": "1123",
       "sort": 48,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M49",
@@ -855,7 +985,8 @@ const DEMO_SEED = {
       "pin": "1124",
       "sort": 49,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M50",
@@ -866,7 +997,8 @@ const DEMO_SEED = {
       "pin": "1125",
       "sort": 50,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M51",
@@ -877,7 +1009,8 @@ const DEMO_SEED = {
       "pin": "1126",
       "sort": 51,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M52",
@@ -888,7 +1021,8 @@ const DEMO_SEED = {
       "pin": "1127",
       "sort": 52,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M53",
@@ -899,7 +1033,8 @@ const DEMO_SEED = {
       "pin": "1128",
       "sort": 53,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M54",
@@ -910,7 +1045,8 @@ const DEMO_SEED = {
       "pin": "1129",
       "sort": 54,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M55",
@@ -921,7 +1057,8 @@ const DEMO_SEED = {
       "pin": "1130",
       "sort": 55,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M56",
@@ -932,7 +1069,8 @@ const DEMO_SEED = {
       "pin": "1131",
       "sort": 56,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M57",
@@ -943,7 +1081,8 @@ const DEMO_SEED = {
       "pin": "1132",
       "sort": 57,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M58",
@@ -954,7 +1093,8 @@ const DEMO_SEED = {
       "pin": "1133",
       "sort": 58,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M59",
@@ -965,7 +1105,8 @@ const DEMO_SEED = {
       "pin": "1134",
       "sort": 59,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M60",
@@ -976,7 +1117,8 @@ const DEMO_SEED = {
       "pin": "1135",
       "sort": 60,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M61",
@@ -987,7 +1129,8 @@ const DEMO_SEED = {
       "pin": "1136",
       "sort": 61,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M62",
@@ -998,7 +1141,8 @@ const DEMO_SEED = {
       "pin": "1137",
       "sort": 62,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M63",
@@ -1009,7 +1153,8 @@ const DEMO_SEED = {
       "pin": "1138",
       "sort": 63,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M64",
@@ -1020,7 +1165,8 @@ const DEMO_SEED = {
       "pin": "1139",
       "sort": 64,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M65",
@@ -1031,7 +1177,8 @@ const DEMO_SEED = {
       "pin": "1140",
       "sort": 65,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M66",
@@ -1042,7 +1189,8 @@ const DEMO_SEED = {
       "pin": "1141",
       "sort": 66,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M67",
@@ -1053,7 +1201,8 @@ const DEMO_SEED = {
       "pin": "1142",
       "sort": 67,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M68",
@@ -1064,7 +1213,8 @@ const DEMO_SEED = {
       "pin": "1143",
       "sort": 68,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M69",
@@ -1075,7 +1225,8 @@ const DEMO_SEED = {
       "pin": "1144",
       "sort": 69,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M70",
@@ -1086,7 +1237,8 @@ const DEMO_SEED = {
       "pin": "1145",
       "sort": 70,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M71",
@@ -1097,7 +1249,8 @@ const DEMO_SEED = {
       "pin": "1146",
       "sort": 71,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
     },
     {
       "id": "M72",
@@ -1108,7 +1261,44 @@ const DEMO_SEED = {
       "pin": "1147",
       "sort": 72,
       "can_manage_rooms": false,
-      "can_manage_culture": false
+      "can_manage_culture": false,
+      "club": ""
+    },
+    {
+      "id": "M73",
+      "name": "차은재",
+      "role": "동아리 교사",
+      "grade": "",
+      "department": "",
+      "pin": "1148",
+      "sort": 73,
+      "can_manage_rooms": false,
+      "can_manage_culture": false,
+      "club": "찬양동아리"
+    },
+    {
+      "id": "M74",
+      "name": "하지수",
+      "role": "동아리 교사",
+      "grade": "",
+      "department": "",
+      "pin": "1149",
+      "sort": 74,
+      "can_manage_rooms": false,
+      "can_manage_culture": false,
+      "club": "또래상담동아리"
+    },
+    {
+      "id": "M75",
+      "name": "윤태오",
+      "role": "동아리 교사",
+      "grade": "",
+      "department": "",
+      "pin": "1150",
+      "sort": 75,
+      "can_manage_rooms": false,
+      "can_manage_culture": false,
+      "club": "봉사동아리"
     }
   ],
   "students": [
@@ -1134,7 +1324,12 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 3,
       "ex_time": 3,
-      "updated_at": "2026-12-19T06:10:00.000Z"
+      "updated_at": "2026-12-19T06:10:00.000Z",
+      "duties": [
+        "구역장",
+        "찬양동아리 단장"
+      ],
+      "duty_history": []
     },
     {
       "id": "S02",
@@ -1158,7 +1353,9 @@ const DEMO_SEED = {
       "ex_friend": 2,
       "ex_hobby": 3,
       "ex_time": 3,
-      "updated_at": "2026-12-19T05:40:00.000Z"
+      "updated_at": "2026-12-19T05:40:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S03",
@@ -1182,7 +1379,24 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 4,
       "ex_time": 3,
-      "updated_at": "2026-12-18T13:05:00.000Z"
+      "updated_at": "2026-12-18T13:05:00.000Z",
+      "duties": [
+        "학생회장",
+        "밴드동아리 단장"
+      ],
+      "duty_history": [
+        {
+          "year_label": "2025",
+          "grade": "중1",
+          "department": "1부",
+          "duties": [
+            "부구역장",
+            "팀장"
+          ],
+          "updated_at": "2025-12-28T09:00:00.000Z",
+          "note": "중1 사명"
+        }
+      ]
     },
     {
       "id": "S04",
@@ -1206,7 +1420,9 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 2,
       "ex_time": 2,
-      "updated_at": "2026-12-18T10:20:00.000Z"
+      "updated_at": "2026-12-18T10:20:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S05",
@@ -1230,7 +1446,24 @@ const DEMO_SEED = {
       "ex_friend": 5,
       "ex_hobby": 4,
       "ex_time": 4,
-      "updated_at": "2026-12-19T01:15:00.000Z"
+      "updated_at": "2026-12-19T01:15:00.000Z",
+      "duties": [
+        "학년장",
+        "봉사동아리 부단장"
+      ],
+      "duty_history": [
+        {
+          "year_label": "2025",
+          "grade": "중2",
+          "department": "1부",
+          "duties": [
+            "서기",
+            "구역장"
+          ],
+          "updated_at": "2025-12-28T09:10:00.000Z",
+          "note": "중2 사명"
+        }
+      ]
     },
     {
       "id": "S06",
@@ -1254,7 +1487,9 @@ const DEMO_SEED = {
       "ex_friend": 3,
       "ex_hobby": 2,
       "ex_time": 2,
-      "updated_at": "2026-12-17T14:30:00.000Z"
+      "updated_at": "2026-12-17T14:30:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S07",
@@ -1278,7 +1513,24 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 3,
       "ex_time": 4,
-      "updated_at": "2026-12-18T08:20:00.000Z"
+      "updated_at": "2026-12-18T08:20:00.000Z",
+      "duties": [
+        "총무",
+        "미술동아리 단장"
+      ],
+      "duty_history": [
+        {
+          "year_label": "2025",
+          "grade": "중3",
+          "department": "1부",
+          "duties": [
+            "파트장",
+            "기능부 사명자"
+          ],
+          "updated_at": "2025-12-28T09:20:00.000Z",
+          "note": "중3 사명"
+        }
+      ]
     },
     {
       "id": "S08",
@@ -1302,7 +1554,9 @@ const DEMO_SEED = {
       "ex_friend": 3,
       "ex_hobby": 3,
       "ex_time": 3,
-      "updated_at": "2026-12-18T09:10:00.000Z"
+      "updated_at": "2026-12-18T09:10:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S09",
@@ -1326,7 +1580,9 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 4,
       "ex_time": 4,
-      "updated_at": "2026-12-18T11:30:00.000Z"
+      "updated_at": "2026-12-18T11:30:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S10",
@@ -1350,7 +1606,9 @@ const DEMO_SEED = {
       "ex_friend": 4,
       "ex_hobby": 4,
       "ex_time": 3,
-      "updated_at": "2026-12-17T10:05:00.000Z"
+      "updated_at": "2026-12-17T10:05:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S11",
@@ -1374,7 +1632,9 @@ const DEMO_SEED = {
       "ex_friend": 5,
       "ex_hobby": 4,
       "ex_time": 4,
-      "updated_at": "2026-12-19T03:20:00.000Z"
+      "updated_at": "2026-12-19T03:20:00.000Z",
+      "duties": [],
+      "duty_history": []
     },
     {
       "id": "S12",
@@ -1398,7 +1658,9 @@ const DEMO_SEED = {
       "ex_friend": 3,
       "ex_hobby": 4,
       "ex_time": 3,
-      "updated_at": "2026-12-16T12:45:00.000Z"
+      "updated_at": "2026-12-16T12:45:00.000Z",
+      "duties": [],
+      "duty_history": []
     }
   ],
   "attendance": [
@@ -2327,7 +2589,10 @@ const DEMO_SEED = {
         ],
         "from": "2026-03-01",
         "to": "2026-11-29"
-      }
+      },
+      "duties": [
+        "부구역장"
+      ]
     }
   ],
   "dues": [
@@ -3054,6 +3319,44 @@ const DEMO_SEED = {
       "completed_at": "2026-11-21T14:00:00.000Z",
       "updated_by": "최준혁",
       "updated_at": "2026-11-21T14:00:00.000Z"
+    },
+    {
+      "id": "T28",
+      "teacher_id": "M02",
+      "teacher_name": "이수진",
+      "date": "2026-12-21",
+      "start_time": "18:30",
+      "end_time": "20:00",
+      "type": "기타",
+      "title": "12월 전체 교사 회의",
+      "student_ids": [],
+      "student_names": [],
+      "memo": "각 부서 12월 사역 나눔 · 1월 계획",
+      "status": "예정",
+      "activity": "",
+      "completed_at": "",
+      "updated_by": "이수진",
+      "updated_at": "2026-12-19T09:00:00.000Z",
+      "is_shared": true
+    },
+    {
+      "id": "T29",
+      "teacher_id": "M02",
+      "teacher_name": "이수진",
+      "date": "2026-12-19",
+      "start_time": "14:00",
+      "end_time": "16:00",
+      "type": "기타",
+      "title": "성탄절 연합예배 준비",
+      "student_ids": [],
+      "student_names": [],
+      "memo": "찬양팀 · 영상팀 리허설 및 성탄 장식",
+      "status": "완료",
+      "activity": "성탄절 연합예배 리허설 완료 · 찬양팀·영상팀 역할 분담 확인",
+      "completed_at": "2026-12-19T16:10:00.000Z",
+      "updated_by": "이수진",
+      "updated_at": "2026-12-19T16:10:00.000Z",
+      "is_shared": true
     }
   ],
   "rooms": [
@@ -4056,7 +4359,8 @@ function normalizeRoleDefs(list) {
     if (!Number.isFinite(tier) || tier < 1 || tier > 5) tier = 5;
     const id = String(r.id || '').trim() || `role_${i + 1}`;
     const style = String(r.style || '').trim() || roleStyleForTier(tier);
-    out.push({ id, name, tier, style, is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1 });
+    const isClubTeacher = r.is_club_teacher === true || r.is_club_teacher === 'true' || r.is_club_teacher === 1 || style === 'club_teacher';
+    out.push({ id, name, tier, style, is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1, is_club_teacher: isClubTeacher });
   });
   if (!out.length) return DEFAULT_ROLE_DEFS.map(r => ({ ...r }));
   return out;
@@ -4100,7 +4404,11 @@ function isAdminRole(role, defs) { const d = roleDefOf(role, defs); return !!d &
 function isAdmin(staff) { return !!staff && isAdminRole(staff.role); }
 function isLeadTeacherRole(role, defs) { const d = roleDefOf(role, defs); return !!d && Number(d.tier) === 4; }
 function isTeacherRole(role, defs) { const d = roleDefOf(role, defs); return !!d && Number(d.tier) === 5; }
-function roleTierLabel(tier) { return ROLE_TIER_LABELS[Number(tier)] || `${tier}단계`; }
+function isClubTeacherRole(role, defs) { const d = roleDefOf(role, defs); return !!d && (d.is_club_teacher === true || d.style === 'club_teacher'); }
+function roleTierLabel(tier, def) {
+  if (def && (def.is_club_teacher === true || def.style === 'club_teacher')) return def.name || '동아리 교사';
+  return ROLE_TIER_LABELS[Number(tier)] || `${tier}단계`;
+}
 function roleTiers() {
   const defs = roleDefsSorted();
   const namesOf = t => defs.filter(d => Number(d.tier) === t).map(d => d.name);
@@ -4116,6 +4424,10 @@ function roleTiers() {
 function canManageRooms(staff) { return !!staff && (isAdminRole(staff.role) || staff.can_manage_rooms === true); }
 function canManageCulture(staff) { return !!staff && (isAdminRole(staff.role) || staff.can_manage_culture === true); }
 function canDeleteStudents(staff) { return isManagerUp(staff); }
+/* 전체 교사 공유 일정 등록 권한 — 부장·총무·서무(역할 구분 tier 1~2) */
+function canShareCalendar(staff) { return !!staff && roleTierOf(staff.role) <= 2; }
+/* 룸 신청 메뉴 노출 — 주교사 이상(tier<=4) 또는 룸 관리 권한을 위임받은 교사. 일반 교사·동아리 교사는 숨김 */
+function canViewRoomsMenu(staff) { return !!staff && (!isTeacherRole(staff.role) || canManageRooms(staff)); }
 /* 승인 관리 전용 탭: 서무 또는 룸/문화부 관리 권한을 하나 이상 위임받은 담당 관리자 */
 function canAccessApprovals(staff) { return canManageRooms(staff) || canManageCulture(staff); }
 /* 처리자 라벨 — 이름과 직책을 함께 표시 (예: 김은혜 (서무)) */
@@ -4167,7 +4479,11 @@ function canViewStudent(staff, s) {
   if (!staff || !s) return false;
   if (isManagerUp(staff)) return true;
   if (isLeadTeacherRole(staff.role)) return !!staff.grade && s.grade === staff.grade;
-  if (isTeacherRole(staff.role)) return teacherScopeMatches(staff, s.grade, s.department);
+  if (isTeacherRole(staff.role)) {
+    /* 동아리 담당(club) 교사 — 학년·부서와 무관하게 같은 동아리 학생을 합집합으로 허용 */
+    if (staff.club && s.club && staff.club === s.club) return true;
+    return teacherScopeMatches(staff, s.grade, s.department);
+  }
   return false;
 }
 
@@ -4179,8 +4495,12 @@ function staffScopeInfo(s) {
   if (isManagerRole(s.role)) return { scope: '전체 학생 열람·관리', type: 'all', value: '' };
   if (isLeadTeacherRole(s.role)) return { scope: s.grade ? `${s.grade} 담당` : '담당 학년 미지정', type: 'grade', value: s.grade || '' };
   if (isTeacherRole(s.role)) {
-    const base = s.department ? `${s.department} 담당` : '담당 부서 미지정';
-    return { scope: s.grade && s.department ? `${s.grade} ${s.department} 담당` : (s.grade ? `${s.grade} ${base}` : base), type: 'dept', value: s.department || '', grade: s.grade || '' };
+    const parts = [];
+    if (s.department) parts.push(`${s.grade ? s.grade + ' ' : ''}${s.department} 담당`);
+    else if (s.grade) parts.push(`${s.grade} 담당`);
+    if (s.club) parts.push(`${s.club} 담당`);
+    if (!parts.length) parts.push(isClubTeacherRole(s.role) ? '담당 동아리 미지정' : '담당 부서 미지정');
+    return { scope: parts.join(' · '), type: s.department ? 'dept' : (s.club ? 'club' : 'dept'), value: s.department || s.club || '', grade: s.grade || '', club: s.club || '' };
   }
   return { scope: '', type: 'none', value: '' };
 }
@@ -4191,7 +4511,11 @@ function isStaffInViewerScope(me, staff) {
   if (isManagerUp(me)) return true;
   /* 주교사는 자기 학년의 주교사·교사(산하 교사 브랜치)를 같은 범위로 본다 */
   if (isLeadTeacherRole(me.role)) return !!me.grade && (isLeadTeacherRole(staff.role) || isTeacherRole(staff.role)) && staff.grade === me.grade;
-  if (isTeacherRole(me.role)) return isTeacherRole(staff.role) && staff.department === me.department && (!me.grade || staff.grade === me.grade);
+  if (isTeacherRole(me.role)) {
+    const sameDept = isTeacherRole(staff.role) && staff.department === me.department && (!me.grade || staff.grade === me.grade);
+    const sameClub = !!me.club && staff.club === me.club;
+    return sameDept || sameClub;
+  }
   return false;
 }
 
@@ -4318,7 +4642,7 @@ function normalizeOrgObject(org) {
     list.forEach(d => { if (!union.includes(d)) union.push(d); });
   });
   legacy.forEach(d => { if (!union.includes(d)) union.push(d); });
-  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd, role_defs: normalizeRoleDefs(o.role_defs) };
+  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd, clubs: Array.isArray(o.clubs) ? o.clubs.slice() : [], role_defs: normalizeRoleDefs(o.role_defs) };
 }
 function normalizeOrg(org) { return normalizeOrgObject(org); }
 function gradeDepts(grade) {
@@ -4353,16 +4677,77 @@ function nextDeptName(list) {
   return `${max + 1}부`;
 }
 
+/* ---------- 동아리(club) · 학생 사명(duties) 공용 헬퍼 ---------- */
+function orgClubs() {
+  const list = (state.org && Array.isArray(state.org.clubs)) ? state.org.clubs.slice() : [];
+  (state.students || []).forEach(s => { if (s.club && !list.includes(s.club)) list.push(s.club); });
+  (state.staff || []).forEach(x => { if (x.club && !list.includes(x.club)) list.push(x.club); });
+  return list;
+}
+function normalizeDutyList(v) {
+  let src = v;
+  if (typeof src === 'string') { try { src = JSON.parse(src); } catch (e) { src = []; } }
+  const out = [];
+  if (!Array.isArray(src)) return out;
+  src.forEach(x => {
+    const t = String(x === null || x === undefined ? '' : x).trim().slice(0, 30);
+    if (t && !out.includes(t)) out.push(t);
+  });
+  return out;
+}
+function normalizeDutyHistory(v) {
+  let src = v;
+  if (typeof src === 'string') { try { src = JSON.parse(src); } catch (e) { src = []; } }
+  if (!Array.isArray(src)) return [];
+  return src.filter(x => x && typeof x === 'object').map(x => ({
+    year_label: String(x.year_label || '').trim(),
+    grade: String(x.grade || '').trim(),
+    department: String(x.department || '').trim(),
+    duties: normalizeDutyList(x.duties),
+    updated_at: String(x.updated_at || '').trim(),
+    note: String(x.note || '').trim()
+  }));
+}
+function dutiesOf(s) { return s ? normalizeDutyList(s.duties || []) : []; }
+function dutyHistoryOf(s) { return s ? normalizeDutyHistory(s.duty_history || []) : []; }
+function dutyListsDiffer(a, b) {
+  const x = normalizeDutyList(a), y = normalizeDutyList(b);
+  if (x.length !== y.length) return true;
+  return x.some((v, i) => v !== y[i]);
+}
+function dutyHistoryEntry(student, duties, atIso, note) {
+  let year = '';
+  try { year = String(new Date(atIso).getFullYear()); } catch (e) { year = String(atIso || '').slice(0, 4); }
+  return {
+    year_label: year,
+    grade: (student && student.grade) || '',
+    department: (student && student.department) || '',
+    duties: normalizeDutyList(duties),
+    updated_at: atIso,
+    note: note || ''
+  };
+}
+function dutyBadgesHTML(list, testidPrefix) {
+  return (list || []).map((d, i) => `<span class="duty-badge" data-testid="${escAttr(testidPrefix)}-${i}">🏅 ${esc(d)}</span>`).join('');
+}
+
 /* =========================================================
    4. 권한/검증 공용 헬퍼 (데모 스토어)
    ========================================================= */
 function validateStudentInput(input, config, existing) {
+  const rawDutiesIn = input.duties !== undefined && input.duties !== null ? input.duties : (existing ? existing.duties || [] : []);
+  let rawDutiesArr = rawDutiesIn;
+  if (typeof rawDutiesArr === 'string') { try { rawDutiesArr = JSON.parse(rawDutiesArr); } catch (e) { rawDutiesArr = []; } }
+  if (!Array.isArray(rawDutiesArr)) fail('bad_request', '사명 목록 형식이 올바르지 않습니다.');
+  if (rawDutiesArr.length > 20) fail('bad_request', '사명은 20개까지 입력할 수 있습니다.');
+  rawDutyLimit(rawDutiesArr);
   const data = {
     name: String(input.name || '').trim(),
     grade: String(input.grade || '').trim(),
     department: String(input.department || '').trim(),
     birthdate: String(input.birthdate || '').trim(),
-    club: String(input.club || '').trim()
+    club: String(input.club || '').trim(),
+    duties: normalizeDutyList(rawDutiesArr)
   };
   if (!data.name) fail('bad_request', '이름을 입력해 주세요.');
   if (data.name.length > 40) fail('bad_request', '이름은 40자 이하로 입력해 주세요.');
@@ -4378,6 +4763,12 @@ function validateStudentInput(input, config, existing) {
     data[it.key] = v;
   }
   return data;
+}
+function rawDutyLimit(list) {
+  const raw = Array.isArray(list) ? list : [];
+  for (const v of raw) {
+    if (String(v === null || v === undefined ? '' : v).trim().length > 30) fail('bad_request', '사명은 각 30자 이하로 입력해 주세요.');
+  }
 }
 
 /* =========================================================
@@ -4459,7 +4850,11 @@ function recordMatchesScope(staff, rec) {
   if (!staff) return false;
   if (isManagerRole(staff.role)) return true;
   if (isLeadTeacherRole(staff.role)) return !!staff.grade && rec.grade === staff.grade;
-  if (isTeacherRole(staff.role)) return teacherScopeMatches(staff, rec.grade, rec.department);
+  if (isTeacherRole(staff.role)) {
+    const stu = studentById(rec.student_id);
+    if (staff.club && stu && stu.club === staff.club) return true;
+    return teacherScopeMatches(staff, rec.grade, rec.department);
+  }
   return false;
 }
 /* 특정 구성원의 담당 범위에 속하는 출결 기록 — 현재 학생이 아니라 기록 스냅샷 기준 */
@@ -4467,7 +4862,11 @@ function attScopeRecords(staff) {
   if (!staff) return [];
   if (isManagerRole(staff.role)) return state.attendance.slice();
   if (isLeadTeacherRole(staff.role)) return state.attendance.filter(r => !!staff.grade && attRecordGrade(r) === staff.grade);
-  if (isTeacherRole(staff.role)) return state.attendance.filter(r => teacherScopeMatches(staff, attRecordGrade(r), attRecordDept(r)));
+  if (isTeacherRole(staff.role)) return state.attendance.filter(r => {
+    const stu = studentById(r.student_id);
+    if (staff.club && stu && stu.club === staff.club) return true;
+    return teacherScopeMatches(staff, attRecordGrade(r), attRecordDept(r));
+  });
   return [];
 }
 function attRecordsByStudent(studentId) {
@@ -4489,7 +4888,7 @@ function attViewerScopeStudents() {
     if (!canViewStudent(me, s)) return false;
     if (isManagerUp(me)) return true;
     if (isLeadTeacherRole(me.role)) return !!me.grade && s.grade === me.grade;
-    if (isTeacherRole(me.role)) return teacherScopeMatches(me, s.grade, s.department);
+    if (isTeacherRole(me.role)) return (!!me.club && s.club === me.club) || teacherScopeMatches(me, s.grade, s.department);
     return false;
   });
 }
@@ -4497,6 +4896,7 @@ function attViewerScopeStudents() {
 function attStaffScopeStudents(staff) {
   const info = staffScopeInfo(staff);
   if (info.type === 'grade') return state.students.filter(s => s.grade === info.value);
+  if (info.type === 'club') return state.students.filter(s => s.club === info.value);
   if (info.type === 'dept') return state.students.filter(s => s.department === info.value && (!info.grade || s.grade === info.grade));
   if (info.type === 'all') return state.students.slice();
   return [];
@@ -4657,9 +5057,27 @@ function calTypeBadge(type) {
   return `<span class="cal-type-badge cal-type-${cls}" data-type="${escAttr(type)}">${esc(type)}</span>`;
 }
 function calEventDone(ev) { return !!ev && ev.status === CAL_STATUS_DONE; }
+/* 전체 공유 일정 배지 라벨 — 예: '전체 · 총무' */
+function calSharedLabel(ev) {
+  if (!ev || !ev.is_shared) return '';
+  const owner = (state.staff || []).find(x => x.id === ev.teacher_id || x.name === ev.teacher_name);
+  let roleLabel = owner ? owner.role : '';
+  if (owner) {
+    const def = roleDefOf(owner.role);
+    if (def && def.id === 'admin') roleLabel = '서무';
+    else if (def && Number(def.tier) === 2) roleLabel = '총무';
+    else if (def && Number(def.tier) === 1) roleLabel = '부장';
+  }
+  return `전체 · ${roleLabel || '교사'}`;
+}
+function calSharedBadgeHTML(ev, testid) {
+  if (!ev || !ev.is_shared) return '';
+  return `<span class="cal-shared-badge" data-testid="${escAttr(testid || ('cal-shared-badge-' + ev.id))}" title="${escAttr((ev.teacher_name || '') + ' 등록 · 전체 교사 공유 일정')}">📢 ${esc(calSharedLabel(ev))}</span>`;
+}
 /* 일정 조회 범위: 과장 이상·서무=전체 / 주교사=자기 학년 교사·대상 학생 / 교사=본인 일정 + 담당 부서 학생 대상 일정 */
 function calendarEventVisibleFor(me, ev, students, staffList) {
   if (!me || !ev) return false;
+  if (ev.is_shared === true) return true;   /* 총무 등록 전체 공유 일정은 모든 구성원에게 표시 */
   if (isManagerUp(me)) return true;
   if (ev.teacher_id === me.id) return true;
   const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
@@ -4676,6 +5094,7 @@ function calendarEventVisibleFor(me, ev, students, staffList) {
     return false;
   }
   if (isTeacherRole(me.role)) {
+    if (me.club && ids.some(id => byId[id] && byId[id].club === me.club)) return true;
     return !!me.department && ids.some(id => byId[id] && teacherScopeMatches(me, byId[id].grade, byId[id].department));
   }
   return false;
@@ -4732,7 +5151,7 @@ function shiftCalAnchor(delta) {
   render();
 }
 function buildWeeklyReportData(events, weekStart, weekEnd, me) {
-  const inWeek = (events || []).filter(ev => ev.status === CAL_STATUS_DONE && CAL_REPORT_TYPES.includes(ev.type) && ev.date >= weekStart && ev.date <= weekEnd);
+  const inWeek = (events || []).filter(ev => !ev.is_shared && ev.status === CAL_STATUS_DONE && CAL_REPORT_TYPES.includes(ev.type) && ev.date >= weekStart && ev.date <= weekEnd);
   /* 교사는 본인 활동만, 주교사는 자기 학년 범위(이미 조회 범위로 걸러진 목록), 과장 이상·서무는 전체 */
   const scoped = (me && !isManagerUp(me) && isTeacherRole(me.role)) ? inWeek.filter(ev => ev.teacher_id === me.id) : inWeek;
   const byType = {}; CAL_REPORT_TYPES.forEach(t => { byType[t] = 0; });
@@ -4830,7 +5249,7 @@ function stageRecordFor(studentId, month) {
 }
 /* 말씀데이트 · 심방 완료 일정 = 만남 기록 (이중 입력 없이 교사 캘린더에서 자동 집계) */
 function stageMeetingEvents(studentId) {
-  return (state.calendar || []).filter(ev => ev && ev.status === CAL_STATUS_DONE && STAGE_MEETING_TYPES.includes(ev.type)
+  return (state.calendar || []).filter(ev => ev && !ev.is_shared && ev.status === CAL_STATUS_DONE && STAGE_MEETING_TYPES.includes(ev.type)
     && Array.isArray(ev.student_ids) && ev.student_ids.includes(studentId));
 }
 function stageMeetingCount(studentId, month) {
@@ -5029,7 +5448,11 @@ const DemoStore = {
     const norm = normalizeOrgObject(d);
     d.departments = norm.departments;
     d.grade_departments = norm.grade_departments;
+    if (!Array.isArray(d.clubs)) d.clubs = deepClone(DEMO_SEED.clubs || []);
     d.role_defs = norm.role_defs;
+    (d.staff || []).forEach(s => { if (s.club === undefined) s.club = ''; });
+    (d.students || []).forEach(s => { s.duties = normalizeDutyList(s.duties || []); s.duty_history = normalizeDutyHistory(s.duty_history || []); });
+    (d.archives || []).forEach(a => { if (!Array.isArray(a.duties)) a.duties = []; });
     this._data = d;
     if (state && state.org) state.org.role_defs = d.role_defs;
     return d;
@@ -5039,7 +5462,8 @@ const DemoStore = {
   _publicStaff(s) {
     return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
       can_manage_rooms: isAdminRole(s.role) || s.can_manage_rooms === true,
-      can_manage_culture: isAdminRole(s.role) || s.can_manage_culture === true };
+      can_manage_culture: isAdminRole(s.role) || s.can_manage_culture === true,
+      club: s.club || '' };
   },
   _meFromToken(token) {
     if (!token || !String(token).startsWith('demo:')) fail('unauthorized', '로그인이 필요합니다.');
@@ -5091,7 +5515,7 @@ const DemoStore = {
       ok: true,
       token,
       me: this._publicStaff(me),
-      org: { grades: [...d.grades], departments: [...d.departments], grade_departments: deepClone(d.grade_departments || {}), role_defs: deepClone(d.role_defs || DEFAULT_ROLE_DEFS) },
+      org: { grades: [...d.grades], departments: [...d.departments], grade_departments: deepClone(d.grade_departments || {}), clubs: deepClone(d.clubs || []), role_defs: deepClone(d.role_defs || DEFAULT_ROLE_DEFS) },
       staff: d.staff.map(s => this._publicStaff(s)).sort((a, b) => sortStaff(a, b, d.role_defs)),
       students: d.students.filter(s => canViewStudent(me, s)).map(s => ({ ...s })),
       attendance: this._visibleAttendance(me, d),
@@ -5189,20 +5613,31 @@ const DemoStore = {
       if (String(raw.grade).trim() !== me.grade) fail('forbidden', '주교사는 자기 학년 학생만 저장할 수 있습니다.');
     }
     if (isTeacherRole(me.role)) {
-      if (!String(raw.department || '').trim()) raw.department = me.department;
-      if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
-      if (me.grade) {
-        if (!String(raw.grade || '').trim()) raw.grade = me.grade;
-        if (String(raw.grade).trim() !== me.grade) fail('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
+      const clubOk = !!(me.club && String(raw.club || '').trim() && me.club === String(raw.club || '').trim());
+      if (!clubOk) {
+        if (!String(raw.department || '').trim()) raw.department = me.department;
+        if (String(raw.department).trim() !== me.department) fail('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
+        if (me.grade) {
+          if (!String(raw.grade || '').trim()) raw.grade = me.grade;
+          if (String(raw.grade).trim() !== me.grade) fail('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
+        }
+      } else if (!String(raw.department || '').trim() && existing) {
+        raw.department = existing.department;
       }
     }
     const data = validateStudentInput(raw, d, existing);
+    const now = nowISO();
+    const hist = existing ? normalizeDutyHistory(existing.duty_history || []) : [];
+    if (existing && dutyListsDiffer(existing.duties || [], data.duties) && normalizeDutyList(existing.duties || []).length) {
+      hist.push(dutyHistoryEntry(existing, existing.duties, now, '사명 변경'));
+    }
+    data.duty_history = hist;
     if (existing) {
-      Object.assign(existing, data, { updated_at: nowISO() });
+      Object.assign(existing, data, { updated_at: now });
       this.save();
       return { ok: true, student: { ...existing } };
     }
-    const student = { id: genId('S'), photo_url: '', ...data, updated_at: nowISO() };
+    const student = { id: genId('S'), photo_url: '', ...data, updated_at: now };
     d.students.push(student);
     this.save();
     return { ok: true, student: { ...student } };
@@ -5236,14 +5671,41 @@ const DemoStore = {
   },
   async orgConfig(token, op, type, name, newName, grade) {
     const me = this._meFromToken(token);
-    if (!isAdmin(me)) fail('forbidden', '학년·부서 관리는 서무만 할 수 있습니다.');
-    if (type !== 'grade' && type !== 'department') fail('bad_request', 'type이 올바르지 않습니다.');
+    if (!isAdmin(me)) fail('forbidden', '학년·부서·동아리 관리는 서무만 할 수 있습니다.');
+    if (type !== 'grade' && type !== 'department' && type !== 'club') fail('bad_request', 'type이 올바르지 않습니다.');
     const d = this.load();
     const nm = String(name || '').trim();
     const nn = String(newName || '').trim();
     const gr = String(grade || '').trim();
     if (nm.length > 30 || nn.length > 30) fail('bad_request', '이름은 30자 이하로 입력해 주세요.');
     const gd = d.grade_departments || (d.grade_departments = {});
+    if (type === 'club') {
+      const label = '동아리';
+      if (!Array.isArray(d.clubs)) d.clubs = [];
+      if (op === 'add') {
+        if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
+        if (d.clubs.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
+        d.clubs.push(nm);
+      } else if (op === 'rename') {
+        if (!d.clubs.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        if (!nn) fail('bad_request', '새 이름을 입력해 주세요.');
+        if (nn === nm) return this._payload(me, token);
+        if (d.clubs.includes(nn)) fail('duplicate', `'${nn}' ${label}은(는) 이미 있습니다.`);
+        d.clubs[d.clubs.indexOf(nm)] = nn;
+        d.students.forEach(s => { if (s.club === nm) s.club = nn; });
+        d.staff.forEach(m => { if (m.club === nm) m.club = nn; });
+      } else if (op === 'delete') {
+        if (!d.clubs.includes(nm)) fail('not_found', `'${nm}' ${label}을(를) 찾을 수 없습니다.`);
+        const stCount = d.students.filter(s => s.club === nm).length;
+        const sfCount = d.staff.filter(m => m.club === nm).length;
+        if (stCount + sfCount > 0) fail('in_use', `'${nm}' ${label}에는 학생 ${stCount}명 · 담당 구성원 ${sfCount}명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ${label}(으)로 옮겨 주세요.`);
+        d.clubs.splice(d.clubs.indexOf(nm), 1);
+      } else {
+        fail('bad_request', '지원하지 않는 요청입니다.');
+      }
+      this.save();
+      return this._payload(me, token);
+    }
     if (type === 'grade') {
       const label = '학년';
       if (op === 'add') {
@@ -5371,7 +5833,7 @@ const DemoStore = {
     const t = Math.round(Number(tier));
     if (!nm) fail('bad_request', '직책 이름을 입력해 주세요.');
     if (nm.length > 30) fail('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
-    if (!Number.isFinite(t) || t < 1 || t > 5) fail('bad_request', '권한 단계가 올바르지 않습니다.');
+    if (!Number.isFinite(t) || t < 1 || t > 5) fail('bad_request', '역할 구분이 올바르지 않습니다.');
     if (d.role_defs.some(r => r.name === nm)) fail('duplicate', `'${nm}' 직책은(는) 이미 있습니다.`);
     const style = t === 2 ? 'general' : roleStyleForTier(t);
     d.role_defs.push({ id: genId('R'), name: nm, tier: t, style, is_admin: false });
@@ -5405,12 +5867,14 @@ const DemoStore = {
     const archiveRecords = mode === 'promote' ? opt.archiveRecords === true : false;
     const syncAttendance = opt.syncAttendance === true;
     const resetScores = opt.resetScores !== false;
+    const keepDuties = opt.keepDuties === true;
     const targets = studentIds.map(id => d.students.find(s => s.id === id) || null);
     const missing = studentIds.filter((id, i) => !targets[i]);
     if (missing.length) fail('not_found', `학생 정보를 찾을 수 없습니다: ${missing.join(', ')}`);
     if (!Array.isArray(d.archives)) d.archives = [];
     const now = nowISO();
     let archivedCount = 0, attendanceArchived = 0, attendanceUpdated = 0, scoresReset = 0;
+    const pre = new Map(targets.map(s => [s.id, { grade: s.grade, department: s.department, duties: normalizeDutyList(s.duties || []) }]));
 
     /* 1) 아카이브 스냅샷 (변경 전 직전 소속·점수·출결 기준) */
     targets.forEach(s => {
@@ -5428,18 +5892,27 @@ const DemoStore = {
         effective_date: mode === 'transfer' ? effectiveDate : '',
         archived_at: now, archived_by: (me && me.name) || '예약 자동 실행',
         scores: sum.scores, internal_avg: sum.internal_avg, external_avg: sum.external_avg, total_avg: sum.total_avg,
-        attendance: attSummaryForArchive(activeRecs)
+        attendance: attSummaryForArchive(activeRecs),
+        duties: pre.get(s.id).duties.slice()
       });
       archivedCount++;
     });
 
     /* 2) 학생 현재 소속·점수 갱신 */
     targets.forEach(s => {
+      const old = pre.get(s.id);
       if (targetGrade) s.grade = targetGrade;
       if (targetDepartment) s.department = targetDepartment;
       if (mode === 'promote' && archiveRecords && resetScores) {
         ALL_ITEMS.forEach(it => { s[it.key] = ARCHIVE_SCORE_RESET; });
         scoresReset++;
+      }
+      /* 진급 아카이브: 그때 맡았던 사명을 사명 이력에 보관하고, keepDuties가 아니면 현재 사명은 비운다 */
+      if (mode === 'promote' && archiveRecords && old.duties.length) {
+        const hist = normalizeDutyHistory(s.duty_history || []);
+        hist.push(dutyHistoryEntry({ grade: old.grade, department: old.department }, old.duties, now, '진급'));
+        s.duty_history = hist;
+        if (!keepDuties) s.duties = [];
       }
       s.updated_at = now;
     });
@@ -5465,7 +5938,7 @@ const DemoStore = {
       }
     });
     this.save();
-    return { updatedCount: studentIds.length, attendanceUpdated, attendanceArchived, archivedCount, scoresReset, mode, effectiveDate, archiveRecords, syncAttendance, targetGrade, targetDepartment };
+    return { updatedCount: studentIds.length, attendanceUpdated, attendanceArchived, archivedCount, scoresReset, mode, effectiveDate, archiveRecords, syncAttendance, targetGrade, targetDepartment, keepDuties };
   },
   _normalizePlacement(p) {
     const d = this.load();
@@ -5489,7 +5962,8 @@ const DemoStore = {
       studentIds, targetGrade, targetDepartment, mode, effectiveDate,
       archiveRecords: mode === 'promote' ? p.archiveRecords === true : false,
       syncAttendance: p.syncAttendance === true,
-      resetScores: p.resetScores !== false
+      resetScores: p.resetScores !== false,
+      keepDuties: p.keepDuties === true
     };
   },
   async batchAssignStudents(token, payload) {
@@ -5516,7 +5990,7 @@ const DemoStore = {
       id: sid, status: 'pending', mode: opt.mode, effective_date: opt.effectiveDate,
       student_ids: opt.studentIds.slice(), student_names: names,
       target_grade: opt.targetGrade, target_department: opt.targetDepartment,
-      archive_records: opt.archiveRecords === true, reset_scores: opt.resetScores !== false, sync_attendance: opt.syncAttendance === true,
+      archive_records: opt.archiveRecords === true, reset_scores: opt.resetScores !== false, sync_attendance: opt.syncAttendance === true, keep_duties: opt.keepDuties === true,
       created_at: nowISO(), created_by: me.name, executed_at: '', executed_by: '', result_summary: ''
     });
     this.save();
@@ -5547,7 +6021,7 @@ const DemoStore = {
       studentIds: validIds, targetGrade: item.target_grade, targetDepartment: item.target_department,
       mode: item.mode === 'transfer' ? 'transfer' : 'promote', effectiveDate: item.effective_date,
       archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
-      syncAttendance: item.sync_attendance === true, resetScores: item.reset_scores !== false
+      syncAttendance: item.sync_attendance === true, resetScores: item.reset_scores !== false, keepDuties: item.keep_duties === true
     });
     const now = nowISO();
     item.status = 'completed'; item.executed_at = now; item.executed_by = me.name + ' (즉시 실행)';
@@ -5577,7 +6051,8 @@ const DemoStore = {
           effectiveDate: item.effective_date,
           archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
           syncAttendance: item.sync_attendance === true,
-          resetScores: item.reset_scores !== false
+          resetScores: item.reset_scores !== false,
+          keepDuties: item.keep_duties === true
         });
         item.status = 'completed'; item.executed_at = now; item.executed_by = '자동 실행';
         item.result_summary = `학생 ${counts.updatedCount}명 배치` + (counts.archivedCount ? ` · 아카이브 ${counts.archivedCount}건` : '') + (counts.attendanceArchived ? ` · 기존 출결 분리 ${counts.attendanceArchived}건` : '') + (counts.attendanceUpdated ? ` · 출결 갱신 ${counts.attendanceUpdated}건` : '') + (counts.scoresReset ? ` · 점수 초기화 ${counts.scoresReset}명` : '');
@@ -5601,6 +6076,7 @@ const DemoStore = {
     const role = String(input.role || '').trim();
     let grade = String(input.grade || '').trim();
     let department = String(input.department || '').trim();
+    let club = String(input.club || '').trim();
     const pinRaw = input.pin === null || input.pin === undefined ? '' : String(input.pin).trim();
     if (!name) fail('bad_request', '이름을 입력해 주세요.');
     if (name.length > 20) fail('bad_request', '이름은 20자 이하로 입력해 주세요.');
@@ -5610,14 +6086,24 @@ const DemoStore = {
       if (!grade) fail('bad_request', '주교사는 담당 학년을 선택해 주세요.');
       if (!d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
       department = '';
+      club = '';
     } else if (isTeacherRole(role, d.role_defs)) {
-      if (!department) fail('bad_request', '교사는 담당 부서를 선택해 주세요.');
-      /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
-      if (!deptAllowedInOrg(d, grade, department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
-      /* 교사의 grade는 조직도 학년(주교사) 산하 브랜치 소속(선택). 권한 범위는 기존처럼 department 기준 */
-      if (grade && !d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
-      if (!grade) grade = '';
-    } else { grade = ''; department = ''; }
+      const clubsList = Array.isArray(d.clubs) ? d.clubs : [];
+      if (isClubTeacherRole(role, d.role_defs)) {
+        if (!club) fail('bad_request', '동아리 교사는 담당 동아리를 선택해 주세요.');
+        if (!clubsList.includes(club)) fail('bad_request', `등록되지 않은 동아리입니다: ${club}`);
+        grade = '';
+        department = '';
+      } else {
+        if (!department) fail('bad_request', '교사는 담당 부서를 선택해 주세요.');
+        /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
+        if (!deptAllowedInOrg(d, grade, department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${department}`);
+        /* 교사의 grade는 조직도 학년(주교사) 산하 브랜치 소속(선택). 권한 범위는 기존처럼 department 기준 */
+        if (grade && !d.grades.includes(grade)) fail('bad_request', `등록되지 않은 학년입니다: ${grade}`);
+        if (!grade) grade = '';
+        if (club && !clubsList.includes(club)) fail('bad_request', `등록되지 않은 동아리입니다: ${club}`);
+      }
+    } else { grade = ''; department = ''; club = ''; }
     let pin = existing ? existing.pin : '';
     if (pinRaw) {
       if (!/^\d{4,8}$/.test(pinRaw)) fail('bad_request', 'PIN은 숫자 4~8자리로 입력해 주세요.');
@@ -5629,10 +6115,10 @@ const DemoStore = {
       if (d.staff.filter(s => isAdminRole(s.role, d.role_defs)).length <= 1) fail('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
     }
     if (existing) {
-      Object.assign(existing, { name, role, grade, department, pin });
+      Object.assign(existing, { name, role, grade, department, club, pin });
     } else {
       const maxSort = d.staff.reduce((m, s) => Math.max(m, Number(s.sort) || 0), 0);
-      d.staff.push({ id: genId('M'), name, role, grade, department, pin, sort: maxSort + 1, can_manage_rooms: isAdminRole(role, d.role_defs), can_manage_culture: isAdminRole(role, d.role_defs) });
+      d.staff.push({ id: genId('M'), name, role, grade, department, club, pin, sort: maxSort + 1, can_manage_rooms: isAdminRole(role, d.role_defs), can_manage_culture: isAdminRole(role, d.role_defs) });
     }
     this.save();
     const freshMe = d.staff.find(s => s.id === me.id) || me;
@@ -5679,9 +6165,13 @@ const DemoStore = {
     const id = String((input && input.id) || '').trim();
     const existing = id ? d.teacherCalendar.find(ev => ev.id === id) : null;
     if (id && !existing) fail('not_found', '일정을 찾을 수 없습니다.');
-    if (existing && existing.teacher_id !== me.id) fail('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+    if (existing && existing.teacher_id !== me.id && !(existing.is_shared === true && isAdmin(me))) fail('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
     const raw = { ...(input || {}) };
-    if (Array.isArray(raw.student_ids)) {
+    const sharedReq = raw.is_shared === true || raw.is_shared === 'true' || raw.is_shared === 1 || raw.is_shared === '1';
+    let isShared = canShareCalendar(me) ? sharedReq : false;
+    if (existing && existing.teacher_id === me.id && existing.is_shared === true && raw.is_shared === undefined) isShared = canShareCalendar(me);
+    if (isShared) { raw.student_ids = []; }
+    if (!isShared && Array.isArray(raw.student_ids)) {
       raw.student_ids.forEach(v => {
         const sid = String(v || '').trim();
         if (!sid) return;
@@ -5691,6 +6181,7 @@ const DemoStore = {
       });
     }
     const data = validateCalendarInput(raw, d.students);
+    data.is_shared = isShared;
     const now = nowISO();
     if (existing) {
       Object.assign(existing, data, { updated_by: me.name, updated_at: now });
@@ -5709,7 +6200,7 @@ const DemoStore = {
     const d = this.load();
     const ev = (d.teacherCalendar || []).find(x => x.id === String(id || ''));
     if (!ev) fail('not_found', '일정을 찾을 수 없습니다.');
-    if (ev.teacher_id !== me.id) fail('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+    if (ev.teacher_id !== me.id && !(ev.is_shared === true && isAdmin(me))) fail('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
     d.teacherCalendar = d.teacherCalendar.filter(x => x.id !== ev.id);
     this.save();
     return this._payload(me, token);
@@ -6456,6 +6947,13 @@ function routeFromHash() {
     state.view = 'stages';
     render();
   } else if (p0 === 'rooms') {
+    if (!canViewRoomsMenu(state.me)) {
+      toast('룸 신청 메뉴는 주교사 이상 또는 룸 관리 권한을 위임받은 교사만 사용할 수 있습니다.', 'error');
+      history.replaceState(null, '', location.pathname + location.search + '#/org');
+      state.view = 'org';
+      render();
+      return;
+    }
     if (!state.roomDate) state.roomDate = todayYmd();
     state.view = 'rooms';
     render();
@@ -6626,9 +7124,10 @@ function renderLoginView() {
   const demoDefs = demoData ? demoData.role_defs : DEFAULT_ROLE_DEFS;
   const demoButtons = [
     { id: 'M03', role: '서무',   name: '김은혜', desc: '전체 관리 · 조직/시트 설정' },
-    { id: 'M04', role: '교육과장', name: '최민수', desc: '과장급 이상 전체 학생 열람·관리' },
+    { id: 'M04', role: '교육과장', name: '최민수', desc: '과장 이상 전체 학생 열람·관리' },
     { id: 'M05', role: '주교사', name: '정하늘', desc: '중1 담당' },
-    { id: 'M07', role: '교사',   name: '한지민', desc: '중1 1부 담당' }
+    { id: 'M07', role: '교사',   name: '한지민', desc: '중1 1부 담당' },
+    { id: 'M73', role: '동아리 교사', name: '차은재', desc: '찬양동아리 담당' }
   ].map(b => {
     const st = demoData && (demoData.staff || []).find(x => x.id === b.id);
     const role = st ? st.role : b.role;
@@ -6818,7 +7317,7 @@ function renderShell() {
     { id: 'dues', label: '회비', icon: 'wallet', href: '#/dues', active: state.view === 'dues' },
     { id: 'calendar', label: '교사 캘린더', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
     { id: 'stages', label: '성장 추이', icon: 'trendUp', href: '#/stages', active: state.view === 'stages' },
-    { id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' },
+    ...(canViewRoomsMenu(me) ? [{ id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' }] : []),
     { id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' }
   ];
   if (canAccessApprovals(me)) {
@@ -6876,10 +7375,15 @@ function renderShell() {
 function targetScopeCount(staff) {
   /* state.students는 이미 권한으로 걸러진 목록 → 범위 밖 인원 수가 새어 나가지 않음 */
   if (isManagerRole(staff.role)) return state.students.length;
-  /* 주교사급(tier 4)은 담당 학년의 모든 부서 학생 — 학년 전체 인원 */
+  /* 주교사(tier 4)는 담당 학년의 모든 부서 학생 — 학년 전체 인원 */
   if (isLeadTeacherRole(staff.role)) return !!staff.grade ? state.students.filter(s => s.grade === staff.grade).length : 0;
-  if (isTeacherRole(staff.role)) return state.students.filter(s => s.department === staff.department && (!staff.grade || s.grade === staff.grade)).length;
+  if (isTeacherRole(staff.role)) return state.students.filter(s => (staff.club && s.club === staff.club) || teacherScopeMatches(staff, s.grade, s.department)).length;
   return 0;
+}
+/* 동아리부로 분류되는 교사 — 동아리 교사 직책이거나, 학년·부서 없이 동아리만 담당하는 교사 */
+function isClubOnlyStaff(s) {
+  if (!s || !isTeacherRole(s.role)) return false;
+  return isClubTeacherRole(s.role) || (!!s.club && !s.department);
 }
 
 function renderPersonCard(s, compact) {
@@ -6930,7 +7434,8 @@ function deptRangeLabel(list) {
 function orgGradeBranches() {
   const grades = state.org.grades.slice();
   const leads = state.staff.filter(s => isLeadTeacherRole(s.role)).sort(sortStaff);
-  const teachers = state.staff.filter(s => isTeacherRole(s.role)).sort(sortStaff);
+  /* 동아리 교사(동아리부 브랜치로 표시)는 학년 브랜치에서 제외한다 */
+  const teachers = state.staff.filter(s => isTeacherRole(s.role) && !isClubOnlyStaff(s)).sort(sortStaff);
   const ensureGrade = (g) => { if (g && !grades.includes(g)) grades.push(g); };
   leads.forEach(s => ensureGrade(s.grade));
   teachers.forEach(s => ensureGrade(s.grade));
@@ -6981,6 +7486,55 @@ function renderGradeBranch(branch) {
     </section>`;
 }
 
+/* 동아리부 브랜치 데이터 — 문화과장 산하, 동아리 담당 교사(club) 기준 */
+function orgClubListWithStaff() {
+  const clubs = orgClubs();
+  const clubStaff = state.staff.filter(s => isTeacherRole(s.role) && !!s.club).sort(sortStaff);
+  clubStaff.forEach(s => { if (!clubs.includes(s.club)) clubs.push(s.club); });
+  return clubs.map(c => ({ club: c, teachers: clubStaff.filter(s => s.club === c) }));
+}
+function renderClubTeacherCard(s) {
+  const me = state.me;
+  const inScope = isManagerUp(me) || (isTeacherRole(me.role) && !!me.club && me.club === s.club) || (isLeadTeacherRole(me.role) && state.students.some(st => st.club === s.club && st.grade === me.grade));
+  const count = state.students.filter(st => st.club === s.club).length;
+  const isMe = s.id === me.id;
+  const roleLabel = `${s.club} 교사`;
+  const countText = `학생 ${count}명`;
+  const roleCls = roleClass(s.role);
+  return `
+  <button class="person-card org-node org-node-slim org-node-staff org-node-compact role-${roleCls} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-club-staff" data-id="${escAttr(s.id)}" data-club="${escAttr(s.club || '')}" data-testid="club-card-${escAttr(s.name)}" aria-label="${escAttr(`${s.name} ${roleLabel} ${countText} 보기`)}">
+    <span class="org-slim-name-row"><b class="org-slim-name">${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
+    <span class="org-slim-meta">
+      <span class="role-badge role-${roleCls}">${esc(roleLabel)}</span>
+      ${inScope ? `<span class="person-count">${esc(countText)}</span>` : ''}
+    </span>
+    ${!inScope ? `<span class="lock-chip">${icon('lock', 10)} 조회 범위 밖</span>` : ''}
+  </button>`;
+}
+function renderOrgClubBranch() {
+  const units = orgClubListWithStaff();
+  const withTeacher = units.filter(u => u.teachers.length);
+  const unassigned = units.filter(u => !u.teachers.length).map(u => u.club);
+  if (!units.length) return '';
+  const cultureManager = state.staff.find(s => {
+    const d = roleDefOf(s.role);
+    return d && (d.id === 'culture' || d.name === '문화과장');
+  });
+  const cards = withTeacher.map(u => u.teachers.map(t => `${renderClubTeacherCard(t)}`).join('')).join('');
+  const unassignedChip = unassigned.length
+    ? `<div class="grade-unassigned-chip" data-testid="club-unassigned" data-count="${unassigned.length}" title="담당 교사 미배정 동아리: ${escAttr(unassigned.join(', '))}">${icon('info', 11)} 담당 교사 미배정 동아리 ${unassigned.length}개 (${esc(unassigned.join('·'))})</div>`
+    : `<div class="grade-unassigned-chip all-assigned" data-testid="club-unassigned" data-count="0">${icon('check', 11)} 모든 동아리에 담당 교사 배정 완료</div>`;
+  return `
+  <section class="club-branch" data-testid="club-branch" aria-label="동아리부 브랜치">
+    <div class="club-branch-head" data-testid="club-branch-head">
+      <span class="club-branch-title">동아리부</span>
+      <span class="club-branch-counts">문화과장${cultureManager ? ` ${esc(cultureManager.name)}` : ''} 산하 · 동아리 교사 ${withTeacher.reduce((n, u) => n + u.teachers.length, 0)}명</span>
+    </div>
+    <div class="club-branch-cards" data-testid="club-branch-cards">${cards || '<div class="tier-empty">배정된 동아리 교사가 없습니다.</div>'}</div>
+    ${unassignedChip}
+  </section>`;
+}
+
 function renderOrgView() {
   const me = state.me;
   const visibleCount = state.students.length;
@@ -7004,6 +7558,8 @@ function renderOrgView() {
   const branchesHtml = branches.length
     ? `<div class="grade-branches ${branches.length > 1 ? 'multi' : 'single'}" data-testid="grade-branches">${branches.map(renderGradeBranch).join('')}</div>`
     : `<div class="grade-branches-empty" data-testid="grade-branches-empty">등록된 학년 · 주교사 · 교사가 없습니다.</div>`;
+  /* 문화과장 산하 동아리부 브랜치 — 학년과 별개로 동아리에 가입한 학생들을 동아리 담당 교사가 관리 */
+  const clubBranchHtml = renderOrgClubBranch();
 
   const studentTierScope = isLeadTeacherRole(me.role) ? `${esc(me.grade)} 담당` : isTeacherRole(me.role) ? `${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당` : '전체';
   const studentTier = `
@@ -7044,7 +7600,7 @@ function renderOrgView() {
       <span class="org-zoom-hint">${state.orgZoom === 'zoom' ? '좌우로 스크롤해 확대된 조직도를 볼 수 있어요.' : '화면 폭에 맞춘 전체 조직도예요. 확대 보기로 크게 볼 수 있어요.'}</span>
     </div>
     <div class="org-chart-scroll ${state.orgZoom === 'zoom' ? 'is-zoom' : 'is-fit'}" data-testid="org-chart-scroll" data-zoom="${state.orgZoom === 'zoom' ? 'zoom' : 'fit'}">
-      <div class="org-chart" data-testid="org-chart">${tiersHtml}${branchesHtml}${connector(6)}${studentTier}</div>
+      <div class="org-chart" data-testid="org-chart">${tiersHtml}${branchesHtml}${clubBranchHtml}${connector(6)}${studentTier}</div>
     </div>
   </div>`;
 }
@@ -7083,9 +7639,31 @@ function renderOrgProfileSection() {
   </section>`;
 }
 
+function handleOpenClubStaff(staffId, club) {
+  const target = state.staff.find(s => s.id === staffId);
+  const clubName = (target && target.club) || club || '';
+  if (!clubName) return;
+  const me = state.me;
+  const canView = isManagerUp(me) || (isTeacherRole(me.role) && !!me.club && me.club === clubName) || (isLeadTeacherRole(me.role) && state.students.some(st => st.club === clubName && st.grade === me.grade));
+  if (!canView) {
+    toast(`${clubName} 학생 목록은 조회 범위 밖입니다.`, 'info');
+    return;
+  }
+  state.filters = { q: '', grade: '', dept: '' };
+  openListCtx({ type: 'club', value: clubName, title: `${clubName} 학생`, subtitle: target ? `${target.name} 교사 담당` : '동아리 담당 범위', staffId: target ? target.id : undefined });
+}
+
 function handleOpenStaff(staffId) {
   const target = state.staff.find(s => s.id === staffId);
   if (!target) return;
+  if (isTeacherRole(target.role) && target.club && !target.department) {
+    handleOpenClubStaff(staffId, target.club);
+    return;
+  }
+  if (isTeacherRole(target.role) && target.club && isClubTeacherRole(target.role)) {
+    handleOpenClubStaff(staffId, target.club);
+    return;
+  }
   const me = state.me;
   state.filters = { q: '', grade: '', dept: '' };
   /* 부장·총무·서무·과장·주교사 노드는 학생 목록 대신 해당 인원의 인원 프로필로 이동한다.
@@ -7142,6 +7720,8 @@ function resolveListCtx() {
   let ctx = state.listCtx || defaultListCtx();
   if (!isManagerUp(me)) {
     if (isLeadTeacherRole(me.role) && ctx.type === 'grade' && ctx.value === me.grade) { /* 허용 */ }
+    else if (isLeadTeacherRole(me.role) && ctx.type === 'club') { /* 허용: 조회 범위(자기 학년) 학생만 표시 */ }
+    else if (isTeacherRole(me.role) && ctx.type === 'club' && !!me.club && ctx.value === me.club) { /* 허용 */ }
     else if (isTeacherRole(me.role) && ctx.type === 'dept' && ctx.value === me.department && (!me.grade || !ctx.grade || ctx.grade === me.grade)) { /* 허용 */ }
     else ctx = { type: 'mine', staffId: ctx.staffId || me.id };
   }
@@ -7159,12 +7739,22 @@ function resolveListCtx() {
     title = title || (ctx.grade ? `${ctx.grade} ${ctx.value} 학생` : `${ctx.value} 학생`);
     subtitle = subtitle || '부서 담당 범위';
     filterFn = s => s.department === ctx.value && (!ctx.grade || s.grade === ctx.grade);
+  } else if (ctx.type === 'club') {
+    title = title || `${ctx.value} 학생`;
+    subtitle = subtitle || '동아리 담당 범위';
+    filterFn = s => s.club === ctx.value;
   } else if (ctx.type === 'mine') {
     if (isLeadTeacherRole(me.role)) { title = `${me.grade} 학생`; subtitle = `${me.name} ${me.role} 담당`; filterFn = s => s.grade === me.grade; }
     else if (isTeacherRole(me.role)) {
-      title = me.grade ? `${me.grade} ${me.department} 학생` : `${me.department} 학생`;
-      subtitle = `${me.name} 교사 담당`;
-      filterFn = s => s.department === me.department && (!me.grade || s.grade === me.grade);
+      if (me.department) {
+        title = me.grade ? `${me.grade} ${me.department} 학생` : `${me.department} 학생`;
+        subtitle = me.club ? `${me.name} 교사 담당 (${me.department} · ${me.club})` : `${me.name} 교사 담당`;
+        filterFn = s => (s.department === me.department && (!me.grade || s.grade === me.grade)) || (!!me.club && s.club === me.club);
+      } else if (me.club) {
+        title = `${me.club} 학생`;
+        subtitle = `${me.name} 교사 담당`;
+        filterFn = s => s.club === me.club;
+      } else { title = '전체 학생'; subtitle = '전체 학년 · 부서'; }
     }
     else { title = '전체 학생'; subtitle = '전체 학년 · 부서'; }
   }
@@ -7210,6 +7800,7 @@ function renderStudentCards(list) {
   return list.map(s => {
     const inAvg = avgInternal(s).toFixed(1);
     const exAvg = avgExternal(s).toFixed(1);
+    const duties = dutiesOf(s);
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
@@ -7220,6 +7811,7 @@ function renderStudentCards(list) {
         </span>
         ${icon('chevron', 18, 'chev')}
       </span>
+      ${duties.length ? `<span class="duty-badges student-card-duties" data-testid="student-duty-badges-${escAttr(s.id)}">${dutyBadgesHTML(duties, `student-duty-${s.id}`)}</span>` : ''}
       <span class="student-card-meta">
         <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
       </span>
@@ -7266,7 +7858,9 @@ function renderListView() {
       ${deptSource.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
     </select>` : '';
   const fixedChip = isLeadTeacherRole(me.role) ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade)} 담당</span>`
-    : isTeacherRole(me.role) ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당</span>` : '';
+    : isTeacherRole(me.role) ? (me.department
+      ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당${me.club ? ` · ${esc(me.club)}` : ''}</span>`
+      : `<span class="filter-chip">${icon('lock', 12)} ${esc(me.club || me.role)} 담당</span>`) : '';
 
   return `
   <div class="page" data-testid="list-view">
@@ -7390,6 +7984,7 @@ function renderArchiveItem(a) {
       <div>
         <b class="archive-path"><span class="archive-from">${esc(a.grade)} · ${esc(a.department)}</span> → <span class="archive-to">${esc(a.next_grade || a.grade)} · ${esc(a.next_department || a.department)}</span></b>
         <small><span class="archive-kind ${isTransfer ? 'transfer' : 'promotion'}">${kindLabel}</span> · ${formatDateTime(a.archived_at)} 아카이브${a.archived_by ? ` · ${esc(a.archived_by)}` : ''}${isTransfer ? ' · 점수 유지' : ''}</small>
+        ${Array.isArray(a.duties) && a.duties.length ? `<span class="duty-badges archive-duties" data-testid="archive-duties-${escAttr(a.id)}">${a.duties.map(d => `<span class="duty-badge">🏅 ${esc(d)}</span>`).join('')}</span>` : ''}
       </div>
       <span class="archive-rate" data-testid="archive-rate">당시 출석률 <b>${total ? fmtRate(Number(att.rate) || 0) : '–'}</b></span>
     </header>
@@ -7450,6 +8045,23 @@ function handleToggleArchive(studentId) {
   if (st) st.innerHTML = `${next ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}`;
 }
 
+function renderStudentDutyHistorySection(student) {
+  const hist = dutyHistoryOf(student);
+  return `
+  <section class="duty-history-section" data-testid="student-duty-history-section">
+    <header class="att-section-head">
+      <div><h2>📜 사명 이력 <span class="count-badge" data-testid="duty-history-count">${hist.length}건</span></h2><p>학년이 지나거나 사명이 바뀔 때마다 그때의 학년·부서와 사명을 자동으로 보관합니다.</p></div>
+      <span class="att-scope-chip">${esc(student.name)} · ${hist.length}건</span>
+    </header>
+    ${hist.length ? `<ul class="duty-history-list">${hist.slice().reverse().map((h, i) => `
+      <li class="duty-history-item" data-testid="duty-history-item-${i}">
+        <span class="duty-history-meta"><b>${esc(h.year_label || '')}${h.year_label ? '년' : ''}</b> · ${esc(h.grade || '-')}${h.department ? ` · ${esc(h.department)}` : ''}${h.note ? ` · ${esc(h.note)}` : ''}</span>
+        <span class="duty-badges">${h.duties.length ? h.duties.map(d => `<span class="duty-badge">🏅 ${esc(d)}</span>`).join('') : '<span class="duty-empty">사명 없음</span>'}</span>
+        ${h.updated_at ? `<small class="duty-history-date">${formatDateTime(h.updated_at)}</small>` : ''}
+      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="duty-history-empty">아직 사명 이력이 없습니다.</p>`}
+  </section>`;
+}
+
 function renderProfileView() {
   const me = state.me;
   const isNew = !state.currentStudentId;
@@ -7485,6 +8097,7 @@ function renderProfileView() {
             <span class="badge badge-dept">${esc(student.department)}</span>
           </div>
           <p class="profile-sub">${esc(student.club || '동아리 없음')}</p>
+          ${dutiesOf(student).length ? `<div class="profile-duty-row duty-badges" data-testid="profile-duties">${dutyBadgesHTML(dutiesOf(student), `profile-duty-${student.id}`)}</div>` : ''}
           <div class="profile-avg-chips">
             <span class="avg-chip internal">내적 평균 <b>${avgInternal(student).toFixed(1)}</b><small>/ 5</small></span>
             <span class="avg-chip external">외적 평균 <b>${avgExternal(student).toFixed(1)}</b><small>/ 5</small></span>
@@ -7496,6 +8109,7 @@ function renderProfileView() {
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
+    ${renderStudentDutyHistorySection(student)}
     ${renderStudentStagesSection(student)}
     ${renderStudentAttendanceSection(student)}
     ${renderStudentDuesSection(student)}
@@ -7553,9 +8167,10 @@ function renderProfileEdit(draft, photoUrl, ctx) {
         </div>
         <div class="edit-info-grid">
           <div class="field"><label for="f-birthdate">생년월일</label><input id="f-birthdate" name="birthdate" type="date" value="${escAttr(draft.birthdate)}" data-testid="edit-birthdate"></div>
-          <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" data-testid="edit-club"></div>
+          <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" list="club-datalist" data-testid="edit-club"><datalist id="club-datalist">${orgClubs().map(c => `<option value="${escAttr(c)}"></option>`).join('')}</datalist></div>
         </div>
       </div>
+      ${renderDutyEditSection(draft)}
       <div class="chart-grid">
         ${renderEditChartPanel('internal', draft)}
         ${renderEditChartPanel('external', draft)}
@@ -7579,7 +8194,9 @@ function openNewStudent() {
     id: '', name: '',
     grade: initGrade,
     department: isTeacherRole(me.role) ? me.department : (gradeDepts(initGrade)[0] || state.org.departments[0] || ''),
-    birthdate: '', club: '', photo_url: '', updated_at: ''
+    birthdate: '',
+    club: isTeacherRole(me.role) && !me.department && me.club ? me.club : '',
+    duties: [], duty_history: [], photo_url: '', updated_at: ''
   };
   ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
   state.draft = draft;
@@ -7594,10 +8211,57 @@ function startNewStudent() {
 function startEdit() {
   const s = state.students.find(x => x.id === state.currentStudentId);
   if (!s) return;
-  state.draft = { ...s };
+  state.draft = { ...s, duties: dutiesOf(s).slice(), duty_history: dutyHistoryOf(s).map(h => ({ ...h, duties: h.duties.slice() })) };
   state.editing = true;
   state.pendingPhoto = null;
   render();
+}
+
+/* ---------- 학생 사명 편집 UI (프리셋 칩 + 직접 입력) ---------- */
+function renderDutyEditSection(draft) {
+  const sel = dutiesOf(draft);
+  const customSel = sel.filter(d => !DUTY_PRESETS.includes(d));
+  return `
+  <section class="duty-edit-section" data-testid="duty-edit-section">
+    <header class="duty-edit-head">
+      <h2>🏅 사명 (직분 · 역할) <span class="count-badge" data-testid="duty-selected-count">${sel.length}</span></h2>
+      <p>학생이 맡은 사명을 클릭해 선택하거나 직접 입력해 추가합니다. 여러 개를 동시에 선택할 수 있습니다.</p>
+    </header>
+    <div class="duty-preset-list" data-testid="duty-preset-list">
+      ${DUTY_PRESETS.map(d => { const on = sel.includes(d); return `<button type="button" class="duty-chip ${on ? 'selected' : ''}" data-action="duty-toggle" data-duty="${escAttr(d)}" data-testid="duty-chip-${escAttr(d)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(d)}</button>`; }).join('')}
+    </div>
+    ${customSel.length ? `<div class="duty-selected-row"><span class="duty-selected-label">직접 입력한 사명</span><span class="duty-badges">${customSel.map(d => `<button type="button" class="duty-badge duty-badge-remove" data-action="duty-toggle" data-duty="${escAttr(d)}" data-testid="duty-selected-${escAttr(d)}" title="제거">🏅 ${esc(d)} ✕</button>`).join('')}</span></div>` : ''}
+    <div class="duty-custom-row">
+      <input id="f-duty-custom" class="text-input" type="text" maxlength="30" placeholder="직접 입력 (예: 찬양단장, 방송부 팀장)" data-testid="edit-duty-custom" autocomplete="off">
+      <button type="button" class="btn btn-outline btn-sm" data-action="duty-custom-add" data-testid="edit-duty-add">${icon('plus', 14)} 사명 추가</button>
+    </div>
+    <small class="field-hint">저장된 뒤 사명이 바뀌면 이전 사명이 학년·부서·연도와 함께 <b>📜 사명 이력</b>에 자동 보관됩니다.</small>
+  </section>`;
+}
+function handleDutyToggle(duty) {
+  if (!state.draft || !duty) return;
+  collectDraftFromForm();
+  const list = dutiesOf(state.draft).slice();
+  const idx = list.indexOf(duty);
+  if (idx >= 0) list.splice(idx, 1); else if (list.length < 20) list.push(duty);
+  state.draft.duties = list;
+  render();
+}
+function handleDutyCustomAdd() {
+  if (!state.draft) return;
+  const el = document.getElementById('f-duty-custom');
+  const val = (el && el.value ? el.value : '').trim();
+  if (!val) { toast('추가할 사명을 입력해 주세요.', 'error'); if (el) el.focus(); return; }
+  if (val.length > 30) { toast('사명은 30자 이하로 입력해 주세요.', 'error'); return; }
+  collectDraftFromForm();
+  const list = dutiesOf(state.draft).slice();
+  if (list.includes(val)) { toast('이미 선택된 사명입니다.', 'info'); return; }
+  if (list.length >= 20) { toast('사명은 20개까지 입력할 수 있습니다.', 'error'); return; }
+  list.push(val);
+  state.draft.duties = list;
+  render();
+  const next = document.getElementById('f-duty-custom');
+  if (next) { try { next.focus(); } catch (e) {} }
 }
 
 function cancelEdit() {
@@ -7718,7 +8382,8 @@ async function handleSaveStudent(e) {
     const payload = {
       id: d.id || undefined,
       name: d.name.trim(), grade: d.grade, department: d.department,
-      birthdate: d.birthdate.trim(), club: d.club.trim()
+      birthdate: d.birthdate.trim(), club: d.club.trim(),
+      duties: dutiesOf(d)
     };
     ALL_ITEMS.forEach(it => { payload[it.key] = Number(d[it.key]); });
     const res = await Api.saveStudent(state.token, payload);
@@ -7799,6 +8464,11 @@ function renderAdminView() {
 }
 
 function configUsage(type, name, grade) {
+  if (type === 'club') {
+    const students = state.students.filter(s => s.club === name).length;
+    const staff = state.staff.filter(m => m.club === name).length;
+    return { students, staff, inUse: students + staff > 0 };
+  }
   const match = obj => type === 'grade' ? obj.grade === name : (grade ? (!obj.grade || obj.grade === grade) && obj.department === name : obj.department === name);
   const students = state.students.filter(match).length;
   const staff = state.staff.filter(match).length;
@@ -7871,7 +8541,7 @@ function renderRoleAdmin() {
       <div class="config-row-main">
         <div class="role-row-title">
           <span class="role-badge role-${escAttr(d.style || roleStyleForTier(d.tier))}">${esc(d.name)}</span>
-          <span class="role-tier-chip tier-${escAttr(String(d.tier))}">${esc(roleTierLabel(d.tier))}</span>
+          <span class="role-tier-chip tier-${escAttr(String(d.tier))}">${esc(roleTierLabel(d.tier, d))}</span>
           ${d.is_admin ? '<span class="role-admin-chip">관리자</span>' : ''}
         </div>
         <span class="config-usage">구성원 ${use}명${d.is_admin ? ' · 서무 관리자 권한' : ''}</span>
@@ -7887,13 +8557,13 @@ function renderRoleAdmin() {
     <header class="grade-dept-head">
       <div>
         <h2>${icon('shield', 16)} 직책 관리 <span class="count-badge" data-testid="role-count">${defs.length}</span></h2>
-        <p>직책 이름을 바꾸면 구성원·조직도·직책 선택 목록·권한·승인 라벨에 자동 반영됩니다. 권한 단계를 골라 새 직책도 추가할 수 있고, 구성원이 있는 직책은 삭제할 수 없습니다.</p>
+        <p>직책 이름을 바꾸면 구성원·조직도·직책 선택 목록·권한·승인 라벨에 자동 반영됩니다. 역할 구분(부장 · 총무·서무 · 과장 · 주교사 · 교사)을 골라 새 직책도 추가할 수 있고, 구성원이 있는 직책은 삭제할 수 없습니다.</p>
       </div>
     </header>
     <ul class="config-list role-list">${rows || '<li class="config-empty">등록된 직책이 없습니다.</li>'}</ul>
     <form class="config-add role-add" data-form="role-add" novalidate>
       <input class="text-input" name="name" placeholder="새 직책 이름 (예: 새가족과장)" maxlength="30" aria-label="새 직책 이름" data-testid="role-add-input" autocomplete="off">
-      <select class="text-input select role-tier-select" name="tier" data-testid="role-add-tier" aria-label="권한 단계">
+      <select class="text-input select role-tier-select" name="tier" data-testid="role-add-tier" aria-label="역할 구분">
         ${[1, 2, 3, 4, 5].map(t => `<option value="${t}" ${t === 3 ? 'selected' : ''}>${esc(roleTierLabel(t))}</option>`).join('')}
       </select>
       <button type="submit" class="btn btn-primary btn-sm" data-testid="role-add-btn">${icon('plus', 15)} 추가</button>
@@ -7928,6 +8598,15 @@ function renderAdminOrg() {
           <small class="grade-dept-hint">${icon('info', 13)} ${esc(grade)}에만 ${esc(nextName)}을(를) 붙입니다.</small>
         </div>
       </div>
+    </section>
+    <section class="club-admin" data-testid="club-admin">
+      <header class="grade-dept-head">
+        <div>
+          <h2>${icon('club', 16)} 동아리 관리 <span class="count-badge" data-testid="club-count">${orgClubs().length}</span></h2>
+          <p>학년·부서와 별개로 학생들이 가입해 활동하는 <b>동아리부(문화과장 산하)</b> 목록입니다. 동아리 이름을 바꾸면 학생·담당 교사의 동아리도 함께 바뀌고, 학생이나 담당 교사가 소속된 동아리는 삭제할 수 없습니다.</p>
+        </div>
+      </header>
+      ${renderConfigPanel('club', '동아리', orgClubs())}
     </section>
     ${renderRoleAdmin()}
   </div>
@@ -8200,6 +8879,13 @@ function renderAdminPlacement() {
             <small>아카이브를 끈 경우에만 적용됩니다. 끄면 앞으로의 소속만 바뀌고 과거 출결은 원래 학년·부서 스냅샷 그대로 보존됩니다.</small>
           </span>
         </label>
+        <label class="placement-check-card ${archiveOn ? '' : 'disabled'}" for="placement-keep-duties">
+          <input type="checkbox" id="placement-keep-duties" data-testid="placement-keep-duties" ${p.keepDuties ? 'checked' : ''} ${archiveOn ? '' : 'disabled'}>
+          <span>
+            <b>진급 시 현재 사명 유지 <em class="placement-auto-chip">${p.keepDuties ? '현재 사명 유지' : '기본 · 이력에 보관하고 비움'}</em></b>
+            <small>기본(끔)은 진급 아카이브 때 그때 맡았던 사명을 학년·부서와 함께 <code>duty_history</code>(사명 이력)에 보관하고 새 학년은 사명 없이 시작합니다. 켜면 현재 사명을 그대로 유지합니다.</small>
+          </span>
+        </label>
       </div>
 
       <div class="placement-mode-options" data-testid="placement-transfer-options" ${isTransfer ? '' : 'hidden'}>
@@ -8249,6 +8935,11 @@ function syncPlacementOptionsUI() {
   if (syncCb) {
     syncCb.disabled = archiveOn;
     if (syncCb.closest('.placement-check-card')) syncCb.closest('.placement-check-card').classList.toggle('disabled', archiveOn);
+  }
+  const keepCb = document.getElementById('placement-keep-duties');
+  if (keepCb) {
+    keepCb.disabled = !archiveOn;
+    if (keepCb.closest('.placement-check-card')) keepCb.closest('.placement-check-card').classList.toggle('disabled', !archiveOn);
   }
 }
 
@@ -8321,14 +9012,15 @@ function handlePlacementApply() {
   const archiveOn = placementArchiveEffective();
   const resetScores = p.resetScores !== false;
   const sync = !archiveOn && p.syncAttendance === true;
+  const keepDuties = archiveOn && p.keepDuties === true;
   let body, message;
   if (isTransfer) {
-    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false };
+    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false, keepDuties: false };
     message = `적용 기준일(${p.effectiveDate}) 기준으로 선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 학기 중 이동할까요? 기준일 이전 출결은 원래 학년·부서 그대로 보존되고, 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.`;
   } else {
-    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores: resetScores, syncAttendance: sync };
+    body = { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores: resetScores, syncAttendance: sync, keepDuties: keepDuties };
     const tail = archiveOn
-      ? `이전 학년 기록을 아카이브한 뒤 새 학년으로 시작합니다. 기존 출결은 이전 학년 기록으로 분리되어 새 학년 출석률은 0부터 시작합니다.${resetScores ? ` 새 학년 내·외적 점수는 ${ARCHIVE_SCORE_RESET}점으로 초기화됩니다.` : ' 점수는 그대로 유지됩니다.'}`
+      ? `이전 학년 기록을 아카이브한 뒤 새 학년으로 시작합니다. 기존 출결은 이전 학년 기록으로 분리되어 새 학년 출석률은 0부터 시작합니다.${resetScores ? ` 새 학년 내·외적 점수는 ${ARCHIVE_SCORE_RESET}점으로 초기화됩니다.` : ' 점수는 그대로 유지됩니다.'}${keepDuties ? ' 현재 사명은 그대로 유지됩니다.' : ' 현재 사명은 사명 이력에 보관하고 비웁니다.'}`
       : (sync ? '아카이브 없이 소속을 바꾸며 기존 출결 기록의 학년·부서도 함께 변경됩니다.' : '아카이브 없이 앞으로의 소속만 바꾸며 기존 출결 기록은 원래 학년·부서 그대로 보존됩니다.');
     message = `선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 일괄 진급할까요? ${tail}`;
   }
@@ -8370,9 +9062,10 @@ function handlePlacementSchedule() {
   const archiveOn = placementArchiveEffective();
   const resetScores = p.resetScores !== false;
   const sync = !archiveOn && p.syncAttendance === true;
+  const keepDuties = archiveOn && p.keepDuties === true;
   const body = isTransfer
-    ? { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false }
-    : { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores, syncAttendance: sync };
+    ? { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false, keepDuties: false }
+    : { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores, syncAttendance: sync, keepDuties };
   const tail = isTransfer
     ? '기준일 이전 출결은 원래 학년·부서로 보존되고 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.'
     : (archiveOn ? '예정일에 이전 학년 기록을 아카이브하고 새 학년으로 시작합니다.' : '예정일에 최신 소속만 변경합니다.');
@@ -8553,7 +9246,7 @@ async function handleOrgAdd(form) {
   const grade = type === 'department' ? (form.dataset.grade || currentOrgDeptGrade()) : '';
   const input = form.querySelector('input[name="name"]');
   const name = (input.value || '').trim();
-  const label = type === 'grade' ? '학년' : '부서';
+  const label = type === 'grade' ? '학년' : type === 'club' ? '동아리' : '부서';
   if (!name) { toast(`${label} 이름을 입력해 주세요.`, 'error'); input.focus(); return; }
   if (name.length > 30) { toast('이름은 30자 이하로 입력해 주세요.', 'error'); return; }
   try {
@@ -8649,7 +9342,7 @@ function sanitizeOrgStateRefs() {
 async function handleOrgRename(type, oldName, grade) {
   const input = document.getElementById('org-rename-input');
   const newName = input ? input.value.trim() : '';
-  const label = type === 'grade' ? '학년' : '부서';
+  const label = type === 'grade' ? '학년' : type === 'club' ? '동아리' : '부서';
   const gr = type === 'department' ? (grade || '') : '';
   if (!newName) { toast('새 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
   if (newName === oldName) { state.orgEditing = null; render(); return; }
@@ -8667,7 +9360,7 @@ async function handleOrgRename(type, oldName, grade) {
 }
 
 function handleOrgDelete(type, name, grade) {
-  const label = type === 'grade' ? '학년' : '부서';
+  const label = type === 'grade' ? '학년' : type === 'club' ? '동아리' : '부서';
   const gr = type === 'department' ? (grade || '') : '';
   const use = configUsage(type, name, gr);
   if (use.inUse) {
@@ -8694,7 +9387,7 @@ async function handleRoleAdd(form) {
   const tier = Number(tierEl ? tierEl.value : 3);
   if (!name) { toast('직책 이름을 입력해 주세요.', 'error'); if (input) input.focus(); return; }
   if (name.length > 30) { toast('직책 이름은 30자 이하로 입력해 주세요.', 'error'); return; }
-  if (!Number.isFinite(tier) || tier < 1 || tier > 5) { toast('권한 단계를 선택해 주세요.', 'error'); return; }
+  if (!Number.isFinite(tier) || tier < 1 || tier > 5) { toast('역할 구분을 선택해 주세요.', 'error'); return; }
   try {
     const data = await Api.addRole(state.token, name, tier);
     applyDataPayload(data);
@@ -8751,9 +9444,11 @@ function openStaffModal(staffId) {
   const defaultTeacherRole = (roleDefsSorted().find(d => Number(d.tier) === 5) || {}).name || '교사';
   const s = editing || { id: '', name: '', role: defaultTeacherRole, grade: '', department: '', pin: '' };
   const grades = state.org.grades;
-  /* 교사급 담당 부서: 담당 학년을 골랐으면 그 학년 grade_departments만, 미배정이면 전체 부서 (기존 레거시 값 보존) */
+  /* 교사 담당 부서: 담당 학년을 골랐으면 그 학년 grade_departments만, 미배정이면 전체 부서 (기존 레거시 값 보존) */
   const sIsTeacher = isTeacherRole(s.role);
+  const sIsClubTeacher = isClubTeacherRole(s.role);
   const depts = deptOptionsForGrade(sIsTeacher ? (s.grade || '') : '', sIsTeacher ? s.department : '');
+  const clubOptions = selectOptions(orgClubs(), s.club || '');
   /* 직책 드롭다운은 동적 role_defs 목록 — 예전 이름 등 목록에 없는 현재 직책은 임시 옵션으로 보존 */
   const roleOptions = roleNames();
   if (s.role && !roleOptions.includes(s.role)) roleOptions.push(s.role);
@@ -8768,13 +9463,17 @@ function openStaffModal(staffId) {
         <label for="m-grade">담당 학년 <span class="req">*</span></label>
         <select id="m-grade" name="grade" data-testid="staff-input-grade"><option value="">선택</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       </div>
-      <div class="field" id="staff-dept-field" ${sIsTeacher ? '' : 'hidden'}>
+      <div class="field" id="staff-dept-field" ${sIsTeacher && !sIsClubTeacher ? '' : 'hidden'}>
         <label for="m-dept">담당 부서 <span class="req">*</span></label>
         <select id="m-dept" name="department" data-testid="staff-input-dept"><option value="">선택</option>${depts.map(d => `<option value="${escAttr(d)}" ${s.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       </div>
-      <div class="field" id="staff-teacher-grade-field" ${sIsTeacher ? '' : 'hidden'}>
+      <div class="field" id="staff-teacher-grade-field" ${sIsTeacher && !sIsClubTeacher ? '' : 'hidden'}>
         <label for="m-teacher-grade">담당 학년 <small>(선택 · 비우면 부서 기준으로만 열람 · 조직도 학년 브랜치)</small></label>
         <select id="m-teacher-grade" name="teacher_grade" data-testid="staff-input-teacher-grade"><option value="">미배정</option>${grades.map(g => `<option value="${escAttr(g)}" ${s.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+      </div>
+      <div class="field" id="staff-club-field" ${sIsTeacher ? '' : 'hidden'}>
+        <label for="m-club">담당 동아리 <small id="staff-club-hint">${sIsClubTeacher ? '(필수 · 동아리 학생은 학년·부서와 무관하게 관리)' : '(선택 · 담당 동아리 학생도 함께 관리)'}</small></label>
+        <select id="m-club" name="club" data-testid="staff-input-club"><option value="">선택</option>${clubOptions.map(c => `<option value="${escAttr(c)}" ${s.club === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       </div>
       <div class="field">
         <label for="m-pin">PIN ${editing ? '<small>(변경할 때만 입력 · 비워두면 기존 PIN 유지)</small>' : '<span class="req">*</span>'}</label>
@@ -8800,14 +9499,16 @@ async function handleStaffSave(form) {
     role,
     grade: isLead ? String(fd.get('grade') || '') : isTeach ? String(fd.get('teacher_grade') || '') : '',
     department: isTeach ? String(fd.get('department') || '') : '',
+    club: isTeach ? String(fd.get('club') || '') : '',
     pin: String(fd.get('pin') || '').trim()
   };
   if (!payload.pin) delete payload.pin;
   if (!payload.name) { toast('이름을 입력해 주세요.', 'error'); return; }
   if (!findRoleDefExact(role)) { toast('직책이 올바르지 않습니다.', 'error'); return; }
   if (isLead && !payload.grade) { toast(`${role}은(는) 담당 학년을 선택해 주세요.`, 'error'); return; }
-  if (isTeach && !payload.department) { toast(`${role}은(는) 담당 부서를 선택해 주세요.`, 'error'); return; }
-  if (isTeach && payload.grade && !state.org.grades.includes(payload.grade)) { toast('등록되지 않은 학년입니다.', 'error'); return; }
+  if (isTeach && isClubTeacherRole(role) && !payload.club) { toast(`${role}은(는) 담당 동아리를 선택해 주세요.`, 'error'); return; }
+  if (isTeach && !isClubTeacherRole(role) && !payload.department) { toast(`${role}은(는) 담당 부서를 선택해 주세요.`, 'error'); return; }
+  if (isTeach && !isClubTeacherRole(role) && payload.grade && !state.org.grades.includes(payload.grade)) { toast('등록되지 않은 학년입니다.', 'error'); return; }
   if (payload.pin && !/^\d{4,8}$/.test(payload.pin)) { toast('PIN은 숫자 4~8자리로 입력해 주세요.', 'error'); return; }
   const btn = form.querySelector('button[type="submit"]');
   if (btn && btn.disabled) return;
@@ -9697,10 +10398,11 @@ function calMonthInfo(anchorYmd) {
 }
 function calEventChipHTML(ev, compact) {
   const planned = ev.status !== CAL_STATUS_DONE;
-  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'}`;
+  const shared = ev.is_shared === true;
+  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${shared ? 'is-shared cal-ev-shared' : ''}`;
   const who = (ev.student_names || []).join(', ');
-  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}">
-    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
+  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${shared ? '1' : '0'}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}${shared ? ' · ' + escAttr(calSharedLabel(ev)) : ''}">
+    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${shared ? `<span class="cal-ev-shared-tag">📢 ${esc(calSharedLabel(ev))}</span>` : ''}${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
   </button>`;
 }
 function calStatusBadge(ev) {
@@ -9729,10 +10431,10 @@ function renderCalendarEventList(events, rangeLabel) {
     const planned = ev.status !== CAL_STATUS_DONE;
     const d = parseYmd(ev.date);
     const dTxt = d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : ev.date;
-    return `<button type="button" class="cal-list-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-list-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}">
+    return `<button type="button" class="cal-list-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${ev.is_shared === true ? 'is-shared' : ''}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-list-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${ev.is_shared === true ? '1' : '0'}">
       <span class="cal-list-date"><b>${esc(dTxt)}</b><small>${esc(calTimeText(ev))}</small></span>
       <span class="cal-list-main">
-        <span class="cal-list-top">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b></span>
+        <span class="cal-list-top">${calTypeBadge(ev.type)} ${calSharedBadgeHTML(ev)} <b>${esc(ev.title)}</b></span>
         <small class="cal-list-sub">${esc(ev.teacher_name || '')}${(ev.student_names || []).length ? ` · 대상 ${esc((ev.student_names || []).join(', '))}` : ''}${ev.activity ? ` · ${esc(ev.activity)}` : (ev.memo ? ` · ${esc(ev.memo)}` : '')}</small>
       </span>
       ${calStatusBadge(ev)}
@@ -9871,17 +10573,19 @@ function openCalendarModal(eventId, opts) {
   const me = state.me;
   const ev = eventId ? (state.calendar || []).find(x => x.id === eventId) : null;
   if (eventId && !ev) { toast('일정을 찾을 수 없거나 조회 범위 밖입니다.', 'error'); return; }
-  const own = !ev || ev.teacher_id === me.id;
+  const own = !ev || ev.teacher_id === me.id || (ev.is_shared === true && isAdmin(me));
   const date = ev ? ev.date : ((opts && opts.date) || state.calAnchor || todayYmd());
-  const data = ev || { id: '', type: '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '' };
+  const data = ev || { id: '', type: '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '', is_shared: false };
   const visibleStudents = state.students.filter(s => canViewStudent(me, s));
-  const hasStudents = CAL_STUDENT_TYPES.includes(data.type);
+  const hasStudents = CAL_STUDENT_TYPES.includes(data.type) && !data.is_shared;
+  const canShare = canShareCalendar(me);
+  const sharedDefault = ev ? ev.is_shared === true : roleTierOf(me.role) === 2;
   if (!own) {
     const d = parseYmd(ev.date);
     modalOpen(`
       <div class="modal-head"><h2>${icon('calendar', 18)} 일정 상세</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
       <div class="cal-detail" data-testid="cal-modal-view">
-        <div class="cal-detail-top">${calTypeBadge(ev.type)} ${calStatusBadge(ev)}</div>
+        <div class="cal-detail-top">${calTypeBadge(ev.type)} ${calStatusBadge(ev)} ${calSharedBadgeHTML(ev, 'cal-modal-shared-badge')}</div>
         <h3>${esc(ev.title)}</h3>
         <dl class="cal-detail-meta">
           <div><dt>일시</dt><dd>${esc(ev.date)}${d ? ` (${CAL_DOW_KO[d.getDay()]})` : ''}${calTimeText(ev) ? ` ${esc(calTimeText(ev))}` : ''}</dd></div>
@@ -9890,7 +10594,7 @@ function openCalendarModal(eventId, opts) {
           ${ev.memo ? `<div><dt>메모</dt><dd>${esc(ev.memo)}</dd></div>` : ''}
         </dl>
         ${ev.activity ? `<div class="cal-detail-activity"><h4>진행 내용</h4><p>${esc(ev.activity)}</p></div>` : '<p class="modal-message">아직 진행 기록이 없습니다.</p>'}
-        <p class="admin-note">${icon('info', 14)} 본인이 등록한 일정만 진행 처리·수정할 수 있습니다.</p>
+        <p class="admin-note">${icon('info', 14)} ${ev.is_shared === true ? '전체 교사 공유 일정입니다. 수정·삭제는 작성자(총무) 또는 서무만 할 수 있습니다.' : '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.'}</p>
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="cal-cancel">닫기</button></div>`);
     return;
@@ -9898,6 +10602,7 @@ function openCalendarModal(eventId, opts) {
   modalOpen(`
     <div class="modal-head"><h2>${ev ? '일정 수정 · 진행 기록' : '일정 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="calendar-save" data-id="${ev ? escAttr(ev.id) : ''}" data-testid="cal-form" novalidate>
+      ${ev && ev.is_shared === true ? `<div class="cal-shared-owner">${calSharedBadgeHTML(ev, 'cal-form-shared-badge')} <small>작성자 ${esc(ev.teacher_name || '')} · 전체 교사 공유 일정</small></div>` : ''}
       <div class="field-row">
         <div class="field"><label for="cal-type">일정 유형 <span class="req">*</span></label>
           <select id="cal-type" name="type" data-testid="cal-input-type">${CAL_TYPES.map(t => `<option value="${escAttr(t)}" ${data.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -9927,6 +10632,12 @@ function openCalendarModal(eventId, opts) {
           </select>
         </div>
       </div>
+      ${canShare ? `<div class="field cal-share-field" data-testid="cal-share-field">
+        <label class="cal-share-check" for="cal-shared">
+          <input type="checkbox" id="cal-shared" name="is_shared" data-testid="cal-input-shared" ${sharedDefault ? 'checked' : ''}>
+          <span><b>📢 전체 교사에게 공유</b> <small>모든 교사의 교사 캘린더에 <b>[전체 · 총무]</b> 배지로 표시됩니다. 학생 만남 횟수(성장 추이)와 일반 교사의 주간보고서에는 집계되지 않습니다.</small></span>
+        </label>
+      </div>` : ''}
       <div class="field"><label for="cal-activity">진행한 활동 내용 <small>(진행 완료 저장 시 필수 · 1000자 이하)</small></label><textarea id="cal-activity" name="activity" class="text-input" rows="3" maxlength="1000" placeholder="실제로 진행한 내용을 기록하세요. 저장하면 빗금이 사라지고 활성화됩니다." data-testid="cal-input-activity">${esc(data.activity || '')}</textarea></div>
       <div class="field"><label for="cal-memo">계획 메모 <small>(선택 · 300자 이하)</small></label><textarea id="cal-memo" name="memo" class="text-input" rows="2" maxlength="300" placeholder="약속 장소, 준비물 등" data-testid="cal-input-memo">${esc(data.memo || '')}</textarea></div>
       <div class="login-error" id="cal-error" role="alert" hidden data-testid="cal-error"></div>
@@ -9955,7 +10666,8 @@ async function handleCalendarSave(form) {
     id: form.dataset.id || undefined,
     type, title: String(fd.get('title') || '').trim(), date: String(fd.get('date') || '').trim(),
     start_time: String(fd.get('start_time') || '').trim(), end_time: String(fd.get('end_time') || '').trim(),
-    student_ids, memo: String(fd.get('memo') || '').trim(), status, activity
+    student_ids, memo: String(fd.get('memo') || '').trim(), status, activity,
+    is_shared: !!(document.getElementById('cal-shared') && document.getElementById('cal-shared').checked)
   };
   const btn = form.querySelector('button[type="submit"]');
   if (btn && btn.disabled) return;
@@ -10949,6 +11661,9 @@ document.addEventListener('click', (e) => {
         break;
       }
       case 'open-staff': handleOpenStaff(el.dataset.id); break;
+      case 'open-club-staff': handleOpenClubStaff(el.dataset.id, el.dataset.club); break;
+      case 'duty-toggle': handleDutyToggle(el.dataset.duty); break;
+      case 'duty-custom-add': handleDutyCustomAdd(); break;
       case 'org-zoom': state.orgZoom = el.dataset.mode === 'zoom' ? 'zoom' : 'fit'; render(); break;
       case 'go-students': handleGoAllStudents(); break;
       case 'list-grade': openListCtx({ type: 'grade', value: el.dataset.value, title: `${el.dataset.value} 학생`, subtitle: '학년별 탐색' }); break;
@@ -11186,6 +11901,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'placement-archive-records') { state.placement.archiveMode = t.checked; syncPlacementOptionsUI(); }
   else if (t.id === 'placement-reset-scores') { state.placement.resetScores = t.checked; }
   else if (t.id === 'placement-sync-attendance') { state.placement.syncAttendance = t.checked; }
+  else if (t.id === 'placement-keep-duties') { state.placement.keepDuties = t.checked; render(); }
   else if (t.id === 'placement-select-all') { handlePlacementSelectAll(t.checked); }
   else if (t.id === 'placement-effective-date') { state.placement.effectiveDate = t.value; refreshPlacementButtons(); }
   else if (t.hasAttribute && t.hasAttribute('data-placement-check')) { handlePlacementCheck(t.getAttribute('data-placement-check'), t.checked); }
@@ -11203,12 +11919,18 @@ document.addEventListener('change', (e) => {
   }
   else if (t.id === 'm-role') {
     const v = t.value;
+    const isTeach = isTeacherRole(v);
+    const isClubT = isClubTeacherRole(v);
     const gf = document.getElementById('staff-grade-field');
     const df = document.getElementById('staff-dept-field');
     const tgf = document.getElementById('staff-teacher-grade-field');
+    const cf = document.getElementById('staff-club-field');
     if (gf) gf.hidden = !isLeadTeacherRole(v);
-    if (df) df.hidden = !isTeacherRole(v);
-    if (tgf) tgf.hidden = !isTeacherRole(v);
+    if (df) df.hidden = !isTeach || isClubT;
+    if (tgf) tgf.hidden = !isTeach || isClubT;
+    if (cf) cf.hidden = !isTeach;
+    const ch = document.getElementById('staff-club-hint');
+    if (ch) ch.textContent = isClubT ? '(필수 · 동아리 학생은 학년·부서와 무관하게 관리)' : '(선택 · 담당 동아리 학생도 함께 관리)';
   }
   else if (t.id === 'dues-month-input') {
     const v = t.value;

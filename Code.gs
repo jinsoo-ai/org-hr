@@ -46,12 +46,12 @@ var SHEET_ROOM_BOOKINGS = 'room_bookings';
 var SHEET_CULTURE = 'culture_requests';
 
 var CONFIG_HEADERS = ['type', 'name', 'sort', 'grade'];
-var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort', 'can_manage_rooms', 'can_manage_culture'];
+var STAFF_HEADERS = ['id', 'name', 'role', 'grade', 'department', 'pin', 'sort', 'can_manage_rooms', 'can_manage_culture', 'club'];
 var STUDENT_HEADERS = [
   'id', 'name', 'grade', 'department', 'birthdate', 'club', 'photo_url',
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time',
-  'updated_at'
+  'updated_at', 'duties', 'duty_history'
 ];
 var ATTENDANCE_HEADERS = [
   'id', 'date', 'service_type', 'student_id', 'student_name', 'grade', 'department',
@@ -62,21 +62,21 @@ var ARCHIVE_HEADERS = [
   'id', 'type', 'kind', 'student_id', 'student_name', 'grade', 'department', 'next_grade', 'next_department',
   'effective_date', 'archived_at', 'archived_by', 'scores', 'internal_avg', 'external_avg', 'total_avg',
   'attendance_total', 'attendance_main', 'attendance_alt', 'attendance_video', 'attendance_absent', 'attendance_rate',
-  'attendance_reasons', 'attendance_recent', 'attendance_from', 'attendance_to'
+  'attendance_reasons', 'attendance_recent', 'attendance_from', 'attendance_to', 'duties'
 ];
 var SCORE_RESET_DEFAULT = 3;   /* 새 학년 점수 초기값 (기본 3점) */
 /* scheduled_placements: 조직 배치 예약 (예정일 도래 시 자동 실행) */
 var SCHEDULE_HEADERS = [
   'id', 'status', 'mode', 'effective_date', 'student_ids', 'student_names',
   'target_grade', 'target_department', 'archive_records', 'reset_scores', 'sync_attendance',
-  'created_at', 'created_by', 'executed_at', 'executed_by', 'result_summary'
+  'created_at', 'created_by', 'executed_at', 'executed_by', 'result_summary', 'keep_duties'
 ];
 /* dues: 학생별 월 회비 (2026-12부터 월 10,000원) */
 var DUES_HEADERS = ['id', 'student_id', 'month', 'amount', 'status', 'paid_date', 'memo', 'updated_by', 'updated_at'];
 /* teacher_calendar: 교사 일정 · 진행 활동 기록 (예정/완료) */
 var CALENDAR_HEADERS = [
   'id', 'teacher_id', 'teacher_name', 'date', 'start_time', 'end_time', 'type', 'title',
-  'student_ids', 'student_names', 'memo', 'status', 'activity', 'completed_at', 'updated_by', 'updated_at'
+  'student_ids', 'student_names', 'memo', 'status', 'activity', 'completed_at', 'updated_by', 'updated_at', 'is_shared'
 ];
 /* rooms: 룸 목록 */
 var ROOM_HEADERS = ['id', 'name', 'capacity', 'location', 'memo', 'active', 'sort', 'updated_at'];
@@ -187,10 +187,10 @@ var SCORE_KEYS = [
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
-var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime'];
+var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime', 'duties', 'duty_history'];
 /* 기본 직책 정의 — config_org 시트의 type='role_defs' 행(JSON)에 저장·편집되며,
  * 시트에 role_defs가 없으면 이 기본값으로 안전하게 폴백한다.
- * { id, name, tier, style, is_admin } — tier 1 부장급 / 2 총무·서무급 / 3 과장급 / 4 주교사급 / 5 교사급 */
+ * { id, name, tier, style, is_admin, is_club_teacher } — tier 1 부장 / 2 총무·서무 / 3 과장 / 4 주교사 / 5 교사(동아리 교사 포함) */
 var DEFAULT_ROLE_DEFS = [
   { id: 'head', name: '부장', tier: 1, style: 'head', is_admin: false },
   { id: 'general', name: '총무', tier: 2, style: 'general', is_admin: false },
@@ -200,7 +200,8 @@ var DEFAULT_ROLE_DEFS = [
   { id: 'counsel', name: '상담과장', tier: 3, style: 'manager', is_admin: false },
   { id: 'culture', name: '문화과장', tier: 3, style: 'manager', is_admin: false },
   { id: 'lead', name: '주교사', tier: 4, style: 'lead', is_admin: false },
-  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false }
+  { id: 'teacher', name: '교사', tier: 5, style: 'teacher', is_admin: false },
+  { id: 'club', name: '동아리 교사', tier: 5, style: 'club_teacher', is_admin: false, is_club_teacher: true }
 ];
 var ROLE_TIER_STYLES = { 1: 'head', 2: 'general', 3: 'manager', 4: 'lead', 5: 'teacher' };
 /* 레거시 호환 상수 — 실제 권한 판별은 config_org의 동적 role_defs를 사용한다 */
@@ -216,6 +217,8 @@ var GATE_TOKEN_TTL_MS = 30 * 60 * 1000; /* 입장 통과 gateToken 유효시간:
 /* ---------- 테스트용 샘플 데이터 (index.html 데모 모드와 동일) ---------- */
 var DEMO_GRADES = ["중1", "중2", "중3", "고1", "고2", "고3"];
 var DEMO_DEPARTMENTS = ["1부", "2부", "3부", "4부", "5부", "6부", "7부", "8부", "9부", "10부"];
+/* 동아리 목록 — 학년·부서와 별개로 학생들이 가입해 활동하는 동아리 (문화과장 산하 동아리부) */
+var DEMO_CLUBS = ["찬양동아리", "또래상담동아리", "밴드동아리", "축구동아리", "봉사동아리", "코딩동아리", "미술동아리", "농구동아리", "오케스트라", "문학동아리", "댄스동아리"];
 var DEMO_STAFF = [
   ['M01', '박정민', '부장', '', '', 1000, 1, 0, 0],
   ['M02', '이수진', '총무', '', '', 1001, 2, 0, 0],
@@ -289,15 +292,19 @@ var DEMO_STAFF = [
   ['M70', '계하은', '교사', '고3', '8부', 1145, 70, 0, 0],
   ['M71', '반지성', '교사', '고3', '9부', 1146, 71, 0, 0],
   ['M72', '도영서', '교사', '고3', '10부', 1147, 72, 0, 0],
+  /* 문화과장 산하 동아리부 담당교사 — 학년·부서가 아니라 담당 동아리(club) 학생을 관리한다 */
+  ['M73', '차은재', '동아리 교사', '', '', 1148, 73, 0, 0, '찬양동아리'],
+  ['M74', '하지수', '동아리 교사', '', '', 1149, 74, 0, 0, '또래상담동아리'],
+  ['M75', '윤태오', '동아리 교사', '', '', 1150, 75, 0, 0, '봉사동아리'],
 ];
 var DEMO_STUDENTS = [
-  ['S01', '김하은', '중1', '1부', '2013-04-12', '찬양동아리', '', 4, 4, 5, 4, 3, 4, 4, 4, 5, 4, 4, 4, 3, 3, '2026-12-19T06:10:00.000Z'],
+  ['S01', '김하은', '중1', '1부', '2013-04-12', '찬양동아리', '', 4, 4, 5, 4, 3, 4, 4, 4, 5, 4, 4, 4, 3, 3, '2026-12-19T06:10:00.000Z', '["구역장", "찬양동아리 단장"]', '[]'],
   ['S02', '박준서', '중1', '2부', '2013-08-03', '또래상담동아리', '', 3, 4, 4, 3, 3, 3, 4, 4, 4, 3, 3, 2, 3, 3, '2026-12-19T05:40:00.000Z'],
-  ['S03', '이채원', '중2', '1부', '2012-11-21', '밴드동아리', '', 4, 4, 4, 5, 3, 5, 4, 5, 4, 4, 5, 4, 4, 3, '2026-12-18T13:05:00.000Z'],
+  ['S03', '이채원', '중2', '1부', '2012-11-21', '밴드동아리', '', 4, 4, 4, 5, 3, 5, 4, 5, 4, 4, 5, 4, 4, 3, '2026-12-18T13:05:00.000Z', '["학생회장", "밴드동아리 단장"]', '[{"year_label":"2025","grade":"중1","department":"1부","duties":["부구역장","팀장"],"updated_at":"2025-12-28T09:00:00.000Z","note":"중1 사명"}]'],
   ['S04', '최시우', '중2', '2부', '2012-02-17', '축구동아리', '', 3, 3, 4, 3, 2, 3, 3, 4, 3, 5, 4, 4, 2, 2, '2026-12-18T10:20:00.000Z'],
-  ['S05', '한예린', '중3', '1부', '2011-09-09', '봉사동아리', '', 5, 5, 4, 5, 4, 4, 5, 5, 5, 3, 4, 5, 4, 4, '2026-12-19T01:15:00.000Z'],
+  ['S05', '한예린', '중3', '1부', '2011-09-09', '봉사동아리', '', 5, 5, 4, 5, 4, 4, 5, 5, 5, 3, 4, 5, 4, 4, '2026-12-19T01:15:00.000Z', '["학년장", "봉사동아리 부단장"]', '[{"year_label":"2025","grade":"중2","department":"1부","duties":["서기","구역장"],"updated_at":"2025-12-28T09:10:00.000Z","note":"중2 사명"}]'],
   ['S06', '강도윤', '중3', '2부', '2011-06-30', '코딩동아리', '', 3, 3, 3, 3, 2, 2, 3, 3, 4, 4, 3, 3, 2, 2, '2026-12-17T14:30:00.000Z'],
-  ['S07', '윤지아', '고1', '1부', '2010-03-15', '미술동아리', '', 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 4, '2026-12-18T08:20:00.000Z'],
+  ['S07', '윤지아', '고1', '1부', '2010-03-15', '미술동아리', '', 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 4, '2026-12-18T08:20:00.000Z', '["총무", "미술동아리 단장"]', '[{"year_label":"2025","grade":"중3","department":"1부","duties":["파트장","기능부 사명자"],"updated_at":"2025-12-28T09:20:00.000Z","note":"중3 사명"}]'],
   ['S08', '서준호', '고1', '2부', '2010-07-22', '농구동아리', '', 3, 3, 4, 3, 3, 3, 3, 4, 3, 5, 4, 3, 3, 3, '2026-12-18T09:10:00.000Z'],
   ['S09', '임하윤', '고2', '1부', '2009-05-09', '오케스트라', '', 4, 4, 4, 4, 4, 4, 4, 4, 5, 4, 4, 4, 4, 4, '2026-12-18T11:30:00.000Z'],
   ['S10', '한시윤', '고2', '2부', '2009-10-30', '문학동아리', '', 4, 3, 4, 4, 3, 4, 4, 4, 3, 4, 3, 4, 4, 3, '2026-12-17T10:05:00.000Z'],
@@ -370,7 +377,7 @@ var DEMO_ATTENDANCE = [
 
 /* 샘플 아카이브 — 중2 최시우(S04)의 중1 시절 기록 1건 (app.js DEMO_SEED.archives와 동일) */
 var DEMO_ARCHIVES = [
-  ['AR_DEMO_S04_1', 'promotion', '진급', 'S04', '최시우', '중1', '2부', '중2', '2부', '', '2026-11-30T14:00:00.000Z', '김은혜', '{"in_teacher": 3, "in_faith": 3, "in_bible": 3, "in_hope": 3, "in_discern": 2, "in_worddate": 3, "in_shepherd": 3, "ex_teacher": 4, "ex_worship": 3, "ex_club": 4, "ex_event": 3, "ex_friend": 4, "ex_hobby": 2, "ex_time": 2}', 2.86, 3.14, 3.0, 24, 18, 2, 2, 2, 75, '{"병가": 1, "타지": 1, "가정행사": 0, "유약": 0, "학업": 0, "장결": 0, "선입교": 0}', '[{"date": "2026-11-29", "service_type": "주일", "status": "본예배", "reason": ""}, {"date": "2026-11-25", "service_type": "수요", "status": "영상", "reason": "유약"}, {"date": "2026-11-22", "service_type": "주일", "status": "본예배", "reason": ""}, {"date": "2026-11-18", "service_type": "수요", "status": "결석", "reason": "병가"}, {"date": "2026-11-15", "service_type": "주일", "status": "본예배", "reason": ""}]', '2026-03-01', '2026-11-29']
+  ['AR_DEMO_S04_1', 'promotion', '진급', 'S04', '최시우', '중1', '2부', '중2', '2부', '', '2026-11-30T14:00:00.000Z', '김은혜', '{"in_teacher": 3, "in_faith": 3, "in_bible": 3, "in_hope": 3, "in_discern": 2, "in_worddate": 3, "in_shepherd": 3, "ex_teacher": 4, "ex_worship": 3, "ex_club": 4, "ex_event": 3, "ex_friend": 4, "ex_hobby": 2, "ex_time": 2}', 2.86, 3.14, 3.0, 24, 18, 2, 2, 2, 75, '{"병가": 1, "타지": 1, "가정행사": 0, "유약": 0, "학업": 0, "장결": 0, "선입교": 0}', '[{"date": "2026-11-29", "service_type": "주일", "status": "본예배", "reason": ""}, {"date": "2026-11-25", "service_type": "수요", "status": "영상", "reason": "유약"}, {"date": "2026-11-22", "service_type": "주일", "status": "본예배", "reason": ""}, {"date": "2026-11-18", "service_type": "수요", "status": "결석", "reason": "병가"}, {"date": "2026-11-15", "service_type": "주일", "status": "본예배", "reason": ""}]', '2026-03-01', '2026-11-29', '["부구역장"]']
 ];
 
 /* 샘플 예약 — 기본은 비어 있음 (데모에서도 같은 구조) */
@@ -421,6 +428,9 @@ var DEMO_CALENDAR = [
   ['T25', 'M23', '이서연', '2026-11-03', '19:00', '20:00', '말씀데이트', '말씀데이트 — 정민재', 'S11', '정민재', '', '완료', '고린도전서 13장 말씀 나눔 · 기도제목 나눔', '2026-11-03T20:00:00.000Z', '이서연', '2026-11-03T20:00:00.000Z'],
   ['T26', 'M23', '이서연', '2026-11-17', '15:00', '16:00', '심방', '정민재 가정 심방', 'S11', '정민재', '', '완료', '가정 심방 — 부모님과 신앙 대화 나눔', '2026-11-17T16:00:00.000Z', '이서연', '2026-11-17T16:00:00.000Z'],
   ['T27', 'M24', '최준혁', '2026-11-21', '13:00', '14:00', '말씀데이트', '말씀데이트 — 오하린', 'S12', '오하린', '', '완료', '사도행전 16장 말씀 나눔 · QT 노트 확인', '2026-11-21T14:00:00.000Z', '최준혁', '2026-11-21T14:00:00.000Z'],
+  /* 총무가 등록한 전체 교사 공유 일정 (is_shared=1) — 모든 교사의 교사 캘린더에 [전체 · 총무] 배지로 표시 */
+  ['T28', 'M02', '이수진', '2026-12-21', '18:30', '20:00', '기타', '12월 전체 교사 회의', '', '', '각 부서 12월 사역 나눔 · 1월 계획', '예정', '', '', '이수진', '2026-12-19T09:00:00.000Z', '1'],
+  ['T29', 'M02', '이수진', '2026-12-19', '14:00', '16:00', '기타', '성탄절 연합예배 준비', '', '', '찬양팀 · 영상팀 리허설 및 성탄 장식', '완료', '성탄절 연합예배 리허설 완료 · 찬양팀·영상팀 역할 분담 확인', '2026-12-19T16:10:00.000Z', '이수진', '2026-12-19T16:10:00.000Z', '1'],
 ];
 
 /* 룸 목록 샘플 — 마지막 1개는 비활성 */
@@ -559,6 +569,7 @@ function setupDemoSheets() {
     + '- 0~8단계 성장 체크리스트: 2026-10 ~ 2026-12 샘플(상향·유지·하향·두 달 연속 미만남 포함)\n'
     + '- 서무 테스트 계정: 김은혜 / PIN 1002\n'
     + '- 교사 테스트 계정: 한지민(중1 1부) / PIN 1006, 오세훈(중3 2부) / PIN 1007\n'
+    + '- 동아리 교사 테스트 계정: 차은재(찬양동아리) / PIN 1148, 윤태오(봉사동아리) / PIN 1150\n'
     + '- 주일·수요예배 출결: 2026-12-02 ~ 2026-12-16 샘플 데이터\n'
     + '- 이전 학년 아카이브: 최시우(S04) 중1 시절 샘플 1건\n'
     + '- 회비(2026-12)·교사 캘린더·룸/룸 대여 신청·문화부 협조 요청 샘플 포함\n'
@@ -574,6 +585,8 @@ function buildConfigRows_() {
   rows.push(['role_defs', JSON.stringify(DEFAULT_ROLE_DEFS), 0, '']);
   DEMO_GRADES.forEach(function (g, i) { rows.push(['grade', g, i + 1, '']); });
   DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['department', d, i + 1, '']); });
+  /* 동아리 목록 — 문화과장 산하 동아리부 */
+  DEMO_CLUBS.forEach(function (c, i) { rows.push(['club', c, i + 40, '']); });
   /* 학년별 소속 부서 — 데모 기본값은 중1~고3 각각 1부~10부 */
   DEMO_GRADES.forEach(function (g) {
     DEMO_DEPARTMENTS.forEach(function (d, i) { rows.push(['grade_dept', d, i + 1, g]); });
@@ -610,7 +623,15 @@ function writeSheet_(ss, name, headers, rows) {
     headRange.setBackground('#1e3a8a');
     headRange.setFontColor('#ffffff');
   } catch (e) {}
-  if (rows.length) sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  if (rows.length) {
+    /* 헤더보다 짧은 레거시 데모 행은 빈 값으로 채워 열 수를 맞춘다 */
+    var padded = rows.map(function (r) {
+      var a = r.slice();
+      while (a.length < headers.length) a.push('');
+      return a.slice(0, Math.max(a.length, headers.length));
+    });
+    sh.getRange(2, 1, padded.length, headers.length).setValues(padded);
+  }
   try { sh.setFrozenRows(1); } catch (e) {}
   return sh;
 }
@@ -963,16 +984,18 @@ function normalizeRoleDefs_(raw) {
     if (!isFinite(tier) || tier < 1 || tier > 5) tier = 5;
     var id = String(r.id || '').trim() || ('role_' + (i + 1));
     var style = String(r.style || '').trim() || (ROLE_TIER_STYLES[tier] || 'teacher');
+    var isClubTeacher = r.is_club_teacher === true || r.is_club_teacher === 'true' || r.is_club_teacher === 1 || r.is_club_teacher === '1' || style === 'club_teacher';
     out.push({
       id: id,
       name: name,
       tier: tier,
       style: style,
-      is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1 || r.is_admin === '1'
+      is_admin: r.is_admin === true || r.is_admin === 'true' || r.is_admin === 1 || r.is_admin === '1',
+      is_club_teacher: isClubTeacher
     });
   });
   if (!out.length) {
-    return DEFAULT_ROLE_DEFS.map(function (d) { return { id: d.id, name: d.name, tier: d.tier, style: d.style, is_admin: d.is_admin }; });
+    return DEFAULT_ROLE_DEFS.map(function (d) { return { id: d.id, name: d.name, tier: d.tier, style: d.style, is_admin: d.is_admin, is_club_teacher: d.is_club_teacher === true }; });
   }
   return out;
 }
@@ -1036,6 +1059,7 @@ function isManagerRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d
 function isAdminRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.is_admin === true; }
 function isLeadRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.tier === 4; }
 function isTeacherRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && d.tier === 5; }
+function isClubTeacherRole_(role, defs) { var d = roleDefOf_(role, defs); return !!d && (d.is_club_teacher === true || d.style === 'club_teacher'); }
 function adminRoleNames_(defs) {
   return (defs || getRoleDefs_()).filter(function (d) { return d.is_admin === true; }).map(function (d) { return d.name; });
 }
@@ -1044,7 +1068,7 @@ function isAdmin_(staff) { return !!staff && isAdminRole_(staff.role); }
 function readConfig_() {
   var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
   var items = t.rows.slice().sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); });
-  var grades = [], legacyDepartments = [], explicit = {};
+  var grades = [], legacyDepartments = [], explicit = {}, clubs = [];
   var roleDefs = roleDefsFromRows_(items);
   items.forEach(function (r) {
     var type = String(r.type || '').trim().toLowerCase();
@@ -1052,6 +1076,7 @@ function readConfig_() {
     if (!name) return;
     if (type === 'grade' || type === '학년') { if (grades.indexOf(name) < 0) grades.push(name); }
     else if (type === 'department' || type === '부서') { if (legacyDepartments.indexOf(name) < 0) legacyDepartments.push(name); }
+    else if (type === 'club' || type === '동아리') { if (clubs.indexOf(name) < 0) clubs.push(name); }
     else if (type === 'grade_dept' || type === '학년부서') {
       var g = String(r.grade || '').trim();
       if (!g) return;
@@ -1071,7 +1096,7 @@ function readConfig_() {
   });
   if (!grades.length) departments = legacyDepartments.slice();
   __ROLE_DEFS_CACHE = roleDefs;
-  return { grades: grades, departments: departments, grade_departments: gradeDepartments, role_defs: roleDefs };
+  return { grades: grades, departments: departments, grade_departments: gradeDepartments, clubs: clubs, role_defs: roleDefs };
 }
 
 /* 학년별 부서 목록 조회 (fallback: 전체 부서 목록) */
@@ -1128,7 +1153,8 @@ function readStaff_() {
       pin: (o.pin instanceof Date) ? '' : String(o.pin === null || o.pin === undefined ? '' : o.pin).trim(),
       sort: Number(o.sort) || 0,
       can_manage_rooms: toBool_(o.can_manage_rooms),
-      can_manage_culture: toBool_(o.can_manage_culture)
+      can_manage_culture: toBool_(o.can_manage_culture),
+      club: String(o.club || '').trim()
     };
     if (s.id || s.name) out.push(s);
   });
@@ -1145,10 +1171,62 @@ function normalizeStudentRow_(o) {
     birthdate: cellText_(o.birthdate),
     club: String(o.club || '').trim(),
     photo_url: String(o.photo_url || '').trim(),
-    updated_at: dateTimeText_(o.updated_at)
+    updated_at: dateTimeText_(o.updated_at),
+    duties: normalizeDutyList_(parseJson_(o.duties, [])),
+    duty_history: normalizeDutyHistory_(parseJson_(o.duty_history, []))
   };
   SCORE_KEYS.forEach(function (k) { s[k] = toScore_(o[k]); });
   return s;
+}
+
+/* 학생 사명(직분·역할) 목록·이력 정리 */
+function normalizeDutyList_(raw) {
+  var list = raw;
+  if (typeof list === 'string') list = parseJson_(list, []);
+  var out = [];
+  if (!Array.isArray(list)) return out;
+  list.forEach(function (v) {
+    var t = String(v === null || v === undefined ? '' : v).trim();
+    if (!t) return;
+    if (t.length > 30) t = t.slice(0, 30);
+    if (out.indexOf(t) < 0) out.push(t);
+  });
+  return out;
+}
+function normalizeDutyHistory_(raw) {
+  var list = parseJson_(raw, []);
+  var out = [];
+  if (!Array.isArray(list)) return out;
+  list.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    out.push({
+      year_label: String(x.year_label || '').trim(),
+      grade: String(x.grade || '').trim(),
+      department: String(x.department || '').trim(),
+      duties: normalizeDutyList_(x.duties),
+      updated_at: dateTimeText_(x.updated_at),
+      note: String(x.note || '').trim()
+    });
+  });
+  return out;
+}
+function dutyHistoryEntry_(student, duties, atIso, note) {
+  var year = '';
+  try { year = Utilities.formatDate(new Date(atIso), Session.getScriptTimeZone(), 'yyyy-MM-dd').slice(0, 4); } catch (e) { year = String(atIso || '').slice(0, 4); }
+  return {
+    year_label: year,
+    grade: (student && student.grade) || '',
+    department: (student && student.department) || '',
+    duties: normalizeDutyList_(duties),
+    updated_at: atIso,
+    note: note || ''
+  };
+}
+function dutyListsDiffer_(a, b) {
+  var x = normalizeDutyList_(a), y = normalizeDutyList_(b);
+  if (x.length !== y.length) return true;
+  for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return true;
+  return false;
 }
 
 function readStudents_() {
@@ -1292,7 +1370,8 @@ function normalizeArchiveRow_(o) {
       recent: recent,
       from: cellText_(o.attendance_from),
       to: cellText_(o.attendance_to)
-    }
+    },
+    duties: normalizeDutyList_(parseJson_(o.duties, []))
   };
 }
 
@@ -1370,7 +1449,8 @@ function publicStaff_(s) {
   return {
     id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
     can_manage_rooms: isAdminRole_(s.role) || s.can_manage_rooms === true,
-    can_manage_culture: isAdminRole_(s.role) || s.can_manage_culture === true
+    can_manage_culture: isAdminRole_(s.role) || s.can_manage_culture === true,
+    club: s.club || ''
   };
 }
 
@@ -1378,7 +1458,9 @@ function publicStudent_(s) {
   var out = {
     id: s.id, name: s.name, grade: s.grade, department: s.department,
     birthdate: s.birthdate || '', club: s.club || '',
-    photo_url: s.photo_url || '', updated_at: s.updated_at || ''
+    photo_url: s.photo_url || '', updated_at: s.updated_at || '',
+    duties: normalizeDutyList_(s.duties || []),
+    duty_history: normalizeDutyHistory_(s.duty_history || [])
   };
   SCORE_KEYS.forEach(function (k) { out[k] = toScore_(s[k]); });
   return out;
@@ -1389,14 +1471,19 @@ function publicStudent_(s) {
  * ========================================================= */
 function canView_(staff, s) {
   if (!staff || !s) return false;
-  if (isManagerRole_(staff.role)) return true;              /* tier 1~3 (부장·총무·서무·과장급): 전체 */
-  if (isLeadRole_(staff.role)) return !!staff.grade && s.grade === staff.grade;          /* 주교사급(tier 4): 자기 학년 전체 */
-  if (isTeacherRole_(staff.role)) return teacherScopeMatches_(staff, s.grade, s.department); /* 교사급(tier 5): 자기 학년+부서 */
+  if (isManagerRole_(staff.role)) return true;              /* 부장·총무·서무·과장: 전체 */
+  if (isLeadRole_(staff.role)) return !!staff.grade && s.grade === staff.grade;          /* 주교사: 자기 학년 전체 */
+  if (isTeacherRole_(staff.role)) {
+    /* 동아리 담당(club)이 있으면 학년·부서와 무관하게 그 동아리 학생도 합집합으로 허용 */
+    if (staff.club && s.club && staff.club === s.club) return true;
+    return teacherScopeMatches_(staff, s.grade, s.department); /* 교사: 자기 학년+부서 */
+  }
   return false;
 }
 
 function canEdit_(staff, s) { return canView_(staff, s); }
-function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장급 이상·관리자 */
+function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장 이상·관리자 */
+function canShareCalendar_(staff) { return !!staff && roleTier_(staff.role) <= 2; } /* 전체 공유 일정 등록: 부장·총무·서무 */
 function canManageRooms_(staff) { return !!staff && (isAdminRole_(staff.role) || staff.can_manage_rooms === true); }
 function canManageCulture_(staff) { return !!staff && (isAdminRole_(staff.role) || staff.can_manage_culture === true); }
 
@@ -1457,7 +1544,8 @@ function readCalendar_() {
       activity: String(o.activity || '').trim(),
       completed_at: dateTimeText_(o.completed_at),
       updated_by: String(o.updated_by || '').trim(),
-      updated_at: dateTimeText_(o.updated_at)
+      updated_at: dateTimeText_(o.updated_at),
+      is_shared: toBool_(o.is_shared)
     };
     if (ev.id || ev.teacher_id || ev.date) out.push(ev);
   });
@@ -1470,11 +1558,13 @@ function publicCalendar_(ev) {
     type: ev.type, title: ev.title,
     student_ids: ev.student_ids || [], student_names: ev.student_names || [],
     memo: ev.memo || '', status: ev.status, activity: ev.activity || '',
-    completed_at: ev.completed_at || '', updated_by: ev.updated_by || '', updated_at: ev.updated_at || ''
+    completed_at: ev.completed_at || '', updated_by: ev.updated_by || '', updated_at: ev.updated_at || '',
+    is_shared: ev.is_shared === true
   };
 }
 function calendarEventVisibleFor_(me, ev, students, staffList) {
   if (!me || !ev) return false;
+  if (ev.is_shared === true) return true;   /* 총무 등록 전체 공유 일정은 모든 구성원에게 표시 */
   if (isManagerRole_(me.role)) return true;
   if (ev.teacher_id === me.id) return true;
   var ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
@@ -1492,6 +1582,7 @@ function calendarEventVisibleFor_(me, ev, students, staffList) {
     return false;
   }
   if (isTeacherRole_(me.role)) {
+    if (me.club && ids.some(function (id) { return byId[id] && byId[id].club === me.club; })) return true;
     return !!me.department && ids.some(function (id) { return byId[id] && teacherScopeMatches_(me, byId[id].grade, byId[id].department); });
   }
   return false;
@@ -1652,8 +1743,15 @@ function deleteStageChecksForStudent_(studentId) {
 
 function buildData_(me, token) {
   var config = readConfig_();
-  var staff = readStaff_().map(publicStaff_).sort(sortStaffPublic_);
-  var students = readStudents_()
+  var allStaffRows = readStaff_();
+  var allStudentRows = readStudents_();
+  /* 동아리 목록은 config_org의 club 행 + 학생·교사의 club 값 합집합 */
+  var clubs = (config.clubs || []).slice();
+  allStudentRows.forEach(function (s) { if (s.club && clubs.indexOf(s.club) < 0) clubs.push(s.club); });
+  allStaffRows.forEach(function (x) { if (x.club && clubs.indexOf(x.club) < 0) clubs.push(x.club); });
+  config.clubs = clubs;
+  var staff = allStaffRows.map(publicStaff_).sort(sortStaffPublic_);
+  var students = allStudentRows
     .filter(function (s) { return canView_(me, s); })   /* 권한 밖 학생 row는 응답에서 완전히 제외 */
     .map(publicStudent_);
   var visibleStudentIds = {};
@@ -1740,17 +1838,34 @@ function apiSaveStudent_(body) {
     birthdate: String(input.birthdate || '').trim(),
     club: String(input.club || '').trim()
   };
-  /* 주교사급은 자기 학년, 교사급은 자기 학년+부서(학년 미배정 레거시는 부서) 학생만 저장 가능 */
+  /* 학생 사명(직분·역할) — 배열 또는 JSON 문자열 */
+  if (input.duties !== undefined && input.duties !== null) {
+    var rawDuties = typeof input.duties === 'string' ? parseJson_(input.duties, []) : input.duties;
+    if (!Array.isArray(rawDuties)) fail_('bad_request', '사명 목록 형식이 올바르지 않습니다.');
+    if (rawDuties.length > 20) fail_('bad_request', '사명은 20개까지 입력할 수 있습니다.');
+    for (var di = 0; di < rawDuties.length; di++) {
+      if (String(rawDuties[di] === null || rawDuties[di] === undefined ? '' : rawDuties[di]).trim().length > 30) fail_('bad_request', '사명은 각 30자 이하로 입력해 주세요.');
+    }
+    data.duties = normalizeDutyList_(rawDuties);
+  } else {
+    data.duties = existing ? normalizeDutyList_(existing.duties || []) : [];
+  }
+  /* 주교사는 자기 학년, 교사는 자기 학년+부서(학년 미배정 레거시는 부서), 동아리 담당 교사는 같은 동아리 학생만 저장 가능 */
   if (isLeadRole_(me.role)) {
     if (!data.grade) data.grade = me.grade;
     if (data.grade !== me.grade) fail_('forbidden', '주교사는 자기 학년 학생만 저장할 수 있습니다.');
   }
   if (isTeacherRole_(me.role)) {
-    if (!data.department) data.department = me.department;
-    if (data.department !== me.department) fail_('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
-    if (me.grade) {
-      if (!data.grade) data.grade = me.grade;
-      if (data.grade !== me.grade) fail_('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
+    var clubOk = !!(me.club && data.club && me.club === data.club);
+    if (!clubOk) {
+      if (!data.department) data.department = me.department;
+      if (data.department !== me.department) fail_('forbidden', '교사는 자기 담당 부서 학생만 저장할 수 있습니다.');
+      if (me.grade) {
+        if (!data.grade) data.grade = me.grade;
+        if (data.grade !== me.grade) fail_('forbidden', '교사는 자기 담당 학년·부서 학생만 저장할 수 있습니다.');
+      }
+    } else if (!data.department && existing) {
+      data.department = existing.department;
     }
   }
   if (!canEdit_(me, data)) fail_('forbidden', '담당 범위 밖의 학생은 저장할 수 없습니다.');
@@ -1772,6 +1887,14 @@ function apiSaveStudent_(body) {
   }
 
   var now = new Date().toISOString();
+  /* 사명이 바뀌면 이전 사명을 학년·부서·연도와 함께 사명 이력(duty_history)에 자동 보관 */
+  var hist = existing ? normalizeDutyHistory_(existing.duty_history || []) : [];
+  if (existing && dutyListsDiffer_(existing.duties || [], data.duties) && normalizeDutyList_(existing.duties || []).length) {
+    hist.push(dutyHistoryEntry_(existing, existing.duties, now, '사명 변경'));
+  }
+  data.duties = JSON.stringify(normalizeDutyList_(data.duties));
+  data.duty_history = JSON.stringify(hist);
+  try { ensureColumn_(SHEET_STUDENTS, 'duties'); ensureColumn_(SHEET_STUDENTS, 'duty_history'); } catch (e) {}
   if (existing) {
     data.id = existing.id;
     data.photo_url = existing.photo_url;
@@ -1853,14 +1976,15 @@ function apiOrgConfig_(body) {
   if (!isAdmin_(me)) fail_('forbidden', '학년·부서 관리와 시트 설정은 서무만 할 수 있습니다.');
   var op = String(body.op || '');
   var type = String(body.type || '');
-  if (type !== 'grade' && type !== 'department') fail_('bad_request', 'type은 grade 또는 department여야 합니다.');
+  if (type !== 'grade' && type !== 'department' && type !== 'club') fail_('bad_request', 'type은 grade, department 또는 club이어야 합니다.');
   var name = String(body.name || '').trim();
   var newName = String(body.newName || '').trim();
   var grade = String(body.grade || '').trim();   /* 부서 요청 시 대상 학년 — 있으면 그 학년에만 적용, 없으면 전체 공통(레거시) */
   if (name.length > 30 || newName.length > 30) fail_('bad_request', '이름은 30자 이하로 입력해 주세요.');
   var config = readConfig_();
   if (type === 'grade') apiOrgConfigGrade_(op, name, newName, config);
-  else apiOrgConfigDepartment_(op, name, newName, grade, config);
+  else if (type === 'department') apiOrgConfigDepartment_(op, name, newName, grade, config);
+  else apiOrgConfigClub_(op, name, newName, config);
   return buildData_(me, body.token);
 }
 
@@ -1965,6 +2089,71 @@ function apiOrgConfigDepartment_(op, name, newName, grade, config) {
   }
 }
 
+/* 동아리 목록 추가·이름변경·삭제 — config_org의 type='club' 행을 관리한다.
+ * 이름을 바꾸면 students.club 과 staff.club 도 함께 연쇄 갱신한다. */
+function apiOrgConfigClub_(op, name, newName, config) {
+  var label = '동아리';
+  var list = config.clubs || [];
+  var sh = getSpreadsheet_().getSheetByName(SHEET_CONFIG);
+  if (!sh) fail_('sheet_missing', "'" + SHEET_CONFIG + "' 시트가 없습니다. 스프레드시트에서 setupDemoSheets()를 먼저 실행해 주세요.");
+  ensureConfigGradeHeader_();
+  if (op === 'add') {
+    if (!name) fail_('bad_request', label + ' 이름을 입력해 주세요.');
+    if (list.indexOf(name) >= 0) fail_('duplicate', "'" + name + "' " + label + '은(는) 이미 있습니다.');
+    var tc = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+    var maxSort = 0;
+    tc.rows.forEach(function (r) {
+      if (String(r.type || '').trim().toLowerCase() === 'club') maxSort = Math.max(maxSort, Number(r.sort) || 0);
+    });
+    appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: 'club', name: name, sort: maxSort + 1, grade: '' });
+  } else if (op === 'rename') {
+    if (list.indexOf(name) < 0) fail_('not_found', "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
+    if (!newName) fail_('bad_request', '새 이름을 입력해 주세요.');
+    if (newName === name) return;
+    if (list.indexOf(newName) >= 0) fail_('duplicate', "'" + newName + "' " + label + '은(는) 이미 있습니다.');
+    var tr = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+    for (var i = 0; i < tr.rows.length; i++) {
+      var r = tr.rows[i];
+      if (String(r.type || '').trim().toLowerCase() === 'club' && String(r.name || '').trim() === name) {
+        updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: 'club', name: newName, sort: Number(r.sort) || 0, grade: '' });
+      }
+    }
+    cascadeClubRename_(name, newName);
+  } else if (op === 'delete') {
+    if (list.indexOf(name) < 0) fail_('not_found', "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
+    var stCount = 0, sfCount = 0;
+    readStudents_().forEach(function (s) { if (s.club === name) stCount++; });
+    readStaff_().forEach(function (x) { if (x.club === name) sfCount++; });
+    if (stCount + sfCount > 0) {
+      fail_('in_use', "'" + name + "' " + label + '에는 학생 ' + stCount + '명 · 담당 구성원 ' + sfCount + '명이 소속되어 있어 삭제할 수 없습니다. 먼저 소속을 다른 ' + label + '(으)로 옮겨 주세요.');
+    }
+    var td = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+    var delRows = [];
+    td.rows.forEach(function (rr) {
+      if (String(rr.type || '').trim().toLowerCase() === 'club' && String(rr.name || '').trim() === name) delRows.push(rr._row);
+    });
+    delRows.sort(function (a, b) { return b - a; }).forEach(function (rowNum) { td.sheet.deleteRow(rowNum); });
+  } else {
+    fail_('bad_request', '지원하지 않는 op입니다: ' + op);
+  }
+}
+
+/* students.club · staff.club 값의 동아리 이름을 연쇄 변경 (헤더 없는 기존 시트는 열을 자동 추가) */
+function cascadeClubRename_(oldName, newName) {
+  var targets = [{ sheet: SHEET_STUDENTS }, { sheet: SHEET_STAFF }];
+  targets.forEach(function (t) {
+    var sh = getSpreadsheet_().getSheetByName(t.sheet);
+    if (!sh) return;
+    var col = ensureColumn_(t.sheet, 'club');
+    var values = sh.getDataRange().getValues();
+    for (var i = 1; i < values.length; i++) {
+      if (String(values[i][col - 1] === null || values[i][col - 1] === undefined ? '' : values[i][col - 1]).trim() === oldName) {
+        sh.getRange(i + 1, col).setValue(newName);
+      }
+    }
+  });
+}
+
 /* =========================================================
  *  직책 관리 (서무 전용) — renameRole / addRole / deleteRole
  *  config_org의 role_defs(JSON)를 변경하고, 이름 변경 시 관련 시트의
@@ -2061,7 +2250,7 @@ function apiAddRole_(body) {
   var tier = Math.round(Number(body.tier));
   if (!name) fail_('bad_request', '직책 이름을 입력해 주세요.');
   if (name.length > 30) fail_('bad_request', '직책 이름은 30자 이하로 입력해 주세요.');
-  if (!isFinite(tier) || tier < 1 || tier > 5) fail_('bad_request', '권한 단계가 올바르지 않습니다.');
+  if (!isFinite(tier) || tier < 1 || tier > 5) fail_('bad_request', '역할 구분이 올바르지 않습니다.');
   var defs = getRoleDefs_().slice();
   for (var i = 0; i < defs.length; i++) {
     if (defs[i].name === name) fail_('duplicate', "'" + name + "' 직책은(는) 이미 있습니다.");
@@ -2256,7 +2445,8 @@ function archiveRowObject_(a) {
     attendance_video: a.attendance.video, attendance_absent: a.attendance.absent, attendance_rate: a.attendance.rate,
     attendance_reasons: JSON.stringify(a.attendance.reasons),
     attendance_recent: JSON.stringify(a.attendance.recent),
-    attendance_from: a.attendance.from, attendance_to: a.attendance.to
+    attendance_from: a.attendance.from, attendance_to: a.attendance.to,
+    duties: JSON.stringify(normalizeDutyList_(a.duties || []))
   };
 }
 
@@ -2297,7 +2487,8 @@ function normalizePlacementPayload_(p, config) {
     effectiveDate: effectiveDate,
     archiveRecords: mode === 'promote' ? (p.archiveRecords === true) : false,
     syncAttendance: p.syncAttendance === true,
-    resetScores: p.resetScores !== false   /* 기본 ON (3점 초기화) */
+    resetScores: p.resetScores !== false,   /* 기본 ON (3점 초기화) */
+    keepDuties: p.keepDuties === true       /* 진급 시 사명 유지 여부 (기본: 이력에 보관하고 비움) */
   };
 }
 
@@ -2312,6 +2503,8 @@ function applyPlacementCore_(me, opt) {
   var archiveRecords = opt.archiveRecords === true;
   var syncAttendance = opt.syncAttendance === true;
   var resetScores = opt.resetScores !== false;
+  var keepDuties = opt.keepDuties === true;
+  try { ensureColumn_(SHEET_STUDENTS, 'duties'); ensureColumn_(SHEET_STUDENTS, 'duty_history'); } catch (e) {}
   var ts = readObjects_(SHEET_STUDENTS, STUDENT_HEADERS);
   var byId = {};
   ts.rows.forEach(function (o) { byId[String(o.id || '').trim()] = o; });
@@ -2322,6 +2515,8 @@ function applyPlacementCore_(me, opt) {
   var colGrade = ts.headers.indexOf('grade') + 1;
   var colDept = ts.headers.indexOf('department') + 1;
   var colUpd = ts.headers.indexOf('updated_at') + 1;
+  var colDuties = ts.headers.indexOf('duties') + 1;
+  var colHist = ts.headers.indexOf('duty_history') + 1;
   if (colGrade <= 0 || colDept <= 0) fail_('sheet_missing', "'students' 시트에 grade/department 열이 없습니다.");
 
   var now = new Date().toISOString();
@@ -2330,6 +2525,7 @@ function applyPlacementCore_(me, opt) {
   if (mode === 'transfer') ensureArchivesSheet_();
   if (mode === 'promote' && archiveRecords) {
     ensureArchivesSheet_();
+    try { ensureColumn_(SHEET_ARCHIVES, 'duties'); } catch (e) {}
     colArch = ensureColumn_(SHEET_ATTENDANCE, 'archived');   /* 기존 스프레드시트에는 archived 열을 자동 추가 */
   }
 
@@ -2360,7 +2556,8 @@ function applyPlacementCore_(me, opt) {
       effective_date: efd,
       archived_at: now, archived_by: (me && me.name) || '예약 자동 실행',
       scores: sum.scores, internal_avg: sum.internal_avg, external_avg: sum.external_avg, total_avg: sum.total_avg,
-      attendance: att
+      attendance: att,
+      duties: normalizeDutyList_(s.duties || [])
     }));
     archivedCount++;
   });
@@ -2381,6 +2578,20 @@ function applyPlacementCore_(me, opt) {
       var rg = ts.sheet.getRange(rowNo, colUpd);
       try { rg.setNumberFormat('@'); } catch (e) {}
       rg.setValue(now);
+    }
+    /* 진급 아카이브: 그때 맡았던 사명을 사명 이력(duty_history)에 보관하고,
+     * keepDuties가 아니면 새 학년을 위해 현재 사명은 비운다 */
+    if (mode === 'promote' && archiveRecords) {
+      var cur = normalizeStudentRow_(byId[id]);
+      var dutiesNow = normalizeDutyList_(cur.duties || []);
+      var histNow = normalizeDutyHistory_(cur.duty_history || []);
+      if (dutiesNow.length) {
+        histNow.push(dutyHistoryEntry_(cur, dutiesNow, now, '진급'));
+        if (!keepDuties) {
+          if (colDuties > 0) { try { ts.sheet.getRange(rowNo, colDuties).setNumberFormat('@'); } catch (e) {} ts.sheet.getRange(rowNo, colDuties).setValue('[]'); }
+        }
+        if (colHist > 0) { try { ts.sheet.getRange(rowNo, colHist).setNumberFormat('@'); } catch (e) {} ts.sheet.getRange(rowNo, colHist).setValue(JSON.stringify(histNow)); }
+      }
     }
   });
 
@@ -2416,7 +2627,7 @@ function applyPlacementCore_(me, opt) {
     updatedCount: studentIds.length, attendanceUpdated: attendanceUpdated, attendanceArchived: attendanceArchived,
     archivedCount: archivedCount, scoresReset: scoresReset, mode: mode, effectiveDate: effectiveDate,
     archiveRecords: archiveRecords, syncAttendance: syncAttendance,
-    targetGrade: targetGrade, targetDepartment: targetDepartment
+    targetGrade: targetGrade, targetDepartment: targetDepartment, keepDuties: keepDuties
   };
 }
 
@@ -2481,6 +2692,7 @@ function readScheduledPlacements_() {
       archive_records: toBool_(o.archive_records),
       reset_scores: toBool_(o.reset_scores),
       sync_attendance: toBool_(o.sync_attendance),
+      keep_duties: toBool_(o.keep_duties),
       created_at: dateTimeText_(o.created_at),
       created_by: String(o.created_by || '').trim(),
       executed_at: dateTimeText_(o.executed_at),
@@ -2542,6 +2754,7 @@ function apiSchedulePlacement_(body) {
     archive_records: opt.archiveRecords ? 'true' : 'false',
     reset_scores: opt.resetScores ? 'true' : 'false',
     sync_attendance: opt.syncAttendance ? 'true' : 'false',
+    keep_duties: opt.keepDuties ? 'true' : 'false',
     created_at: now, created_by: me.name,
     executed_at: '', executed_by: '', result_summary: ''
   });
@@ -2591,7 +2804,7 @@ function apiRunScheduledPlacement_(body) {
     studentIds: ids, targetGrade: item.target_grade, targetDepartment: item.target_department,
     mode: item.mode === 'transfer' ? 'transfer' : 'promote', effectiveDate: item.effective_date,
     archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
-    syncAttendance: item.sync_attendance === true, resetScores: item.reset_scores !== false
+    syncAttendance: item.sync_attendance === true, resetScores: item.reset_scores !== false, keepDuties: item.keep_duties === true
   });
   var now = new Date().toISOString();
   var summary = '학생 ' + counts.updatedCount + '명 배치'
@@ -2640,7 +2853,8 @@ function processDuePlacements_() {
         effectiveDate: item.effective_date,
         archiveRecords: item.mode === 'promote' ? item.archive_records === true : false,
         syncAttendance: item.sync_attendance === true,
-        resetScores: item.reset_scores !== false
+        resetScores: item.reset_scores !== false,
+        keepDuties: item.keep_duties === true
       });
       var summary = '학생 ' + counts.updatedCount + '명 배치'
         + (counts.archivedCount ? ' · 아카이브 ' + counts.archivedCount + '건' : '')
@@ -2682,6 +2896,7 @@ function apiSaveStaff_(body) {
   var role = String(input.role || '').trim();
   var grade = String(input.grade || '').trim();
   var department = String(input.department || '').trim();
+  var club = String(input.club || '').trim();
   var pinRaw = (input.pin === null || input.pin === undefined) ? '' : String(input.pin).trim();
 
   if (!name) fail_('bad_request', '이름을 입력해 주세요.');
@@ -2701,16 +2916,30 @@ function apiSaveStaff_(body) {
     if (!grade) fail_('bad_request', '주교사는 담당 학년을 선택해 주세요.');
     if (config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
     department = '';
+    club = '';
   } else if (isTeacherRole_(role, config.role_defs)) {
-    if (!department) fail_('bad_request', '교사는 담당 부서를 선택해 주세요.');
-    /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
-    if (!deptAllowedForGrade_(config, grade, department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
-    /* 교사의 grade는 담당 학년(선택). 있으면 학년+부서 학생만, 없으면(레거시) 부서 기준으로 열람 */
-    if (grade && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
-    if (!grade) grade = '';
+    var clubsList = config.clubs || [];
+    if (isClubTeacherRole_(role, config.role_defs)) {
+      /* 동아리 교사 — 학년·부서 대신 담당 동아리(club) 기준으로 학생을 관리 */
+      if (!club) fail_('bad_request', '동아리 교사는 담당 동아리를 선택해 주세요.');
+      if (clubsList.indexOf(club) < 0) fail_('bad_request', '등록되지 않은 동아리입니다: ' + club);
+      grade = '';
+      department = '';
+    } else {
+      if (!department) fail_('bad_request', '교사는 담당 부서를 선택해 주세요.');
+      /* 학년을 고른 교사는 그 학년의 grade_departments[grade]에 있는 부서만 선택 가능 (학년 미배정은 전체 합집합) */
+      if (!deptAllowedForGrade_(config, grade, department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + department);
+      /* 교사의 grade는 담당 학년(선택). 있으면 학년+부서 학생만, 없으면(레거시) 부서 기준으로 열람 */
+      if (grade && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
+      if (!grade) grade = '';
+      if (club) {
+        if (clubsList.indexOf(club) < 0) fail_('bad_request', '등록되지 않은 동아리입니다: ' + club);
+      }
+    }
   } else {
     grade = '';
     department = '';
+    club = '';
   }
 
   var pin = existing ? existing.pin : '';
@@ -2727,10 +2956,12 @@ function apiSaveStaff_(body) {
     if (adminCount <= 1) fail_('last_admin', '서무가 최소 1명은 있어야 합니다. 다른 서무를 먼저 지정해 주세요.');
   }
 
+  try { ensureColumn_(SHEET_STAFF, 'club'); } catch (e) {}
   var data = {
     name: name, role: role, grade: grade, department: department, pin: pin,
     can_manage_rooms: existing ? (existing.can_manage_rooms ? 1 : 0) : (isAdminRole_(role, config.role_defs) ? 1 : 0),
-    can_manage_culture: existing ? (existing.can_manage_culture ? 1 : 0) : (isAdminRole_(role, config.role_defs) ? 1 : 0)
+    can_manage_culture: existing ? (existing.can_manage_culture ? 1 : 0) : (isAdminRole_(role, config.role_defs) ? 1 : 0),
+    club: club
   };
   if (existing) {
     data.id = existing.id;
@@ -2890,7 +3121,7 @@ function apiSaveCalendarEvent_(body) {
   var existing = null;
   for (var i = 0; i < rows.length; i++) { if (id && rows[i].id === id) { existing = rows[i]; break; } }
   if (id && !existing) fail_('not_found', '일정을 찾을 수 없습니다.');
-  if (existing && existing.teacher_id !== me.id) fail_('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+  if (existing && existing.teacher_id !== me.id && !(existing.is_shared === true && isAdmin_(me))) fail_('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
   var date = String(input.date || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
   var type = String(input.type || '').trim();
@@ -2910,9 +3141,13 @@ function apiSaveCalendarEvent_(body) {
   if (activity.length > 1000) fail_('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
   var memo = String(input.memo || '').trim();
   if (memo.length > 300) fail_('bad_request', '메모는 300자 이하로 입력해 주세요.');
+  /* 전체 교사 공유 일정 — 부장·총무·서무만 지정 가능. 공유 일정은 학생을 연결하지 않는다(활동 이력·만남 집계·주간보고서 분리) */
+  var sharedReq = input.is_shared === true || input.is_shared === 'true' || input.is_shared === 1 || input.is_shared === '1';
+  var isShared = canShareCalendar_(me) ? sharedReq : false;
+  if (existing && existing.teacher_id === me.id && existing.is_shared === true && input.is_shared === undefined) isShared = canShareCalendar_(me);
   var studentIds = [];
   var studentNames = [];
-  if (CAL_STUDENT_TYPES.indexOf(type) >= 0 && Array.isArray(input.student_ids)) {
+  if (!isShared && CAL_STUDENT_TYPES.indexOf(type) >= 0 && Array.isArray(input.student_ids)) {
     input.student_ids.forEach(function (v) {
       var sid = String(v || '').trim();
       if (!sid || studentIds.indexOf(sid) >= 0) return;
@@ -2926,6 +3161,7 @@ function apiSaveCalendarEvent_(body) {
   var now = new Date().toISOString();
   var completedAt = existing ? (existing.completed_at || '') : '';
   if (status === CAL_STATUS_DONE) { if (!completedAt) completedAt = now; } else completedAt = '';
+  try { ensureColumn_(SHEET_CALENDAR, 'is_shared'); } catch (e) {}
   var data = {
     id: existing ? existing.id : genId_('T'),
     teacher_id: existing ? existing.teacher_id : me.id,
@@ -2933,7 +3169,7 @@ function apiSaveCalendarEvent_(body) {
     date: date, start_time: start_time, end_time: end_time, type: type, title: title,
     student_ids: studentIds.join(','), student_names: studentNames.join(','),
     memo: memo, status: status, activity: activity, completed_at: completedAt,
-    updated_by: me.name, updated_at: now
+    updated_by: me.name, updated_at: now, is_shared: isShared ? '1' : ''
   };
   if (existing) updateRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, existing._row, data);
   else appendRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, data);
@@ -2949,7 +3185,7 @@ function apiDeleteCalendarEvent_(body) {
   var target = null;
   for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { target = rows[i]; break; } }
   if (!target) fail_('not_found', '일정을 찾을 수 없습니다.');
-  if (target.teacher_id !== me.id) fail_('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+  if (target.teacher_id !== me.id && !(target.is_shared === true && isAdmin_(me))) fail_('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
   getSpreadsheet_().getSheetByName(SHEET_CALENDAR).deleteRow(target._row);
   return buildData_(me, body.token);
 }
