@@ -1482,6 +1482,14 @@ function canView_(staff, s) {
 }
 
 function canEdit_(staff, s) { return canView_(staff, s); }
+/* YYYY-MM-DD 형식이면서 실제 달력에 존재하는 날짜인지 (2월 29일은 윤년에만 허용) */
+function isValidYmd_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  var dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d;
+}
 function canDelete_(staff) { return !!staff && isManagerRole_(staff.role); } /* 삭제는 과장 이상·관리자 */
 function canShareCalendar_(staff) { return !!staff && roleTier_(staff.role) <= 2; } /* 전체 공유 일정 등록: 부장·총무·서무 */
 function canManageRooms_(staff) { return !!staff && (isAdminRole_(staff.role) || staff.can_manage_rooms === true); }
@@ -1562,9 +1570,13 @@ function publicCalendar_(ev) {
     is_shared: ev.is_shared === true
   };
 }
+/* 일정 조회 범위
+ *  - 부장·총무·서무·과장 (tier<=3): 전체 일정
+ *  - 주교사 (tier 4): 본인 일정 + 전체 공유 일정 + 담당 학년 학생이 1명이라도 연결된 모든 일정 (+ 같은 학년 교사 일정)
+ *  - 교사·동아리 교사 (tier 5): 본인 일정 + 전체 공유 일정 + canView_로 열람 가능한 학생이 연결된 모든 일정 */
 function calendarEventVisibleFor_(me, ev, students, staffList) {
   if (!me || !ev) return false;
-  if (ev.is_shared === true) return true;   /* 총무 등록 전체 공유 일정은 모든 구성원에게 표시 */
+  if (ev.is_shared === true) return true;   /* 전체 공유 일정은 모든 구성원에게 표시 */
   if (isManagerRole_(me.role)) return true;
   if (ev.teacher_id === me.id) return true;
   var ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
@@ -1582,8 +1594,8 @@ function calendarEventVisibleFor_(me, ev, students, staffList) {
     return false;
   }
   if (isTeacherRole_(me.role)) {
-    if (me.club && ids.some(function (id) { return byId[id] && byId[id].club === me.club; })) return true;
-    return !!me.department && ids.some(function (id) { return byId[id] && teacherScopeMatches_(me, byId[id].grade, byId[id].department); });
+    /* 담당 범위(canView_) 안의 학생이 연결된 일정은 작성자 직책과 무관하게 조회 가능 */
+    return ids.some(function (id) { return byId[id] && canView_(me, byId[id]); });
   }
   return false;
 }
@@ -1877,7 +1889,7 @@ function apiSaveStudent_(body) {
   if (config.grades.indexOf(data.grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + data.grade);
   /* 학년별 부서: 선택한 학년의 grade_departments에 속한 부서만 허용 (기존 레코드의 레거시 값은 수정 시 보존) */
   if (!deptAllowedForGrade_(config, data.grade, data.department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + data.department);
-  if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail_('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
+  if (data.birthdate && !isValidYmd_(data.birthdate)) fail_('bad_request', '생년월일은 YYYY-MM-DD 형식의 올바른 날짜로 입력해 주세요.');
 
   for (var k = 0; k < SCORE_KEYS.length; k++) {
     var key = SCORE_KEYS[k];
@@ -3121,7 +3133,7 @@ function apiSaveCalendarEvent_(body) {
   var existing = null;
   for (var i = 0; i < rows.length; i++) { if (id && rows[i].id === id) { existing = rows[i]; break; } }
   if (id && !existing) fail_('not_found', '일정을 찾을 수 없습니다.');
-  if (existing && existing.teacher_id !== me.id && !(existing.is_shared === true && isAdmin_(me))) fail_('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+  if (existing && existing.teacher_id !== me.id && !isAdmin_(me)) fail_('forbidden', '본인이 등록한 일정 또는 서무만 수정할 수 있습니다.');
   var date = String(input.date || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
   var type = String(input.type || '').trim();
@@ -3145,6 +3157,7 @@ function apiSaveCalendarEvent_(body) {
   var sharedReq = input.is_shared === true || input.is_shared === 'true' || input.is_shared === 1 || input.is_shared === '1';
   var isShared = canShareCalendar_(me) ? sharedReq : false;
   if (existing && existing.teacher_id === me.id && existing.is_shared === true && input.is_shared === undefined) isShared = canShareCalendar_(me);
+  if (existing && existing.teacher_id !== me.id && existing.is_shared === true && input.is_shared === undefined) isShared = canShareCalendar_(me);
   var studentIds = [];
   var studentNames = [];
   if (!isShared && CAL_STUDENT_TYPES.indexOf(type) >= 0 && Array.isArray(input.student_ids)) {
@@ -3185,7 +3198,7 @@ function apiDeleteCalendarEvent_(body) {
   var target = null;
   for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { target = rows[i]; break; } }
   if (!target) fail_('not_found', '일정을 찾을 수 없습니다.');
-  if (target.teacher_id !== me.id && !(target.is_shared === true && isAdmin_(me))) fail_('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+  if (target.teacher_id !== me.id && !isAdmin_(me)) fail_('forbidden', '본인이 등록한 일정 또는 서무만 삭제할 수 있습니다.');
   getSpreadsheet_().getSheetByName(SHEET_CALENDAR).deleteRow(target._row);
   return buildData_(me, body.token);
 }

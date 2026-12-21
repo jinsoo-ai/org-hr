@@ -4519,37 +4519,7 @@ function isStaffInViewerScope(me, staff) {
   return false;
 }
 
-const AVATAR_GRADIENTS = [
-  ['#6366f1', '#8b5cf6'], ['#0ea5e9', '#2563eb'], ['#14b8a6', '#0d9488'], ['#f59e0b', '#ea580c'],
-  ['#ec4899', '#db2777'], ['#22c55e', '#15803d'], ['#8b5cf6', '#6d28d9'], ['#06b6d4', '#0891b2']
-];
-function avatarGradient(seed) {
-  let h = 0;
-  for (const c of String(seed || '?')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const g = AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
-  return `linear-gradient(135deg, ${g[0]}, ${g[1]})`;
-}
-function avatarHTML(name, photoUrl, size, extraClass = '') {
-  const nm = String(name || '?').trim() || '?';
-  const initial = esc(nm.slice(0, 1));
-  const style = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px`;
-  if (photoUrl) {
-    return `<span class="avatar ${extraClass}" data-name="${escAttr(nm)}" style="${style}"><img src="${escAttr(photoUrl)}" alt="${escAttr(nm)} 프로필 사진" loading="lazy"></span>`;
-  }
-  return `<span class="avatar avatar-fallback ${extraClass}" style="${style};background:${avatarGradient(nm)}">${initial}</span>`;
-}
-/* 프로필 사진 로드 실패(드라이브 권한 등) 시 이니셜 아바타로 대체 */
-document.addEventListener('error', (e) => {
-  const img = e.target;
-  if (img && img.tagName === 'IMG' && img.closest && img.closest('.avatar')) {
-    const wrap = img.closest('.avatar');
-    const nm = wrap.dataset.name || '?';
-    wrap.classList.add('avatar-fallback');
-    wrap.style.background = avatarGradient(nm);
-    wrap.textContent = nm.slice(0, 1);
-    img.remove();
-  }
-}, true);
+/* 프로필 사진·이니셜 아바타 UI는 제거됨 (photo_url 데이터·uploadPhoto API는 기존 시트 호환용으로 유지) */
 
 /* =========================================================
    3. 상태
@@ -4756,7 +4726,7 @@ function validateStudentInput(input, config, existing) {
   if (config.grades.indexOf(data.grade) < 0) fail('bad_request', `등록되지 않은 학년입니다: ${data.grade}`);
   /* 학년별 부서: 선택한 학년의 grade_departments에 속한 부서만 허용 (기존 레코드의 레거시 값은 수정 시 보존) */
   if (!deptAllowedInOrg(config, data.grade, data.department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
-  if (data.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.');
+  if (data.birthdate && !parseYmd(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식의 올바른 날짜로 입력해 주세요.');
   for (const it of ALL_ITEMS) {
     const v = Number(input[it.key]);
     if (!Number.isFinite(v) || Math.floor(v) !== v || v < 1 || v > 5) fail('bad_request', '내적·외적 점수는 1~5 사이의 정수여야 합니다.');
@@ -5074,10 +5044,31 @@ function calSharedBadgeHTML(ev, testid) {
   if (!ev || !ev.is_shared) return '';
   return `<span class="cal-shared-badge" data-testid="${escAttr(testid || ('cal-shared-badge-' + ev.id))}" title="${escAttr((ev.teacher_name || '') + ' 등록 · 전체 교사 공유 일정')}">📢 ${esc(calSharedLabel(ev))}</span>`;
 }
-/* 일정 조회 범위: 과장 이상·서무=전체 / 주교사=자기 학년 교사·대상 학생 / 교사=본인 일정 + 담당 부서 학생 대상 일정 */
+/* 일정 작성자 라벨 — 이름 · 직책 (예: '박정민 · 부장') */
+function calAuthorRole(ev) {
+  if (!ev) return '';
+  const staff = (state.staff || []).find(x => (ev.teacher_id && x.id === ev.teacher_id) || (!ev.teacher_id && ev.teacher_name && x.name === ev.teacher_name));
+  return staff ? (staff.role || '') : '';
+}
+function calAuthorLabel(ev) {
+  if (!ev) return '';
+  const name = ev.teacher_name || '';
+  const role = calAuthorRole(ev);
+  return role ? `${name} · ${role}` : name;
+}
+/* 타인이 작성한 일정에만 작성자 이름·직책 배지를 표시 */
+function calAuthorBadgeHTML(ev, me, testid) {
+  if (!ev) return '';
+  if (me && ev.teacher_id === me.id) return '';
+  return `<span class="cal-author-badge" data-testid="${escAttr(testid || ('cal-author-' + ev.id))}" data-author-id="${escAttr(ev.teacher_id || '')}" title="작성자 ${escAttr(calAuthorLabel(ev))}">${esc(calAuthorLabel(ev))}</span>`;
+}
+/* 일정 조회 범위
+ *  - 부장·총무·서무·과장 (tier<=3): 전체 일정
+ *  - 주교사 (tier 4): 본인 일정 + 전체 공유 일정 + 담당 학년 학생이 1명이라도 연결된 모든 일정 (+ 같은 학년 교사 일정)
+ *  - 교사·동아리 교사 (tier 5): 본인 일정 + 전체 공유 일정 + canViewStudent로 열람 가능한 학생이 연결된 모든 일정 */
 function calendarEventVisibleFor(me, ev, students, staffList) {
   if (!me || !ev) return false;
-  if (ev.is_shared === true) return true;   /* 총무 등록 전체 공유 일정은 모든 구성원에게 표시 */
+  if (ev.is_shared === true) return true;   /* 전체 공유 일정은 모든 구성원에게 표시 */
   if (isManagerUp(me)) return true;
   if (ev.teacher_id === me.id) return true;
   const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
@@ -5094,13 +5085,58 @@ function calendarEventVisibleFor(me, ev, students, staffList) {
     return false;
   }
   if (isTeacherRole(me.role)) {
-    if (me.club && ids.some(id => byId[id] && byId[id].club === me.club)) return true;
-    return !!me.department && ids.some(id => byId[id] && teacherScopeMatches(me, byId[id].grade, byId[id].department));
+    /* 담당 범위(canViewStudent) 안의 학생이 연결된 일정은 작성자 직책과 무관하게 조회 가능 */
+    return ids.some(id => byId[id] && canViewStudent(me, byId[id]));
   }
   return false;
 }
 function calendarEventsVisible(me, events, students, staffList) {
   return (events || []).filter(ev => calendarEventVisibleFor(me, ev, students, staffList));
+}
+/* ---------- 학생 생일 헬퍼 (교사 캘린더 표기) ---------- */
+function parseBirthMmdd(s) {
+  const raw = String((s && (s.birthdate || s.birth_date)) || '').trim();
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return '';
+  const mm = Number(m[1]), dd = Number(m[2]);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return '';
+  /* 2024년(윤년) 기준으로 실제 존재하는 월·일인지 검증 — 2월 29일 생일도 유효값으로 인정 */
+  const probe = new Date(2024, mm - 1, dd);
+  if (probe.getMonth() + 1 !== mm || probe.getDate() !== dd) return '';
+  return `${m[1]}-${m[2]}`;
+}
+function isLeapYear(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+/* 윤년이 아닌 해의 2월 29일 생일은 2월 28일로 안전하게 표시 */
+function birthdayMmddInYear(mmdd, year) {
+  if (!mmdd) return '';
+  if (mmdd === '02-29' && !isLeapYear(year)) return '02-28';
+  return mmdd;
+}
+function calBirthdayStudentsOn(dateYmd, students, me) {
+  const d = parseYmd(dateYmd);
+  if (!d) return [];
+  const y = d.getFullYear();
+  const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return (students || []).filter(s => s && canViewStudent(me, s) && parseBirthMmdd(s))
+    .filter(s => birthdayMmddInYear(parseBirthMmdd(s), y) === md)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
+}
+function calBirthdaysInYearMonth(me, year, month) {
+  const monthPrefix = pad2(month);
+  const out = [];
+  (state.students || []).forEach(s => {
+    if (!s || !canViewStudent(me, s)) return;
+    const mmdd = parseBirthMmdd(s);
+    if (!mmdd) return;
+    const eff = birthdayMmddInYear(mmdd, year);
+    if (eff.slice(0, 2) !== monthPrefix) return;
+    const day = Number(eff.slice(3));
+    out.push({ student: s, date: `${year}-${monthPrefix}-${pad2(day)}`, day, actualMmdd: mmdd, feb29Fallback: mmdd === '02-29' && eff === '02-28' });
+  });
+  return out.sort((a, b) => a.day - b.day || String(a.student.name).localeCompare(String(b.student.name), 'ko'));
+}
+function calBirthdayChipHTML(s, date) {
+  return `<span class="cal-bday-chip" data-testid="cal-bday-${escAttr(date)}-${escAttr(s.id)}" data-birthday="${escAttr(s.birthdate || s.birth_date || '')}" title="🎂 ${escAttr(s.name)} 생일 · ${escAttr(s.grade)} ${escAttr(s.department)}">🎂 ${esc(s.name)} 생일 <small>${esc(s.grade)} · ${esc(s.department)}</small></span>`;
 }
 /* 학생 프로필 활동 이력 — 말씀데이트·심방·상담 중 '진행 완료'된 일정만 (예정·미진행 제외) */
 function studentActivityHistory(studentId, events) {
@@ -6165,11 +6201,12 @@ const DemoStore = {
     const id = String((input && input.id) || '').trim();
     const existing = id ? d.teacherCalendar.find(ev => ev.id === id) : null;
     if (id && !existing) fail('not_found', '일정을 찾을 수 없습니다.');
-    if (existing && existing.teacher_id !== me.id && !(existing.is_shared === true && isAdmin(me))) fail('forbidden', '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.');
+    if (existing && existing.teacher_id !== me.id && !isAdmin(me)) fail('forbidden', '본인이 등록한 일정 또는 서무만 수정할 수 있습니다.');
     const raw = { ...(input || {}) };
     const sharedReq = raw.is_shared === true || raw.is_shared === 'true' || raw.is_shared === 1 || raw.is_shared === '1';
     let isShared = canShareCalendar(me) ? sharedReq : false;
     if (existing && existing.teacher_id === me.id && existing.is_shared === true && raw.is_shared === undefined) isShared = canShareCalendar(me);
+    if (existing && existing.teacher_id !== me.id && existing.is_shared === true && raw.is_shared === undefined) isShared = canShareCalendar(me);
     if (isShared) { raw.student_ids = []; }
     if (!isShared && Array.isArray(raw.student_ids)) {
       raw.student_ids.forEach(v => {
@@ -6200,7 +6237,7 @@ const DemoStore = {
     const d = this.load();
     const ev = (d.teacherCalendar || []).find(x => x.id === String(id || ''));
     if (!ev) fail('not_found', '일정을 찾을 수 없습니다.');
-    if (ev.teacher_id !== me.id && !(ev.is_shared === true && isAdmin(me))) fail('forbidden', '본인이 등록한 일정만 삭제할 수 있습니다.');
+    if (ev.teacher_id !== me.id && !isAdmin(me)) fail('forbidden', '본인이 등록한 일정 또는 서무만 삭제할 수 있습니다.');
     d.teacherCalendar = d.teacherCalendar.filter(x => x.id !== ev.id);
     this.save();
     return this._payload(me, token);
@@ -7355,7 +7392,6 @@ function renderShell() {
       <div class="topbar-right">
         <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
         <span class="user-chip" data-testid="user-chip">
-          ${avatarHTML(me.name, '', 30)}
           <span class="user-chip-text"><b>${esc(me.name)}</b><span class="role-badge role-${roleClass(me.role)}">${esc(me.role)}${scopeLabel}</span></span>
         </span>
         <button class="icon-btn" data-action="lock-gate" title="잠금 (입구 다시 잠그기)" aria-label="입구 잠금" data-testid="lock-gate">${icon('lock', 18)}</button>
@@ -7791,7 +7827,6 @@ function renderStudentCards(list) {
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
-        ${avatarHTML(s.name, '', 54)}
         <span class="student-card-id">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -8076,7 +8111,6 @@ function renderProfileView() {
     <article class="profile-card" data-testid="profile-card">
       <div class="profile-cover"></div>
       <div class="profile-head">
-        <div class="profile-photo-wrap">${avatarHTML(student.name, '', 112, 'profile-photo')}</div>
         <div class="profile-title">
           <div class="profile-name-row">
             <h1 data-testid="profile-name">${esc(student.name)}</h1>
@@ -8128,9 +8162,6 @@ function renderProfileEdit(draft, photoUrl, ctx) {
       <div class="profile-card editing">
         <div class="profile-cover"></div>
         <div class="profile-head edit">
-          <div class="profile-photo-edit">
-            <div class="profile-photo-wrap" id="photo-preview">${avatarHTML(draft.name || '?', '', 104, 'profile-photo')}</div>
-          </div>
           <div class="edit-fields">
             <div class="field">
               <label for="f-name">이름 <span class="req">*</span></label>
@@ -8298,9 +8329,6 @@ function onScoreClick(btn) {
       b.setAttribute('aria-pressed', String(sel));
     });
   }
-  /* 상단(프로필 편집) 이름 표시 실시간 반영 */
-  const preview = document.getElementById('photo-preview');
-  if (preview && state.pendingPhoto) preview.innerHTML = avatarHTML(state.draft.name || '?', state.pendingPhoto, 104, 'profile-photo');
 }
 
 function resizeImageFile(file, maxSide = 400, quality = 0.85) {
@@ -8344,8 +8372,6 @@ async function handlePhotoSelected(e) {
     const dataUrl = await resizeImageFile(file, 400, 0.85);
     if (!state.draft) { e.target.value = ''; return; }
     state.pendingPhoto = dataUrl;
-    const pv = document.getElementById('photo-preview');
-    if (pv) pv.innerHTML = avatarHTML(state.draft.name || '?', dataUrl, 104, 'profile-photo');
     toast('사진이 준비되었습니다. 저장을 누르면 반영됩니다.', 'info');
   } catch (err) {
     toast('사진을 처리하지 못했습니다. 다른 이미지를 선택해 주세요.', 'error');
@@ -8361,7 +8387,7 @@ async function handleSaveStudent(e) {
   if (!d.name.trim()) { toast('이름을 입력해 주세요.', 'error'); focusField('f-name'); return; }
   if (!d.grade) { toast('학년을 선택해 주세요.', 'error'); return; }
   if (!d.department) { toast('부서를 선택해 주세요.', 'error'); return; }
-  if (d.birthdate && !/^\d{4}-\d{2}-\d{2}$/.test(d.birthdate)) { toast('생년월일 형식이 올바르지 않습니다.', 'error'); return; }
+  if (d.birthdate && !parseYmd(d.birthdate)) { toast('생년월일 형식이 올바르지 않습니다.', 'error'); return; }
   const saveBtn = document.querySelector('[data-testid="save-student"]');
   if (saveBtn && saveBtn.disabled) return;
   if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = `${icon('refresh', 17)} 저장 중…`; }
@@ -8619,7 +8645,6 @@ function renderAdminStaff() {
         const permCulture = isAdminRow || s.can_manage_culture === true;
         return `
         <li class="staff-admin-row" data-testid="staff-row-${escAttr(s.name)}">
-          ${avatarHTML(s.name, '', 40)}
           <div class="staff-admin-main">
             <div class="staff-admin-name">
               <b>${esc(s.name)}</b>
@@ -9719,7 +9744,6 @@ function renderTeacherBanner(staff) {
   return `
   <section class="teacher-banner" data-testid="list-teacher-banner" data-staff-id="${escAttr(staff.id)}">
     <div class="teacher-banner-main">
-      ${avatarHTML(staff.name, '', 46)}
       <div class="teacher-banner-text">
         <b>${esc(staff.name)} <span class="role-badge role-${roleClass(staff.role)}">${esc(staff.role)}</span> <span class="teacher-banner-scope">${esc(info.scope || '전체')}</span></b>
         <small>담당 학생 ${scopeStudents.length}명 · 전체 기간 본예배 출석률 <b data-testid="banner-rate">${st.total ? fmtRate(st.mainRate) : '–'}</b> (${st.counts[ATT_MAIN_STATUS]}/${st.total}건) · 사유 계수 총 <b data-testid="banner-reason-total">${st.reasonTotal}</b>건</small>
@@ -9775,7 +9799,6 @@ function renderAttendanceView() {
     return `
     <div class="att-row ${rec ? 'saved' : ''}" data-testid="att-row-${escAttr(s.id)}" data-student-id="${escAttr(s.id)}">
       <div class="att-row-who">
-        ${avatarHTML(s.name, '', 40)}
         <div class="att-row-name">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -9992,7 +10015,6 @@ function renderStaffProfileView() {
     </div>
     <article class="teacher-profile-card" data-testid="teacher-profile-card">
       <header class="teacher-profile-head">
-        ${avatarHTML(target.name, '', 64)}
         <div class="teacher-profile-title">
           <div class="profile-name-row">
             <h1 data-testid="staff-profile-name">${esc(target.name)}</h1>
@@ -10033,7 +10055,6 @@ function renderStaffPersonProfile(target, info) {
     </div>
     <article class="teacher-profile-card person-profile-card" data-testid="person-profile-card">
       <header class="teacher-profile-head">
-        ${avatarHTML(target.name, '', 64)}
         <div class="teacher-profile-title">
           <div class="profile-name-row">
             <h1 data-testid="staff-profile-name">${esc(target.name)}</h1>
@@ -10108,7 +10129,6 @@ function renderScopeProfileView(type, name) {
           const sRecords = attScopeRecords(m);
           const sAll = attStats(sRecords);
           return `<a class="att-staff-card" href="#/staff/${encodeURIComponent(m.id)}" data-testid="${prefix}-staff-link-${escAttr(m.name)}">
-            ${avatarHTML(m.name, '', 42)}
             <span class="att-staff-card-body"><b>${esc(m.name)} <span class="role-badge role-${roleClass(m.role)}">${esc(m.role)}</span></b><small>${esc(sInfo.scope)} · 사유 계수 ${sAll.reasonTotal}건 · 본예배 출석률 ${sAll.total ? fmtRate(sAll.mainRate) : '–'}</small></span>
             ${icon('chevron', 16, 'chev')}
           </a>`;
@@ -10123,7 +10143,6 @@ function renderScopeProfileView(type, name) {
           const st = attStats(recs);
           const rec = attFindRecord(s.id, state.attDate || attDefaultSelection().date, state.attService || attDefaultSelection().service_type);
           return `<button type="button" class="att-mini-student" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="${prefix}-student-${escAttr(s.id)}">
-            ${avatarHTML(s.name, '', 36)}
             <span class="att-mini-student-body"><b>${esc(s.name)}</b><small>${esc(s.grade)} · ${esc(s.department)}</small></span>
             <span class="att-mini-student-rate"><b>${st.total ? fmtRate(st.mainRate) : '–'}</b><small>본예배 ${st.counts[ATT_MAIN_STATUS]}/${st.total}</small></span>
             ${rec ? renderAttBadge(rec.status) : '<span class="att-unsaved-chip">미기록</span>'}
@@ -10210,7 +10229,6 @@ function renderDuesView() {
     return `
     <div class="dues-row" data-testid="dues-row-${escAttr(s.id)}" data-status="${escAttr(status)}">
       <div class="dues-row-who">
-        ${avatarHTML(s.name, '', 40)}
         <div class="dues-row-name">
           <b>${esc(s.name)}</b>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
@@ -10384,12 +10402,13 @@ function calMonthInfo(anchorYmd) {
   return { year: y, month: m + 1, grid, start: grid[0][0], end: grid[grid.length - 1][6] };
 }
 function calEventChipHTML(ev, compact) {
+  const me = state.me;
   const planned = ev.status !== CAL_STATUS_DONE;
   const shared = ev.is_shared === true;
-  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${shared ? 'is-shared cal-ev-shared' : ''}`;
+  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${shared ? 'is-shared cal-ev-shared' : ''} ${me && ev.teacher_id !== me.id ? 'is-other-author' : ''}`;
   const who = (ev.student_names || []).join(', ');
-  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${shared ? '1' : '0'}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}${shared ? ' · ' + escAttr(calSharedLabel(ev)) : ''}">
-    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${shared ? `<span class="cal-ev-shared-tag">📢 ${esc(calSharedLabel(ev))}</span>` : ''}${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
+  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${shared ? '1' : '0'}" data-author="${escAttr(ev.teacher_name || '')}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}${shared ? ' · ' + escAttr(calSharedLabel(ev)) : ''} · 작성 ${escAttr(calAuthorLabel(ev))}">
+    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${shared ? `<span class="cal-ev-shared-tag">📢 ${esc(calSharedLabel(ev))}</span>` : ''}${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${calAuthorBadgeHTML(ev, me, 'cal-ev-author-' + ev.id)}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
   </button>`;
 }
 function calStatusBadge(ev) {
@@ -10412,17 +10431,19 @@ function renderCalendarWeekNav(mode, anchor, labelText) {
 }
 
 function renderCalendarEventList(events, rangeLabel) {
+  const me = state.me;
   const sorted = events.slice().sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
   if (!sorted.length) return `<p class="att-empty" data-testid="cal-list-empty">${esc(rangeLabel)}에 등록된 일정이 없습니다.</p>`;
   return `<div class="cal-list" data-testid="cal-event-list">${sorted.map(ev => {
     const planned = ev.status !== CAL_STATUS_DONE;
     const d = parseYmd(ev.date);
     const dTxt = d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : ev.date;
-    return `<button type="button" class="cal-list-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${ev.is_shared === true ? 'is-shared' : ''}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-list-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${ev.is_shared === true ? '1' : '0'}">
+    const other = me && ev.teacher_id !== me.id;
+    return `<button type="button" class="cal-list-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${ev.is_shared === true ? 'is-shared' : ''} ${other ? 'is-other-author' : ''}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-list-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${ev.is_shared === true ? '1' : '0'}" data-author="${escAttr(ev.teacher_name || '')}">
       <span class="cal-list-date"><b>${esc(dTxt)}</b><small>${esc(calTimeText(ev))}</small></span>
       <span class="cal-list-main">
         <span class="cal-list-top">${calTypeBadge(ev.type)} ${calSharedBadgeHTML(ev)} <b>${esc(ev.title)}</b></span>
-        <small class="cal-list-sub">${esc(ev.teacher_name || '')}${(ev.student_names || []).length ? ` · 대상 ${esc((ev.student_names || []).join(', '))}` : ''}${ev.activity ? ` · ${esc(ev.activity)}` : (ev.memo ? ` · ${esc(ev.memo)}` : '')}</small>
+        <small class="cal-list-sub"><span class="cal-list-author ${other ? 'is-other' : ''}" data-testid="cal-list-author-${escAttr(ev.id)}">작성 ${esc(calAuthorLabel(ev))}</span>${(ev.student_names || []).length ? ` · 대상 ${esc((ev.student_names || []).join(', '))}` : ''}${ev.activity ? ` · ${esc(ev.activity)}` : (ev.memo ? ` · ${esc(ev.memo)}` : '')}</small>
       </span>
       ${calStatusBadge(ev)}
     </button>`;
@@ -10488,6 +10509,8 @@ function renderCalendarView() {
   const monthEvents = all.filter(ev => { const d = parseYmd(ev.date); return d && d.getFullYear() === month.year && d.getMonth() + 1 === month.month; });
   const weekEvents = all.filter(ev => ev.date >= week.start && ev.date <= week.end);
   const eventsOn = date => all.filter(ev => ev.date === date).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+  const birthdaysOn = date => calBirthdayStudentsOn(date, state.students, me);
+  const bdayChipsOn = date => birthdaysOn(date).map(s => calBirthdayChipHTML(s, date)).join('');
   const plannedCount = (mode === 'week' ? weekEvents : monthEvents).filter(ev => ev.status !== CAL_STATUS_DONE).length;
   const doneCount = (mode === 'week' ? weekEvents : monthEvents).length - plannedCount;
   const d0 = parseYmd(anchor) || parseYmd(today);
@@ -10496,6 +10519,14 @@ function renderCalendarView() {
     ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())} ~ ${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}`
     : `${month.year}년 ${month.month}월`;
   let gridHtml = '';
+  /* 생일 요약 목록: 월간=보고 있는 연·월 / 주간=보고 있는 주(7일) — 열람 가능한 학생만 */
+  let bdaySummaryItems = [];
+  if (mode === 'week') {
+    const days = month.grid.flat().filter(d => d >= week.start && d <= week.end);
+    days.forEach(date => { birthdaysOn(date).forEach(s => bdaySummaryItems.push({ student: s, date })); });
+  } else {
+    bdaySummaryItems = calBirthdaysInYearMonth(me, month.year, month.month);
+  }
   if (mode === 'week') {
     const days = month.grid.flat().filter(d => d >= week.start && d <= week.end);
     gridHtml = `<div class="cal-week-wrap"><div class="cal-week-grid" data-testid="cal-week-grid">${days.map(date => {
@@ -10503,6 +10534,7 @@ function renderCalendarView() {
       const isToday = date === today;
       return `<div class="cal-week-col ${isToday ? 'today' : ''}" data-testid="cal-cell-${date}">
         <div class="cal-week-head"><button type="button" class="cal-week-date" data-action="calendar-new" data-date="${date}" title="이 날짜에 일정 등록"><b>${d.getDate()}</b><small>${CAL_DOW_KO[d.getDay()]}${isToday ? ' · 오늘' : ''}</small></button></div>
+        ${bdayChipsOn(date) ? `<div class="cal-cell-bdays">${bdayChipsOn(date)}</div>` : ''}
         <div class="cal-cell-events">${eventsOn(date).map(ev => calEventChipHTML(ev, false)).join('') || '<span class="cal-week-empty">일정 없음</span>'}</div>
       </div>`;
     }).join('')}</div></div>`;
@@ -10518,6 +10550,7 @@ function renderCalendarView() {
             <button type="button" class="cal-daynum" data-action="calendar-new" data-date="${date}" title="이 날짜에 일정 등록">${d.getDate()}</button>
             ${isToday ? '<span class="cal-today-tag">오늘</span>' : ''}
           </div>
+          ${inMonth && bdayChipsOn(date) ? `<div class="cal-cell-bdays">${bdayChipsOn(date)}</div>` : ''}
           <div class="cal-cell-events">${eventsOn(date).map(ev => calEventChipHTML(ev, true)).join('')}</div>
         </div>`;
       }).join('')}
@@ -10533,6 +10566,7 @@ function renderCalendarView() {
       <div class="stat-chips">
         <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>
         <span class="stat-chip">${icon('clock', 15)} 미진행 <b>${plannedCount}</b>건</span>
+        <span class="stat-chip" data-testid="cal-bday-chip-count">🎂 생일 <b>${bdaySummaryItems.length}</b>명</span>
       </div>
     </div>
     <div class="subtabs" role="tablist" aria-label="교사 캘린더 보기">
@@ -10548,6 +10582,14 @@ function renderCalendarView() {
         <span class="cal-legend-rule"><span class="cal-legend-swatch cal-hatched">예정</span> ${icon('chevron', 11)} <span class="cal-legend-swatch done">완료</span></span>
       </div>
       ${gridHtml}
+      ${bdaySummaryItems.length ? `<section class="cal-bday-section" data-testid="cal-bday-summary">
+        <h2>🎂 ${mode === 'week' ? '이번 주' : '이번 달'} 생일 <span class="count-badge">${bdaySummaryItems.length}</span></h2>
+        <div class="cal-bday-list">${bdaySummaryItems.map(it => {
+          const d = parseYmd(it.date);
+          const s = it.student;
+          return `<span class="cal-bday-item" data-testid="cal-bday-item-${escAttr(s.id)}" data-date="${escAttr(it.date)}" title="${escAttr(s.name)} 생일 · ${escAttr(s.grade)} ${escAttr(s.department)}">🎂 <b>${esc(s.name)}</b> 생일 <small>(${esc(s.grade)} · ${esc(s.department)}) · ${d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : esc(it.date)}</small></span>`;
+        }).join('')}</div>
+      </section>` : ''}
       <section class="cal-list-section" data-testid="cal-list-section">
         <h2>${mode === 'week' ? '이번 주' : '이번 달'} 일정 목록 <span class="count-badge">${mode === 'week' ? weekEvents.length : monthEvents.length}</span></h2>
         ${renderCalendarEventList(mode === 'week' ? weekEvents : monthEvents, mode === 'week' ? '이번 주' : '이번 달')}
@@ -10560,28 +10602,29 @@ function openCalendarModal(eventId, opts) {
   const me = state.me;
   const ev = eventId ? (state.calendar || []).find(x => x.id === eventId) : null;
   if (eventId && !ev) { toast('일정을 찾을 수 없거나 조회 범위 밖입니다.', 'error'); return; }
-  const own = !ev || ev.teacher_id === me.id || (ev.is_shared === true && isAdmin(me));
+  const own = !ev || ev.teacher_id === me.id || isAdmin(me);
   const date = ev ? ev.date : ((opts && opts.date) || state.calAnchor || todayYmd());
   const data = ev || { id: '', type: '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '', is_shared: false };
   const visibleStudents = state.students.filter(s => canViewStudent(me, s));
   const hasStudents = CAL_STUDENT_TYPES.includes(data.type) && !data.is_shared;
   const canShare = canShareCalendar(me);
-  const sharedDefault = ev ? ev.is_shared === true : roleTierOf(me.role) === 2;
+  /* 신규 일정의 전체 교사 공유 기본값은 항상 꺼짐(false) — 체크한 경우에만 전체 공지 */
+  const sharedDefault = ev ? ev.is_shared === true : false;
   if (!own) {
     const d = parseYmd(ev.date);
     modalOpen(`
       <div class="modal-head"><h2>${icon('calendar', 18)} 일정 상세</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
       <div class="cal-detail" data-testid="cal-modal-view">
-        <div class="cal-detail-top">${calTypeBadge(ev.type)} ${calStatusBadge(ev)} ${calSharedBadgeHTML(ev, 'cal-modal-shared-badge')}</div>
+        <div class="cal-detail-top">${calTypeBadge(ev.type)} ${calStatusBadge(ev)} ${calSharedBadgeHTML(ev, 'cal-modal-shared-badge')} ${ev.teacher_id !== me.id ? `<span class="cal-author-badge" data-testid="cal-modal-author">${esc(calAuthorLabel(ev))}</span>` : ''}</div>
         <h3>${esc(ev.title)}</h3>
         <dl class="cal-detail-meta">
           <div><dt>일시</dt><dd>${esc(ev.date)}${d ? ` (${CAL_DOW_KO[d.getDay()]})` : ''}${calTimeText(ev) ? ` ${esc(calTimeText(ev))}` : ''}</dd></div>
-          <div><dt>담당 교사</dt><dd>${esc(ev.teacher_name || '')}</dd></div>
+          <div><dt>작성 · 담당</dt><dd>${esc(calAuthorLabel(ev))}</dd></div>
           <div><dt>대상 학생</dt><dd>${(ev.student_names || []).length ? esc((ev.student_names || []).join(', ')) : '없음'}</dd></div>
           ${ev.memo ? `<div><dt>메모</dt><dd>${esc(ev.memo)}</dd></div>` : ''}
         </dl>
         ${ev.activity ? `<div class="cal-detail-activity"><h4>진행 내용</h4><p>${esc(ev.activity)}</p></div>` : '<p class="modal-message">아직 진행 기록이 없습니다.</p>'}
-        <p class="admin-note">${icon('info', 14)} ${ev.is_shared === true ? '전체 교사 공유 일정입니다. 수정·삭제는 작성자(총무) 또는 서무만 할 수 있습니다.' : '본인이 등록한 일정만 진행 처리·수정할 수 있습니다.'}</p>
+        <p class="admin-note">${icon('info', 14)} ${ev.is_shared === true ? '전체 교사 공유 일정입니다. 수정·삭제는 작성자(총무) 또는 서무만 할 수 있습니다.' : '수정·삭제는 작성자 본인 또는 서무만 할 수 있습니다.'}</p>
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="cal-cancel">닫기</button></div>`);
     return;
@@ -10589,7 +10632,8 @@ function openCalendarModal(eventId, opts) {
   modalOpen(`
     <div class="modal-head"><h2>${ev ? '일정 수정 · 진행 기록' : '일정 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="calendar-save" data-id="${ev ? escAttr(ev.id) : ''}" data-testid="cal-form" novalidate>
-      ${ev && ev.is_shared === true ? `<div class="cal-shared-owner">${calSharedBadgeHTML(ev, 'cal-form-shared-badge')} <small>작성자 ${esc(ev.teacher_name || '')} · 전체 교사 공유 일정</small></div>` : ''}
+      ${ev && ev.is_shared === true ? `<div class="cal-shared-owner">${calSharedBadgeHTML(ev, 'cal-form-shared-badge')} <small>작성자 ${esc(calAuthorLabel(ev))} · 전체 교사 공유 일정</small></div>` : ''}
+      ${ev && ev.teacher_id !== me.id ? `<div class="cal-shared-owner" data-testid="cal-edit-author"><span class="cal-author-badge">${esc(calAuthorLabel(ev))}</span> <small>작성자 ${esc(ev.teacher_name || '')}의 일정을 서무가 수정 중입니다. 저장해도 작성자는 유지됩니다.</small></div>` : ''}
       <div class="field-row">
         <div class="field"><label for="cal-type">일정 유형 <span class="req">*</span></label>
           <select id="cal-type" name="type" data-testid="cal-input-type">${CAL_TYPES.map(t => `<option value="${escAttr(t)}" ${data.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -10601,7 +10645,7 @@ function openCalendarModal(eventId, opts) {
         <div class="field"><label for="cal-start">시작 시간 <small>(선택)</small></label><input id="cal-start" name="start_time" type="time" value="${escAttr(data.start_time || '')}" data-testid="cal-input-start"></div>
         <div class="field"><label for="cal-end">종료 시간 <small>(선택)</small></label><input id="cal-end" name="end_time" type="time" value="${escAttr(data.end_time || '')}" data-testid="cal-input-end"></div>
       </div>
-      <div class="field" id="cal-students-field" ${hasStudents ? '' : 'hidden'}>
+      <div class="field" id="cal-students-field" data-testid="cal-students-field" ${hasStudents ? '' : 'hidden'}>
         <label>대상 학생 <small>(말씀데이트 · 심방 · 상담 — 1명 또는 복수 선택)</small></label>
         <div class="cal-student-picks" data-testid="cal-student-picks">
           ${visibleStudents.length ? visibleStudents.map(s => {
@@ -10609,7 +10653,7 @@ function openCalendarModal(eventId, opts) {
             return `<label class="cal-stu-check ${ck ? 'selected' : ''}"><input type="checkbox" name="student_ids" value="${escAttr(s.id)}" ${ck ? 'checked' : ''} data-testid="cal-student-${escAttr(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.grade)} · ${esc(s.department)}</small></label>`;
           }).join('') : '<span class="att-empty">연결할 수 있는 담당 학생이 없습니다.</span>'}
         </div>
-        <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>과 <b>성장 추이</b>(만남 횟수·최근 만남일)에 자동으로 반영됩니다. 말씀데이트·심방은 만남 기록으로 집계됩니다.</small>
+        <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>과 <b>성장 추이</b>(만남 횟수·최근 만남일)에 자동으로 반영됩니다. 말씀데이트·심방은 만남 기록으로 집계됩니다. 담당 교사와 주교사도 이 일정을 조회할 수 있습니다.</small>
       </div>
       <div class="cal-status-row">
         <div class="field"><label for="cal-status">진행 상태</label>
@@ -10622,7 +10666,7 @@ function openCalendarModal(eventId, opts) {
       ${canShare ? `<div class="field cal-share-field" data-testid="cal-share-field">
         <label class="cal-share-check" for="cal-shared">
           <input type="checkbox" id="cal-shared" name="is_shared" data-testid="cal-input-shared" ${sharedDefault ? 'checked' : ''}>
-          <span><b>📢 전체 교사에게 공유</b> <small>모든 교사의 교사 캘린더에 <b>[전체 · 총무]</b> 배지로 표시됩니다. 학생 만남 횟수(성장 추이)와 일반 교사의 주간보고서에는 집계되지 않습니다.</small></span>
+          <span><b>📢 전체 교사에게 공유</b> <small>체크하면 모든 교사의 교사 캘린더에 <b>[전체 · 총무]</b> 배지로 표시되는 전체 일정 공지가 됩니다. 체크를 끄면 아래 <b>대상 학생</b>에게 내용이 귀속되고 담당 교사·주교사가 확인할 수 있습니다. 공유 일정은 학생 만남 횟수(성장 추이)와 주간보고서에 집계되지 않습니다.</small></span>
         </label>
       </div>` : ''}
       <div class="field"><label for="cal-activity">진행한 활동 내용 <small>(진행 완료 저장 시 필수 · 1000자 이하)</small></label><textarea id="cal-activity" name="activity" class="text-input" rows="3" maxlength="1000" placeholder="실제로 진행한 내용을 기록하세요. 저장하면 빗금이 사라지고 활성화됩니다." data-testid="cal-input-activity">${esc(data.activity || '')}</textarea></div>
@@ -10634,6 +10678,16 @@ function openCalendarModal(eventId, opts) {
         <button type="submit" class="btn btn-primary" data-testid="cal-save">${icon('check', 15)} 저장</button>
       </div>
     </form>`);
+}
+
+/* 일정 모달: 유형·전체 공유 체크 상태에 따라 '대상 학생' 입력 영역 표시를 동기화한다 */
+function syncCalStudentsField() {
+  const typeEl = document.getElementById('cal-type');
+  const field = document.getElementById('cal-students-field');
+  if (!typeEl || !field) return;
+  const sharedEl = document.getElementById('cal-shared');
+  const isShared = !!(sharedEl && sharedEl.checked);
+  field.hidden = !(CAL_STUDENT_TYPES.includes(typeEl.value) && !isShared);
 }
 
 async function handleCalendarSave(form) {
@@ -10712,17 +10766,18 @@ async function handleCalReportCopy() {
 
 /* 학생 프로필 — 활동 이력 (말씀데이트 · 심방 · 상담 진행 완료 일정 자동 표시) */
 function renderStudentActivitySection(student) {
+  const me = state.me;
   const list = studentActivityHistory(student.id);
   return `
   <section class="activity-section" data-testid="student-activity">
     <header class="att-section-head">
-      <div><h2>${icon('calendar', 17)} 활동 이력</h2><p>말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 자동으로 기록됩니다.</p></div>
+      <div><h2>${icon('calendar', 17)} 활동 이력</h2><p>말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 작성자 직책과 무관하게 해당 학생에게 귀속되어 자동으로 기록됩니다.</p></div>
       <span class="att-scope-chip">${esc(student.name)} · ${list.length}건</span>
     </header>
     ${list.length ? `<ul class="activity-list">${list.map(ev => `
-      <li class="activity-item activity-${CAL_TYPE_CLASS[ev.type] || 'etc'}" data-testid="activity-item-${escAttr(ev.id)}" data-type="${escAttr(ev.type)}">
+      <li class="activity-item activity-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${me && ev.teacher_id !== me.id ? 'is-other-author' : ''}" data-testid="activity-item-${escAttr(ev.id)}" data-type="${escAttr(ev.type)}" data-author="${escAttr(ev.teacher_name || '')}">
         <div class="activity-item-head">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b> <span class="activity-date">${esc(ev.date)}${ev.start_time ? ` ${esc(ev.start_time)}` : ''}</span></div>
-        <div class="activity-item-meta">담당 ${esc(ev.teacher_name || '')}</div>
+        <div class="activity-item-meta">담당 <span class="cal-author-badge" data-testid="activity-author-${escAttr(ev.id)}">${esc(calAuthorLabel(ev))}</span></div>
         ${ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : ''}
       </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}
   </section>`;
@@ -11925,9 +11980,11 @@ document.addEventListener('change', (e) => {
     if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.duesMonth = v; render();
   }
-  else if (t.id === 'cal-type') {
-    const f = document.getElementById('cal-students-field');
-    if (f) f.hidden = !CAL_STUDENT_TYPES.includes(t.value);
+  else if (t.id === 'cal-type' || t.id === 'cal-shared') {
+    syncCalStudentsField();
+  }
+  else if (t.name === 'student_ids' && t.closest && t.closest('.cal-stu-check')) {
+    t.closest('.cal-stu-check').classList.toggle('selected', t.checked);
   }
   else if (t.id === 'cal-report-date') {
     if (parseYmd(t.value)) { state.calReportAnchor = t.value; render(); }

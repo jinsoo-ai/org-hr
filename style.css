@@ -88,13 +88,7 @@ img{max-width:100%}
 .link-btn{display:inline-flex;align-items:center;gap:5px;color:#1d4ed8;font-weight:600;font-size:13px;padding:6px 8px;border-radius:8px}
 .link-btn:hover{background:#eff6ff}
 
-/* ---------- 아바타 / 배지 ---------- */
-.avatar{
-  display:inline-flex;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;flex:0 0 auto;
-  color:#fff;font-weight:800;letter-spacing:-.02em;user-select:none;position:relative;
-}
-.avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.avatar-fallback{text-shadow:0 1px 2px rgba(0,0,0,.15)}
+/* ---------- 배지 ---------- */
 .role-badge{
   display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:800;line-height:1.5;white-space:nowrap;
 }
@@ -451,7 +445,6 @@ img{max-width:100%}
 .student-card::before{content:'';position:absolute;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,#4f46e5,#3b82f6 55%,#0d9488);opacity:.85}
 .student-card:hover{transform:translateY(-3px);border-color:#bfdbfe;box-shadow:0 14px 30px rgba(30,64,175,.12)}
 .student-card-top{display:flex;align-items:center;gap:12px;padding-top:2px}
-.student-card-top .avatar{width:54px;height:54px;font-size:21px;box-shadow:0 4px 10px rgba(15,23,42,.12)}
 .student-card-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .student-card-id b{font-size:17px;font-weight:800;letter-spacing:-.02em}
 .mini-badges{display:flex;gap:4px;flex-wrap:wrap}
@@ -495,14 +488,8 @@ img{max-width:100%}
     radial-gradient(200px 100px at 88% 20%,rgba(147,197,253,.45),transparent 70%),
     linear-gradient(120deg,#1e3a8a 0%,#2563eb 55%,#38bdf8 100%);
 }
-.profile-head{display:grid;grid-template-columns:112px minmax(0,1fr);gap:20px;align-items:start;padding:0 26px 20px;position:relative}
-.profile-head:not(.edit) > .profile-photo-wrap{flex:0 0 auto;margin-top:-46px}
-.profile-photo{
-  width:112px!important;height:112px!important;font-size:42px!important;border:4px solid #fff;box-shadow:0 10px 26px rgba(15,23,42,.22);
-  border-radius:30px!important;background-color:#e2e8f0;
-}
-.avatar.profile-photo{border-radius:30px}
-.profile-title{min-width:0;padding-top:14px}
+.profile-head{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:16px 26px 20px;position:relative}
+.profile-title{min-width:0;padding-top:0}
 .profile-name-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .profile-name-row h1{font-size:25px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
 .profile-sub{font-size:13px;color:var(--muted);margin-top:3px}
@@ -557,9 +544,7 @@ img{max-width:100%}
 /* ---------- 편집 모드 ---------- */
 .edit-form{display:flex;flex-direction:column;gap:16px}
 .profile-card.editing{border-color:#93c5fd;box-shadow:0 10px 30px rgba(37,99,235,.14)}
-.profile-head.edit{grid-template-columns:124px minmax(0,1fr);gap:16px}
-.profile-photo-edit{display:flex;flex-direction:column;align-items:center;gap:7px;flex:0 0 auto;width:124px;margin-top:-34px}
-.profile-photo-edit .profile-photo{width:104px!important;height:104px!important;font-size:38px!important}
+.profile-head.edit{flex-direction:column;gap:12px;padding:16px 26px 20px}
 .photo-upload-btn{
   display:inline-flex;align-items:center;gap:5px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:10px;
   font-size:12px;font-weight:800;padding:6px 11px;cursor:pointer;transition:background .15s;
@@ -618,7 +603,6 @@ img{max-width:100%}
 .staff-admin-head p{font-size:12.5px;color:var(--muted);margin-top:3px}
 .staff-admin-list{display:flex;flex-direction:column;gap:6px}
 .staff-admin-row{display:flex;align-items:center;gap:11px;background:var(--surface-soft);border:1px solid var(--line);border-radius:13px;padding:9px 10px 9px 12px}
-.staff-admin-row .avatar{width:40px;height:40px;font-size:16px}
 .staff-admin-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .staff-admin-name{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .staff-admin-name b{font-size:14.5px;font-weight:800}
@@ -1040,14 +1024,9 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .bottomnav-item.active{color:#1d4ed8;background:#eff6ff}
   .page-head{flex-direction:column;align-items:flex-start;gap:8px}
   .list-head-row{align-items:flex-start}
-  .profile-head{grid-template-columns:88px minmax(0,1fr);gap:14px;padding:0 16px 16px}
-  .profile-head:not(.edit) > .profile-photo-wrap{margin-top:-38px}
-  .profile-photo{width:88px!important;height:88px!important;font-size:33px!important;border-radius:24px!important}
-  .profile-photo-edit{flex-direction:row;width:100%;align-items:center;gap:10px;margin-top:-26px;flex-wrap:wrap}
-  .profile-photo-edit .profile-photo{width:86px!important;height:86px!important;font-size:31px!important}
-  .profile-photo-edit .photo-hint{text-align:left;flex:1;min-width:90px;line-height:1.35}
-  .profile-head.edit{grid-template-columns:1fr;gap:10px}
-  .profile-title{padding-top:10px}
+  .profile-head{display:flex;padding:14px 16px 16px}
+  .profile-head.edit{flex-direction:column;gap:10px;padding:14px 16px 16px}
+  .profile-title{padding-top:0}
   .edit-fields{padding-top:2px}
   .profile-name-row h1{font-size:21px}
   .profile-info-grid{padding:0 16px 18px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1252,11 +1231,18 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 .cal-detail-activity h4{font-size:12px;color:var(--muted);margin-bottom:3px}
 .cal-detail-activity p{font-size:13px;line-height:1.55}
 .cal-delete-btn{margin-right:auto}
-.cal-student-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:190px;overflow-y:auto;padding:2px}
+.cal-student-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:250px;overflow-y:auto;padding:2px}
 .cal-stu-check{display:flex;align-items:center;gap:6px;background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:12.5px;font-weight:700;cursor:pointer}
 .cal-stu-check small{color:var(--muted);font-weight:600;font-size:10.5px;margin-left:auto;white-space:nowrap}
 .cal-stu-check.selected{border-color:#93c5fd;background:#eff6ff}
-.field-hint{font-size:11.5px;color:var(--muted);line-height:1.45;display:flex;align-items:flex-start;gap:4px}
+/* .field input 공통 스타일(width:100%·appearance:none)이 체크박스까지 덮지 않도록 네이티브 체크박스 복원 */
+.field .cal-stu-check input[type="checkbox"],
+.field .cal-share-check input[type="checkbox"]{
+  appearance:auto;-webkit-appearance:auto;width:18px;height:18px;padding:0;margin:0;border:0;border-radius:4px;
+  background:#fff;flex:0 0 auto;accent-color:#2563eb;cursor:pointer;
+}
+.field .cal-share-check input[type="checkbox"]{margin-top:2px;accent-color:#d97706}
+.field-hint{font-size:11.5px;color:var(--muted);line-height:1.45;display:block}
 .cal-report-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .cal-report-head h2{font-size:16px;font-weight:800;display:flex;align-items:center;gap:6px}
 .cal-report-head p{font-size:12.5px;color:var(--muted);margin-top:3px}
@@ -1667,3 +1653,38 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   /* 미배정 동아리 안내 칩: 확대 보기(화면 폭) 안에서 좌우가 잘리지 않도록 줄바꿈 */
   .club-branch .grade-unassigned-chip{max-width:min(520px,calc(100vw - 48px));white-space:normal;text-align:center;word-break:keep-all;line-height:1.4;padding:6px 8px}
 }
+
+/* =========================================================
+   2026-12-21 5차 개편 — 프로필 아바타 제거 · 캘린더 학생 생일 · 작성자 직책 배지
+   ========================================================= */
+/* 캘린더 작성자 직책 배지 (예: 박정민 · 부장) */
+.cal-author-badge{
+  display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:800;line-height:1.4;
+  color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:999px;padding:1px 6px;white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
+}
+.cal-ev-author{display:none}
+.cal-ev .cal-author-badge{font-size:9px;padding:0 4px;max-width:100%;flex:0 0 auto}
+.cal-ev.is-other-author{flex-wrap:wrap;row-gap:2px}
+.cal-ev.is-other-author .cal-author-badge{flex:0 0 100%;width:fit-content;margin-left:10px;max-width:calc(100% - 10px)}
+.cal-list-author.is-other{color:#4338ca;font-weight:800}
+.cal-list-row.is-other-author{border-left:3px solid #a5b4fc}
+.activity-item.is-other-author{box-shadow:inset 3px 0 0 #a5b4fc}
+
+/* 교사 캘린더 학생 생일 표기 */
+.cal-cell-bdays{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cal-bday-chip{
+  display:inline-flex;align-items:center;gap:3px;width:100%;min-width:0;padding:2px 5px;border-radius:7px;
+  background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-size:10px;font-weight:800;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cal-bday-chip small{font-weight:700;color:#be123c;opacity:.85;font-size:9px;overflow:hidden;text-overflow:ellipsis}
+.cal-bday-section{margin-top:14px}
+.cal-bday-section h2{font-size:14.5px;font-weight:800;display:flex;align-items:center;gap:6px;margin:0 0 8px}
+.cal-bday-list{display:flex;flex-wrap:wrap;gap:6px}
+.cal-bday-item{
+  display:inline-flex;align-items:center;gap:4px;background:#fff1f2;border:1px solid #fecdd3;border-radius:999px;
+  padding:5px 11px;font-size:12.5px;color:#9f1239;font-weight:700;min-width:0;
+}
+.cal-bday-item b{font-weight:800}
+.cal-bday-item small{font-size:11px;color:#be123c;font-weight:600}
