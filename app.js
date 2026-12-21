@@ -7407,11 +7407,9 @@ function renderPersonCard(s, compact) {
     : `${s.name} ${s.role} 프로필 보기`;
   return `
   <button class="person-card org-node org-node-slim ${isStudentFacing ? 'org-node-staff' : 'org-node-manager'} ${compact ? 'org-node-compact' : ''} role-${roleCls} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-staff" data-id="${escAttr(s.id)}" data-testid="person-card-${escAttr(s.name)}" aria-label="${escAttr(aria)}">
+    <span class="org-slim-role-row"><span class="role-badge role-${roleCls}">${esc(roleLabel)}</span></span>
     <span class="org-slim-name-row"><b class="org-slim-name">${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
-    <span class="org-slim-meta">
-      <span class="role-badge role-${roleCls}">${esc(roleLabel)}</span>
-      ${isStudentFacing && inScope ? `<span class="person-count">${esc(countText)}</span>` : ''}
-    </span>
+    ${isStudentFacing && inScope ? `<span class="org-slim-count-row"><span class="person-count">${esc(countText)}</span></span>` : ''}
     ${!inScope ? `<span class="lock-chip">${icon('lock', 10)} 조회 범위 밖</span>` : ''}
   </button>`;
 }
@@ -7503,11 +7501,9 @@ function renderClubTeacherCard(s) {
   const roleCls = roleClass(s.role);
   return `
   <button class="person-card org-node org-node-slim org-node-staff org-node-compact role-${roleCls} ${inScope ? '' : 'out-of-scope'} ${isMe ? 'is-me' : ''}" data-action="open-club-staff" data-id="${escAttr(s.id)}" data-club="${escAttr(s.club || '')}" data-testid="club-card-${escAttr(s.name)}" aria-label="${escAttr(`${s.name} ${roleLabel} ${countText} 보기`)}">
+    <span class="org-slim-role-row"><span class="role-badge role-${roleCls}">${esc(roleLabel)}</span></span>
     <span class="org-slim-name-row"><b class="org-slim-name">${esc(s.name)}</b>${isMe ? '<span class="me-chip">나</span>' : ''}</span>
-    <span class="org-slim-meta">
-      <span class="role-badge role-${roleCls}">${esc(roleLabel)}</span>
-      ${inScope ? `<span class="person-count">${esc(countText)}</span>` : ''}
-    </span>
+    ${inScope ? `<span class="org-slim-count-row"><span class="person-count">${esc(countText)}</span></span>` : ''}
     ${!inScope ? `<span class="lock-chip">${icon('lock', 10)} 조회 범위 밖</span>` : ''}
   </button>`;
 }
@@ -7544,10 +7540,6 @@ function renderOrgView() {
     const members = state.staff.filter(s => roleTierOf(s.role) === tier.tier).sort(sortStaff);
     return `
     <section class="tier org-tier tone-${tier.step}" data-testid="tier-${tier.step}">
-      <div class="tier-rail">
-        <span class="tier-step">${tier.step}</span>
-        <div class="tier-rail-text"><b>${esc(tier.title)}</b><small>${esc(tier.desc)}</small></div>
-      </div>
       <div class="tier-cards org-branch ${members.length > 1 ? 'multi' : 'single'}">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
     </section>
     ${connector(tier.step)}`;
@@ -7561,13 +7553,8 @@ function renderOrgView() {
   /* 문화과장 산하 동아리부 브랜치 — 학년과 별개로 동아리에 가입한 학생들을 동아리 담당 교사가 관리 */
   const clubBranchHtml = renderOrgClubBranch();
 
-  const studentTierScope = isLeadTeacherRole(me.role) ? `${esc(me.grade)} 담당` : isTeacherRole(me.role) ? `${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당` : '전체';
   const studentTier = `
   <section class="tier org-tier tier-students tone-6" data-testid="tier-6">
-    <div class="tier-rail">
-      <span class="tier-step">6</span>
-      <div class="tier-rail-text"><b>학생들</b><small>${studentTierScope}</small></div>
-    </div>
     <div class="tier-cards org-branch single">
       <button class="student-summary-card org-node-empty" data-action="go-students" data-testid="all-students-card">
         <span class="summary-icon">${icon('students', 22)}</span>

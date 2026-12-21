@@ -258,14 +258,6 @@ img{max-width:100%}
   display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center;
   background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px;box-shadow:var(--shadow-sm);
 }
-.tier-rail{display:flex;align-items:center;gap:10px;min-width:0}
-.tier-step{
-  width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(135deg,#1e3a8a,#3b82f6);color:#fff;font-weight:800;font-size:13px;box-shadow:0 4px 10px rgba(37,99,235,.25);
-}
-.tier-rail-text{min-width:0}
-.tier-rail-text b{display:block;font-size:14.5px;font-weight:800;letter-spacing:-.01em}
-.tier-rail-text small{display:block;font-size:11px;color:var(--muted);margin-top:1px;white-space:nowrap}
 .tier-cards{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;min-width:0}
 .tier-empty{font-size:13px;color:var(--muted);padding:14px 4px}
 .tier-students{background:linear-gradient(135deg,#f8fbff,#eef4ff);border-color:#dbeafe}
@@ -313,17 +305,13 @@ img{max-width:100%}
 .org-chart-toolbar{display:none}
 .org-chart-scroll{width:100%;max-width:100%;min-width:0}
 .org-chart{display:flex;flex-direction:column;align-items:center;gap:0;padding:6px 0 2px;width:100%;max-width:860px;margin:0 auto}
+/* 단계 라벨(tier-rail) 없이 카드로만 시작하는 최상단 단계 — 위로 향하는 연결선 자국을 남기지 않는다 */
+.org-chart > .tier:first-child .org-branch{padding-top:0}
+.org-chart > .tier:first-child .org-branch::before{display:none}
 .org-tier{
   display:flex;flex-direction:column;align-items:center;gap:13px;width:100%;
   background:none;border:0;border-radius:0;padding:0;box-shadow:none;
 }
-.org-tier .tier-rail{
-  display:inline-flex;align-items:center;gap:8px;padding:5px 13px 5px 6px;border-radius:999px;
-  background:#fff;border:1px solid var(--line);box-shadow:var(--shadow-sm);
-}
-.org-tier .tier-rail-text{display:flex;align-items:baseline;gap:6px}
-.org-tier .tier-rail-text small{margin-top:0}
-.org-tier .tier-step{width:26px;height:26px;font-size:12px;background:var(--tone-step,#1e3a8a);box-shadow:0 4px 10px rgba(30,64,175,.22)}
 .org-tier.tone-1{--tone-step:linear-gradient(135deg,#4c1d95,#8b5cf6);--tone-border:#a78bfa;--tone-bg:#f5f3ff;--tone-ink:#5b21b6}
 .org-tier.tone-2{--tone-step:linear-gradient(135deg,#1e3a8a,#3b82f6);--tone-border:#60a5fa;--tone-bg:#eff6ff;--tone-ink:#1d4ed8}
 .org-tier.tone-3{--tone-step:linear-gradient(135deg,#115e59,#2dd4bf);--tone-border:#2dd4bf;--tone-bg:#f0fdfa;--tone-ink:#0f766e}
@@ -351,8 +339,8 @@ img{max-width:100%}
 }
 .org-branch .tier-empty{padding:10px 4px}
 .person-card.org-node{
-  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;
-  flex:0 0 140px;width:140px;min-width:0;max-width:140px;padding:9px 8px 8px;
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:3px;
+  flex:0 0 140px;width:140px;min-width:0;max-width:140px;padding:8px 8px 8px;
   border-radius:16px;border:2px solid var(--tone-border,#93c5fd);background:#fff;
   box-shadow:0 4px 12px rgba(30,64,175,.08);
 }
@@ -361,13 +349,14 @@ img{max-width:100%}
 }
 .org-branch.single .person-card.org-node::before{display:none}
 .person-card.org-node:hover{transform:translateY(-2px);border-color:var(--tone-ink,#2563eb);box-shadow:0 10px 22px rgba(30,64,175,.16)}
-/* 슬림 도형 노드: 직책·이름(·학생 수)만 — 아바타·범위 설명·화살표 제거 */
+/* 슬림 도형 노드: 직책(위) → 이름(중간) → 인원(아래)만 — 아바타·범위 설명·화살표 제거 */
 .person-card.org-node.org-node-slim{align-items:center;justify-content:center;text-align:center}
-.org-slim-name-row{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-width:0}
+.org-slim-role-row{display:flex;align-items:center;justify-content:center;gap:3px;max-width:100%;min-width:0;line-height:1}
+.org-slim-name-row{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-width:0;line-height:1.15}
 .org-slim-name{font-size:13.5px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.org-slim-meta{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;row-gap:2px;min-width:0}
-.person-card.org-node .role-badge{font-size:10px;padding:1px 6px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.person-card.org-node .person-count{font-size:10px;font-weight:800;color:var(--tone-ink,#1d4ed8);white-space:nowrap}
+.org-slim-count-row{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-width:0;line-height:1.1}
+.person-card.org-node .role-badge{font-size:10px;padding:0 6px;line-height:1.45;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.person-card.org-node .person-count{font-size:10px;font-weight:800;line-height:1.1;color:var(--tone-ink,#1d4ed8);white-space:nowrap}
 .person-card.org-node .me-chip{font-size:8.5px;padding:0 4px}
 .person-card.org-node .lock-chip{font-size:8.5px;padding:0 4px;margin-top:1px}
 .person-card.org-node.out-of-scope{background:#f8fafc;border-style:dashed;border-color:#cbd5e1;box-shadow:none}
@@ -406,11 +395,12 @@ img{max-width:100%}
 .grade-branch-leads,.grade-branch-teachers{display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0}
 .grade-branch .person-card.org-node{flex:0 0 auto;width:100%;max-width:100%}
 .grade-branch .person-card.org-node::before{display:none}
-/* 브랜치 안의 슬림 교사 카드 */
-.person-card.org-node.org-node-compact{padding:7px 5px 6px;gap:3px;border-radius:13px;border-width:1.5px;box-shadow:0 3px 8px rgba(30,64,175,.07)}
+/* 브랜치 안의 슬림 교사 카드 — 직책·이름·인원 3줄을 촘촘하게 */
+.person-card.org-node.org-node-compact{padding:5px 4px 5px;gap:2px;border-radius:13px;border-width:1.5px;box-shadow:0 3px 8px rgba(30,64,175,.07)}
+.person-card.org-node.org-node-compact .org-slim-role-row{line-height:1}
+.person-card.org-node.org-node-compact .role-badge{font-size:9px;padding:0 5px;line-height:1.35}
 .person-card.org-node.org-node-compact .org-slim-name{font-size:12px}
-.person-card.org-node.org-node-compact .role-badge{font-size:9px;padding:0 5px}
-.person-card.org-node.org-node-compact .person-count{font-size:9.5px}
+.person-card.org-node.org-node-compact .person-count{font-size:9px;line-height:1.05}
 .grade-branch-empty-teachers{width:100%;padding:8px 6px;border:1.5px dashed #cbd5e1;border-radius:12px;background:#f8fafc;color:var(--muted);font-size:10.5px;font-weight:700;text-align:center}
 .grade-unassigned-chip{
   display:flex;align-items:center;justify-content:center;gap:3px;width:100%;margin-top:7px;padding:4px 5px;border-radius:10px;
@@ -1023,7 +1013,6 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .page-head h1{font-size:21px}
   .org-config-grid{grid-template-columns:1fr}
   .tier{grid-template-columns:1fr;gap:10px;padding:13px 13px}
-  .tier-rail{flex-direction:row}
   .tier-cards{gap:8px}
   .person-card{min-width:0;flex:1 1 100%;max-width:none}
   .student-summary-card{max-width:none;flex-basis:100%}
