@@ -1688,3 +1688,61 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 }
 .cal-bday-item b{font-weight:800}
 .cal-bday-item small{font-size:11px;color:#be123c;font-weight:600}
+
+/* =========================================================
+   학생 프로필 아코디언 (내적·외적 그래프 외 폴더 최소화 · 누르면 펼침)
+   ========================================================= */
+.profile-accordion-stack{display:flex;flex-direction:column;gap:12px}
+.profile-acc{display:flex;flex-direction:column;gap:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden}
+.profile-acc-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;font-size:14px;font-weight:800;color:var(--ink-2);text-align:left;background:transparent;cursor:pointer}
+.profile-acc-toggle:hover{background:#f8fafc}
+.profile-acc-toggle:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+.profile-acc-title{display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.profile-acc-title .ico{color:var(--muted)}
+.profile-acc-badge{flex:0 0 auto}
+.profile-acc-state{display:inline-flex;align-items:center;gap:3px;font-size:12.5px;font-weight:700;color:var(--muted);flex:0 0 auto;white-space:nowrap}
+.profile-acc-toggle .chev{transition:transform .18s ease}
+.profile-acc.open .profile-acc-toggle .chev{transform:rotate(90deg)}
+.profile-acc-body{border-top:1px solid var(--line);padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;background:var(--surface-soft);animation:profileAccIn .18s ease}
+.profile-acc-body[hidden]{display:none}
+@keyframes profileAccIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.profile-acc-desc{font-size:11.5px;color:var(--muted);line-height:1.5}
+.profile-acc-subhead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.profile-acc-body .att-scope-chip{flex:0 0 auto}
+
+/* =========================================================
+   인원 프로필 — 주교사(담당 학년) · 주교사 이상(전 학년·각 부서 교사)
+   ========================================================= */
+.lead-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.lead-section-head h2{font-size:15.5px;font-weight:800;display:flex;align-items:center;gap:6px}
+.lead-section-head p{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.5}
+.lead-grade-section,.mgr-grades-section,.mgr-staff-section{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:12px}
+.lead-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.lead-kpi{background:var(--surface-soft);border:1px solid var(--line);border-radius:13px;padding:11px 13px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.lead-kpi small{font-size:11px;font-weight:700;color:var(--muted)}
+.lead-kpi b{font-size:19px;font-weight:800;letter-spacing:-.02em;color:#1d4ed8;overflow-wrap:anywhere}
+.lead-kpi span{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.mgr-grade-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.mgr-grade-card{background:var(--surface-soft);border:1px solid var(--line);border-radius:14px;padding:12px 13px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.mgr-grade-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mgr-grade-name{font-size:17px;font-weight:800;letter-spacing:-.02em}
+.mgr-grade-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:0}
+.mgr-grade-stats > div{min-width:0}
+.mgr-grade-stats dt{font-size:10.5px;font-weight:700;color:var(--muted)}
+.mgr-grade-stats dd{font-size:12.5px;font-weight:800;color:var(--ink);margin:1px 0 0;overflow-wrap:anywhere}
+.mgr-grade-stats dd small{font-weight:600;color:var(--muted);font-size:10.5px}
+.mgr-lead-link{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px}
+.mgr-none{color:var(--muted-2);font-weight:600;font-size:11.5px}
+.mgr-club-block{background:linear-gradient(135deg,#f0fdfa,#ecfeff);border:1px solid #99f6e4;border-radius:14px;padding:12px 13px;display:flex;flex-direction:column;gap:8px}
+.mgr-club-block h3{font-size:13.5px;font-weight:800;display:flex;align-items:center;gap:6px}
+.mgr-grade-staff-groups{display:flex;flex-direction:column;gap:12px}
+.mgr-grade-staff-group{display:flex;flex-direction:column;gap:7px}
+.mgr-grade-staff-group h3{font-size:13px;font-weight:800;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+
+@media (max-width:820px){
+  .profile-acc-toggle{padding:12px 13px;font-size:13.5px}
+  .profile-acc-body{padding:12px 12px 14px}
+  .lead-grade-section,.mgr-grades-section,.mgr-staff-section{padding:13px 12px}
+  .lead-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .mgr-grade-grid{grid-template-columns:1fr}
+}

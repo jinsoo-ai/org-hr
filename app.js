@@ -4556,6 +4556,8 @@ const state = {
   /* 이전 학년 기록 아카이브 · 학기 중 이동 이력 */
   archives: [],
   archiveOpen: {},
+  /* 학생 프로필 아코디언 열림 상태: { [studentId]: { duty, stages, attendance, dues, activity, archive } } */
+  profileOpen: {},
   /* 조직 배치 예약 (서무 전용) */
   scheduledPlacements: [],
   /* 출결 */
@@ -6879,6 +6881,7 @@ function applyAuth(data) {
   state.duesGrade = ''; state.duesDept = '';
   state.placement = defaultPlacementState();
   state.archiveOpen = {};
+  state.profileOpen = {};
   const att0 = attDefaultSelection();
   state.attDate = att0.date;
   state.attService = att0.service_type;
@@ -7992,7 +7995,53 @@ function infoItem(iconName, label, value) {
   return `<div class="info-item"><dt>${icon(iconName, 13)} ${label}</dt><dd class="${value ? '' : 'empty'}">${esc(value || '-')}</dd></div>`;
 }
 
-/* ---------- 학생 프로필 맨 하단: 이전 학년 기록 (기본 접힌 아코디언) ---------- */
+/* ---------- 학생 프로필 아코디언 (내적·외적 그래프 외 섹션 기본 최소화 · 누르면 펼침) ---------- */
+function profileAccOpen(studentId, key) {
+  const map = state.profileOpen && state.profileOpen[studentId];
+  return !!(map && map[key]);
+}
+function profileAccToggleHtml(studentId, key, opts) {
+  const open = profileAccOpen(studentId, key);
+  const toggleTestid = opts.toggleTestid || `profile-acc-toggle-${key}`;
+  const stateTestid = opts.stateTestid || `profile-acc-state-${key}`;
+  const badgeTestid = opts.badgeTestid || `profile-acc-badge-${key}`;
+  return `<button type="button" class="profile-acc-toggle" data-action="toggle-profile-section" data-id="${escAttr(studentId)}" data-key="${escAttr(key)}" aria-expanded="${open}" aria-controls="profile-acc-body-${escAttr(key)}" data-testid="${escAttr(toggleTestid)}">
+      <span class="profile-acc-title">${opts.titleHtml}${opts.badge != null ? ` <span class="profile-acc-badge count-badge" data-acc-badge="${escAttr(key)}" data-testid="${escAttr(badgeTestid)}">${esc(opts.badge)}</span>` : ''}</span>
+      <span class="profile-acc-state" data-testid="${escAttr(stateTestid)}">${open ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}</span>
+    </button>`;
+}
+function profileAccSectionHtml(studentId, key, opts) {
+  const open = profileAccOpen(studentId, key);
+  return `
+  <section class="profile-acc ${opts.sectionClass || ''} ${open ? 'open' : ''}" data-testid="${escAttr(opts.sectionTestid)}" data-acc-key="${escAttr(key)}"${opts.sectionAttrs || ''}>
+    ${profileAccToggleHtml(studentId, key, opts)}
+    <div class="profile-acc-body" id="profile-acc-body-${escAttr(key)}" data-testid="${escAttr(opts.bodyTestid || ('profile-acc-body-' + key))}" ${open ? '' : 'hidden'}>
+      ${opts.bodyHtml}
+    </div>
+  </section>`;
+}
+function handleToggleProfileSection(studentId, key) {
+  if (!studentId || !key) return;
+  state.profileOpen = state.profileOpen || {};
+  const map = state.profileOpen[studentId] || (state.profileOpen[studentId] = {});
+  const next = !map[key];
+  map[key] = next;
+  if (key === 'archive') {
+    state.archiveOpen = state.archiveOpen || {};
+    state.archiveOpen[studentId] = next;
+  }
+  const sec = document.querySelector(`[data-testid="profile-view"] [data-acc-key="${key}"]`);
+  if (!sec) return;
+  sec.classList.toggle('open', next);
+  const btn = sec.querySelector('.profile-acc-toggle');
+  if (btn) btn.setAttribute('aria-expanded', String(next));
+  const body = sec.querySelector('.profile-acc-body');
+  if (body) body.hidden = !next;
+  const st = sec.querySelector('.profile-acc-state');
+  if (st) st.innerHTML = `${next ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}`;
+}
+
+/* ---------- 학생 프로필 하단: 이전 학년 기록 (기본 접힌 아코디언) ---------- */
 function renderArchiveItem(a) {
   const att = a.attendance || {};
   const scores = a.scores || {};
@@ -8038,50 +8087,39 @@ function renderArchiveItem(a) {
 function renderStudentArchiveSection(student) {
   const list = studentArchives(student.id);
   if (!list.length) return '';
-  const open = !!(state.archiveOpen && state.archiveOpen[student.id]);
-  return `
-  <section class="archive-section ${open ? 'open' : ''}" data-testid="student-archive-section">
-    <button type="button" class="archive-toggle" data-action="toggle-archive" data-id="${escAttr(student.id)}" data-testid="archive-toggle" aria-expanded="${open}">
-      <span class="archive-toggle-title">📁 이전 학년 기록 <span class="count-badge" data-testid="archive-count">${list.length}건</span></span>
-      <span class="archive-toggle-state" data-testid="archive-toggle-state">${open ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}</span>
-    </button>
-    <div class="archive-body" data-testid="archive-body" ${open ? '' : 'hidden'}>
-      ${list.map(a => renderArchiveItem(a)).join('')}
-    </div>
-  </section>`;
+  return profileAccSectionHtml(student.id, 'archive', {
+    sectionClass: 'archive-section',
+    sectionTestid: 'student-archive-section',
+    toggleTestid: 'archive-toggle',
+    stateTestid: 'archive-toggle-state',
+    badgeTestid: 'archive-count',
+    bodyTestid: 'archive-body',
+    titleHtml: '📁 이전 학년 기록',
+    badge: `${list.length}건`,
+    bodyHtml: list.map(a => renderArchiveItem(a)).join('')
+  });
 }
 
 function handleToggleArchive(studentId) {
-  if (!studentId) return;
-  state.archiveOpen = state.archiveOpen || {};
-  const next = !state.archiveOpen[studentId];
-  state.archiveOpen[studentId] = next;
-  const sec = document.querySelector('[data-testid="student-archive-section"]');
-  if (!sec) return;
-  sec.classList.toggle('open', next);
-  const btn = sec.querySelector('[data-testid="archive-toggle"]');
-  if (btn) btn.setAttribute('aria-expanded', String(next));
-  const body = sec.querySelector('[data-testid="archive-body"]');
-  if (body) body.hidden = !next;
-  const st = sec.querySelector('[data-testid="archive-toggle-state"]');
-  if (st) st.innerHTML = `${next ? '접기' : '펼쳐 보기'} ${icon('chevron', 16, 'chev')}`;
+  handleToggleProfileSection(studentId, 'archive');
 }
 
 function renderStudentDutyHistorySection(student) {
   const hist = dutyHistoryOf(student);
-  return `
-  <section class="duty-history-section" data-testid="student-duty-history-section">
-    <header class="att-section-head">
-      <div><h2>📜 사명 이력 <span class="count-badge" data-testid="duty-history-count">${hist.length}건</span></h2><p>학년이 지나거나 사명이 바뀔 때마다 그때의 학년·부서와 사명을 자동으로 보관합니다.</p></div>
-      <span class="att-scope-chip">${esc(student.name)} · ${hist.length}건</span>
-    </header>
-    ${hist.length ? `<ul class="duty-history-list">${hist.slice().reverse().map((h, i) => `
+  return profileAccSectionHtml(student.id, 'duty', {
+    sectionClass: 'duty-history-section',
+    sectionTestid: 'student-duty-history-section',
+    badgeTestid: 'duty-history-count',
+    titleHtml: '📜 사명 이력',
+    badge: `${hist.length}건`,
+    bodyHtml: `<p class="profile-acc-desc">학년이 지나거나 사명이 바뀔 때마다 그때의 학년·부서와 사명을 자동으로 보관합니다.</p>
+      ${hist.length ? `<ul class="duty-history-list">${hist.slice().reverse().map((h, i) => `
       <li class="duty-history-item" data-testid="duty-history-item-${i}">
         <span class="duty-history-meta"><b>${esc(h.year_label || '')}${h.year_label ? '년' : ''}</b> · ${esc(h.grade || '-')}${h.department ? ` · ${esc(h.department)}` : ''}${h.note ? ` · ${esc(h.note)}` : ''}</span>
         <span class="duty-badges">${h.duties.length ? h.duties.map(d => `<span class="duty-badge">🏅 ${esc(d)}</span>`).join('') : '<span class="duty-empty">사명 없음</span>'}</span>
         ${h.updated_at ? `<small class="duty-history-date">${formatDateTime(h.updated_at)}</small>` : ''}
-      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="duty-history-empty">아직 사명 이력이 없습니다.</p>`}
-  </section>`;
+      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="duty-history-empty">아직 사명 이력이 없습니다.</p>`}`
+  });
 }
 
 function renderProfileView() {
@@ -8130,14 +8168,16 @@ function renderProfileView() {
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
-    ${renderStudentDutyHistorySection(student)}
-    ${renderStudentStagesSection(student)}
-    ${renderStudentAttendanceSection(student)}
-    ${renderStudentDuesSection(student)}
-    ${renderStudentActivitySection(student)}
-    <div class="chart-grid">
+    <div class="chart-grid profile-chart-grid" data-testid="profile-charts">
       ${renderChartPanel('internal', student)}
       ${renderChartPanel('external', student)}
+    </div>
+    <div class="profile-accordion-stack" data-testid="profile-accordion-stack">
+      ${renderStudentDutyHistorySection(student)}
+      ${renderStudentStagesSection(student)}
+      ${renderStudentAttendanceSection(student)}
+      ${renderStudentDuesSection(student)}
+      ${renderStudentActivitySection(student)}
     </div>
     ${renderStudentArchiveSection(student)}
     <p class="profile-foot">마지막 수정 ${formatDateTime(student.updated_at)}</p>
@@ -9716,12 +9756,15 @@ function renderStudentAttendanceSection(student) {
   const anchor = attAnchorYmd();
   const recs = attRecordsByStudent(student.id);
   const recent = recs.slice(0, 8);
-  return `
-  <section class="att-profile-section" data-testid="student-attendance">
-    <header class="att-section-head">
-      <div><h2>${icon('checkSquare', 17)} 출석 현황</h2><p>출석률 = 본예배 / 전체 기록 · 기준일 ${esc(anchor)}</p></div>
-      <span class="att-scope-chip">${esc(student.name)}</span>
-    </header>
+  const monthRange = attPeriodRange('month', anchor);
+  const monthStats = attStats(recs.filter(r => r.date >= monthRange.start && r.date <= monthRange.end));
+  const badge = `이번 달 ${monthStats.total ? fmtRate(monthStats.mainRate) : '–'}`;
+  return profileAccSectionHtml(student.id, 'attendance', {
+    sectionClass: 'att-profile-section',
+    sectionTestid: 'student-attendance',
+    titleHtml: `${icon('checkSquare', 17)} 출석 현황`,
+    badge,
+    bodyHtml: `<p class="profile-acc-desc">출석률 = 본예배 / 전체 기록 · 기준일 ${esc(anchor)} · ${esc(student.name)}</p>
     ${renderRateCards('stu', recs, anchor)}
     <div class="att-history" data-testid="student-att-history">
       <h3>최근 주일·수요 출결 내역 <span class="count-badge">${recs.length}</span></h3>
@@ -9731,8 +9774,8 @@ function renderStudentAttendanceSection(student) {
           ${renderAttBadge(r.status)}
           <span class="att-history-reason">${r.status === ATT_MAIN_STATUS ? '' : esc(r.reason || '')}${r.memo ? `<small> · ${esc(r.memo)}</small>` : ''}</span>
         </li>`).join('')}</ul>` : `<p class="att-empty">아직 기록된 출결이 없습니다.</p>`}
-    </div>
-  </section>`;
+    </div>`
+  });
 }
 
 /* ---------- 학생 목록 상단 교사 프로필 배너 (담당 부서·학년 사유 계수 + 출석률) ---------- */
@@ -9991,9 +10034,13 @@ function renderStaffProfileView() {
     return `<div class="page"><div class="empty-state"><b>조회 범위 밖입니다.</b><a class="btn btn-outline btn-sm" href="#/org">조직도로</a></div></div>`;
   }
   const info = staffScopeInfo(target);
-  /* 학생 관련 항목(담당 학생 출석률·사유 계수·학생 목록)은 담당 교사에게만 표시.
-     부장·총무·서무·과장·주교사는 직책·담당 범위 등 인원 정보만 보여 주는 인원 프로필로 연다. */
-  if (!isTeacherRole(target.role)) return renderStaffPersonProfile(target, info);
+  /* 학생 관련 항목(개인 담임 학생의 출석률·사유 계수·학생 목록)은 담당 교사에게만 표시.
+     부장·총무·서무·과장·주교사는 그 직책이 관리·총괄하는 산하 데이터와 교사 프로필 목록을 보여 주는 인원 프로필로 연다. */
+  if (!isTeacherRole(target.role)) {
+    if (isLeadTeacherRole(target.role)) return renderLeadTeacherProfile(target, info);
+    if (isManagerRole(target.role)) return renderManagerProfile(target, info);
+    return renderStaffPersonProfile(target, info);
+  }
   const scopeStudents = attStaffScopeStudents(target);
   const records = attScopeRecords(target);   /* 기록 스냅샷 기준 — 중간 이동 학생의 과거 기록 보존 */
   const anchor = attAnchorYmd();
@@ -10040,19 +10087,18 @@ function renderStaffProfileView() {
   </div>`;
 }
 
-/* ---------- 관리자(부장·총무·서무·과장)·주교사용 인원 프로필 — 아이들(학생) 항목 제외 ---------- */
-function renderStaffPersonProfile(target, info) {
-  const me = state.me;
+/* ---------- 인원 프로필 상단 카드 · 교사/학생 링크 카드 공용 헬퍼 ---------- */
+function staffPersonPermList(target) {
   const perms = [];
   if (isAdmin(target)) perms.push('학년·부서 관리', '직책 관리', '조직 인원 관리', '조직 배치', '시트 연동', '보안 설정');
   if (isAdmin(target) || target.can_manage_rooms === true) perms.push('룸 관리');
   if (isAdmin(target) || target.can_manage_culture === true) perms.push('문화부 협조 관리');
+  return perms;
+}
+function staffPersonCardHtml(target, info, noteHtml) {
+  const me = state.me;
+  const perms = staffPersonPermList(target);
   return `
-  <div class="page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
-    <div class="profile-topbar">
-      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
-      <span class="group-badge internal">인원 프로필</span>
-    </div>
     <article class="teacher-profile-card person-profile-card" data-testid="person-profile-card">
       <header class="teacher-profile-head">
         <div class="teacher-profile-title">
@@ -10069,8 +10115,178 @@ function renderStaffPersonProfile(target, info) {
         ${infoItem('students', '담당 범위', info.scope || '-')}
         ${perms.length ? infoItem('shield', '메뉴 관리 권한', perms.join(' · ')) : ''}
       </dl>
-      <p class="admin-note">${icon('info', 14)} 이 화면은 인원 정보만 보여 줍니다. 학생 목록과 학생별 출석·사유 계수는 담당 교사 카드나 학생 탭에서 확인할 수 있습니다.</p>
-    </article>
+      ${noteHtml ? `<p class="admin-note">${icon('info', 14)} ${noteHtml}</p>` : ''}
+    </article>`;
+}
+function staffLinkCardHtml(m, testidPrefix) {
+  const sAll = attStats(attScopeRecords(m));
+  const isLead = isLeadTeacherRole(m.role);
+  let scopeText;
+  if (isClubOnlyStaff(m) && m.club) scopeText = `${m.club} 담당`;
+  else if (isLead) scopeText = m.grade ? `${m.grade} 담당` : '학년 미지정';
+  else if (m.department) scopeText = `${m.grade ? m.grade + ' · ' : ''}${m.department}`;
+  else if (m.club) scopeText = `${m.club} 담당`;
+  else scopeText = '담당 부서 미지정';
+  return `<a class="att-staff-card" href="#/staff/${encodeURIComponent(m.id)}" data-testid="${escAttr(testidPrefix)}-${escAttr(m.name)}" data-staff-id="${escAttr(m.id)}">
+    <span class="att-staff-card-body"><b>${esc(m.name)} <span class="role-badge role-${roleClass(m.role)}">${esc(m.role)}</span></b><small>${esc(scopeText)} · 담당 학생 ${targetScopeCount(m)}명 · 사유 계수 ${sAll.reasonTotal}건 · 본예배 출석률 ${sAll.total ? fmtRate(sAll.mainRate) : '–'}</small></span>
+    ${icon('chevron', 16, 'chev')}
+  </a>`;
+}
+function studentMiniCardHtml(s, testidPrefix, monthRange, month) {
+  const recs = attRecordsByStudent(s.id).filter(r => r.date >= monthRange.start && r.date <= monthRange.end);
+  const st = attStats(recs);
+  const stage = stageMonthStatus(s.id, month).stage;
+  return `<button type="button" class="att-mini-student" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="${escAttr(testidPrefix)}-${escAttr(s.id)}">
+    <span class="att-mini-student-body"><b>${esc(s.name)}</b><small>${esc(s.grade)} · ${esc(s.department)} · 성장 ${stage === null ? '미측정' : stage + '단계'}</small></span>
+    <span class="att-mini-student-rate"><b>${st.total ? fmtRate(st.mainRate) : '–'}</b><small>본예배 ${st.counts[ATT_MAIN_STATUS]}/${st.total}</small></span>
+    ${icon('chevron', 16, 'chev')}
+  </button>`;
+}
+
+/* ---------- 주교사(tier 4) 인원 프로필 — 담당 학년 데이터 요약 · 산하 교사 프로필 · 학년 학생 목록 ---------- */
+function renderLeadTeacherProfile(target, info) {
+  const me = state.me;
+  const grade = target.grade || '';
+  const anchor = attAnchorYmd();
+  const month = todayMonth();
+  const monthRange = attPeriodRange('month', anchor);
+  const students = grade ? state.students.filter(s => s.grade === grade) : [];
+  const records = grade ? state.attendance.filter(r => attRecordGrade(r) === grade) : [];
+  const monthStats = attStats(records.filter(r => r.date >= monthRange.start && r.date <= monthRange.end));
+  const stages = students.map(s => stageMonthStatus(s.id, month).stage).filter(v => v !== null);
+  const avgStage = stages.length ? Math.round((stages.reduce((a, b) => a + b, 0) / stages.length) * 10) / 10 : null;
+  const maxStage = stages.length ? Math.max.apply(null, stages) : null;
+  const staffList = grade ? state.staff.filter(m => (isLeadTeacherRole(m.role) || isTeacherRole(m.role)) && m.grade === grade && !isClubOnlyStaff(m) && isStaffInViewerScope(me, m)).sort(sortStaff) : [];
+  const reasonText = monthStats.reasonTotal
+    ? ATT_REASONS.map(r => ({ r, n: monthStats.reasons[r] })).filter(x => x.n > 0).sort((a, b) => b.n - a.n).map(x => `${x.r} ${x.n}`).join(' · ')
+    : '사유 없음';
+  const gradeBlock = grade ? `
+    <section class="lead-grade-section" data-testid="lead-grade-section" data-grade="${escAttr(grade)}">
+      <header class="lead-section-head">
+        <div><h2>${icon('students', 17)} ${esc(grade)} 학년 데이터 요약</h2><p>${esc(target.name)} 주교사가 관리하는 ${esc(grade)} 학생·출석·성장 현황 · 이번 달(${esc(attPeriodLabel('month', anchor))}) 기준</p></div>
+        <a class="btn btn-outline btn-sm" href="#/grade/${encodeURIComponent(grade)}" data-testid="lead-grade-link">${icon('org', 14)} 학년 상세 보기</a>
+      </header>
+      <div class="lead-kpi-grid">
+        <div class="lead-kpi" data-testid="lead-grade-students"><small>소속 학생</small><b>${students.length}명</b><span>${esc(grade)} 전체 부서</span></div>
+        <div class="lead-kpi" data-testid="lead-grade-att-month"><small>이번 달 출석률</small><b>${monthStats.total ? fmtRate(monthStats.mainRate) : '–'}</b><span>본예배 ${monthStats.counts[ATT_MAIN_STATUS]} / 전체 ${monthStats.total}건</span></div>
+        <div class="lead-kpi" data-testid="lead-grade-reasons"><small>이번 달 사유 계수</small><b>${monthStats.reasonTotal}건</b><span>${esc(reasonText)}</span></div>
+        <div class="lead-kpi" data-testid="lead-grade-stages"><small>성장 단계 (${esc(monthLabel(month))})</small><b>${avgStage === null ? '미측정' : `평균 ${avgStage}단계`}</b><span>${stages.length ? `측정 ${stages.length}명 · 최고 ${maxStage}단계` : '체크 기록 없음'}</span></div>
+      </div>
+      <div class="att-panels">
+        <div class="att-panel"><h3 class="att-panel-title">출결 분포 <small>이번 달</small></h3>${renderAttDistribution(monthStats, 'lead')}</div>
+        <div class="att-panel">${renderReasonCounts(monthStats, 'lead', '이번 달 사유별 계수')}</div>
+      </div>
+    </section>
+    <section class="scope-staff-section lead-staff-section" data-testid="lead-staff-section">
+      <h2>${esc(grade)} 산하 교사 프로필 <span class="count-badge" data-testid="lead-staff-count">${staffList.length}명</span></h2>
+      ${staffList.length ? `<div class="scope-staff-cards">${staffList.map(m => staffLinkCardHtml(m, 'lead-staff-link')).join('')}</div>` : '<p class="att-empty">배정된 교사가 없습니다.</p>'}
+    </section>
+    <section class="att-profile-students lead-students-section" data-testid="lead-students">
+      <h3>${esc(grade)} 학생 <small>이번 달 출석률 · 성장 단계 · ${esc(attPeriodLabel('month', anchor))}</small></h3>
+      <div class="att-mini-students">
+        ${students.length ? students.map(s => studentMiniCardHtml(s, 'lead-student', monthRange, month)).join('') : '<p class="att-empty">소속 학생이 없습니다.</p>'}
+      </div>
+    </section>` : `
+    <section class="lead-grade-section" data-testid="lead-grade-section">
+      <p class="att-empty">담당 학년이 지정되지 않았습니다. 관리 → 인원 관리에서 담당 학년을 지정해 주세요.</p>
+    </section>`;
+  return `
+  <div class="page att-scope-page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <span class="group-badge internal">인원 프로필</span>
+    </div>
+    ${staffPersonCardHtml(target, info, `${esc(info.scope || target.role)} 주교사 — 담당 학년의 데이터·교사 프로필·학생 목록을 아래에서 확인할 수 있습니다.`)}
+    ${gradeBlock}
+  </div>`;
+}
+
+/* ---------- 주교사 이상(부장·총무·서무·과장, tier<=3) 인원 프로필 — 전 학년 데이터 요약 · 각 부서·동아리 교사 프로필 ---------- */
+function isClubBranchStaffForProfile(m) {
+  return isTeacherRole(m.role) && (isClubOnlyStaff(m) || m.department === '동아리부');
+}
+function renderManagerProfile(target, info) {
+  const me = state.me;
+  const anchor = attAnchorYmd();
+  const month = todayMonth();
+  const monthRange = attPeriodRange('month', anchor);
+  const grades = state.org.grades.slice();
+  state.students.forEach(s => { if (s.grade && !grades.includes(s.grade)) grades.push(s.grade); });
+  state.staff.forEach(m => { if (m.grade && !grades.includes(m.grade) && (isLeadTeacherRole(m.role) || isTeacherRole(m.role))) grades.push(m.grade); });
+  const gradeCards = grades.map(g => {
+    const students = state.students.filter(s => s.grade === g);
+    const records = state.attendance.filter(r => attRecordGrade(r) === g);
+    const monthStats = attStats(records.filter(r => r.date >= monthRange.start && r.date <= monthRange.end));
+    const stages = students.map(s => stageMonthStatus(s.id, month).stage).filter(v => v !== null);
+    const avgStage = stages.length ? Math.round((stages.reduce((a, b) => a + b, 0) / stages.length) * 10) / 10 : null;
+    const leads = state.staff.filter(m => isLeadTeacherRole(m.role) && m.grade === g).sort(sortStaff);
+    const teachers = state.staff.filter(m => isTeacherRole(m.role) && m.grade === g && !isClubBranchStaffForProfile(m)).sort(sortStaff);
+    const leadHtml = leads.length
+      ? leads.map(m => `<a class="mgr-lead-link" href="#/staff/${encodeURIComponent(m.id)}" data-testid="mgr-grade-lead-${escAttr(g)}-${escAttr(m.name)}">${esc(m.name)}${m.id === me.id ? ' <span class="me-chip">나</span>' : ''}</a>`).join(', ')
+      : '<span class="mgr-none">주교사 미지정</span>';
+    return `<article class="mgr-grade-card" data-testid="mgr-grade-card-${escAttr(g)}" data-grade="${escAttr(g)}">
+      <header class="mgr-grade-head"><b class="mgr-grade-name">${esc(g)}</b><a class="btn btn-ghost btn-sm" href="#/grade/${encodeURIComponent(g)}" data-testid="mgr-grade-link-${escAttr(g)}">학년 상세 ${icon('chevron', 14)}</a></header>
+      <dl class="mgr-grade-stats">
+        <div><dt>학생</dt><dd data-testid="mgr-grade-students-${escAttr(g)}">${students.length}명</dd></div>
+        <div><dt>주교사</dt><dd data-testid="mgr-grade-leads-${escAttr(g)}">${leadHtml}</dd></div>
+        <div><dt>이번 달 출석률</dt><dd data-testid="mgr-grade-rate-${escAttr(g)}">${monthStats.total ? fmtRate(monthStats.mainRate) : '–'} <small>본예배 ${monthStats.counts[ATT_MAIN_STATUS]}/${monthStats.total}건</small></dd></div>
+        <div><dt>이번 달 사유</dt><dd data-testid="mgr-grade-reasons-${escAttr(g)}">${monthStats.reasonTotal}건</dd></div>
+        <div><dt>성장 단계</dt><dd data-testid="mgr-grade-stages-${escAttr(g)}">${avgStage === null ? '미측정' : `평균 ${avgStage}단계`}</dd></div>
+        <div><dt>담당 교사</dt><dd data-testid="mgr-grade-teachers-${escAttr(g)}">${teachers.length}명</dd></div>
+      </dl>
+    </article>`;
+  }).join('');
+  const clubStaff = state.staff.filter(m => isClubBranchStaffForProfile(m)).sort(sortStaff);
+  const gradeGroups = grades.map(g => {
+    const list = state.staff.filter(m => (isLeadTeacherRole(m.role) || (isTeacherRole(m.role) && !isClubBranchStaffForProfile(m))) && m.grade === g).sort(sortStaff);
+    return `<div class="mgr-grade-staff-group" data-testid="mgr-grade-staff-${escAttr(g)}">
+      <h3>${esc(g)} 주교사 · 부서 교사 <span class="count-badge">${list.length}명</span></h3>
+      ${list.length ? `<div class="scope-staff-cards">${list.map(m => staffLinkCardHtml(m, 'mgr-staff-link')).join('')}</div>` : '<p class="att-empty">배정된 교사가 없습니다.</p>'}
+    </div>`;
+  }).join('');
+  const unassigned = state.staff.filter(m => (isLeadTeacherRole(m.role) || isTeacherRole(m.role)) && !m.grade && !isClubBranchStaffForProfile(m)).sort(sortStaff);
+  const unassignedGroup = unassigned.length ? `<div class="mgr-grade-staff-group" data-testid="mgr-grade-staff-unassigned">
+      <h3>학년 미배정 교사 <span class="count-badge">${unassigned.length}명</span></h3>
+      <div class="scope-staff-cards">${unassigned.map(m => staffLinkCardHtml(m, 'mgr-staff-link')).join('')}</div>
+    </div>` : '';
+  const teacherCount = state.staff.filter(m => isLeadTeacherRole(m.role) || isTeacherRole(m.role)).length;
+  return `
+  <div class="page att-scope-page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <span class="group-badge internal">인원 프로필</span>
+    </div>
+    ${staffPersonCardHtml(target, info, `${esc(info.scope || target.role)} ${esc(target.role)} — 전 학년 데이터와 각 부서·동아리 교사 프로필을 아래에서 확인할 수 있습니다.`)}
+    <section class="mgr-grades-section" data-testid="mgr-grades-section">
+      <header class="lead-section-head">
+        <div><h2>${icon('students', 17)} 전 학년 데이터 요약</h2><p>학년별 학생 수 · 주교사 · 이번 달 출석률 · 성장 단계 · 이번 달(${esc(attPeriodLabel('month', anchor))}) 기준</p></div>
+        <span class="att-scope-chip" data-testid="mgr-grades-count">전체 ${grades.length}개 학년</span>
+      </header>
+      <div class="mgr-grade-grid">${gradeCards}</div>
+    </section>
+    <section class="scope-staff-section mgr-staff-section" data-testid="mgr-staff-section">
+      <header class="lead-section-head">
+        <div><h2>${icon('org', 17)} 각 부서 교사 · 동아리 교사 프로필</h2><p>동아리부와 학년별 주교사·부서 교사 — 카드를 누르면 해당 교사 프로필로 이동합니다.</p></div>
+        <span class="att-scope-chip" data-testid="mgr-staff-count">교사 ${teacherCount}명</span>
+      </header>
+      <div class="mgr-club-block" data-testid="mgr-club-section">
+        <h3>${icon('club', 16)} 동아리부 · 동아리 교사 <span class="count-badge" data-testid="mgr-club-count">${clubStaff.length}명</span></h3>
+        ${clubStaff.length ? `<div class="scope-staff-cards">${clubStaff.map(m => staffLinkCardHtml(m, 'mgr-club-staff-link')).join('')}</div>` : '<p class="att-empty">등록된 동아리 교사가 없습니다.</p>'}
+      </div>
+      <div class="mgr-grade-staff-groups">${gradeGroups}${unassignedGroup}</div>
+    </section>
+  </div>`;
+}
+
+/* ---------- 관리자(부장·총무·서무·과장)·주교사용 인원 프로필 — 아이들(학생) 항목 제외 ---------- */
+function renderStaffPersonProfile(target, info) {
+  return `
+  <div class="page att-scope-page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
+    <div class="profile-topbar">
+      <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      <span class="group-badge internal">인원 프로필</span>
+    </div>
+    ${staffPersonCardHtml(target, info, '이 화면은 인원 정보만 보여 줍니다.')}
   </div>`;
 }
 
@@ -10166,20 +10382,22 @@ function renderStudentDuesSection(student) {
   const recs = duesRecordsByStudent(student.id);
   const curMonth = duesDefaultMonth();
   const cur = duesRecordFor(student.id, curMonth);
-  return `
-  <section class="dues-profile-section" data-testid="student-dues">
-    <header class="att-section-head">
-      <div><h2>${icon('wallet', 17)} 회비 납부 내역</h2><p>월 회비 ${fmtWon(DUES_DEFAULT_AMOUNT)} · ${esc(monthLabel(curMonth))} ${cur ? cur.status : '미납'}</p></div>
-      <span class="att-scope-chip">${esc(student.name)}</span>
-    </header>
+  const curStatus = cur ? cur.status : '미납';
+  const badge = cur ? `${curStatus}${cur.amount ? ' · ' + fmtWon(cur.amount) : ''}` : curStatus;
+  return profileAccSectionHtml(student.id, 'dues', {
+    sectionClass: 'dues-profile-section',
+    sectionTestid: 'student-dues',
+    titleHtml: `${icon('wallet', 17)} 회비 납부 내역`,
+    badge,
+    bodyHtml: `<p class="profile-acc-desc">월 회비 ${fmtWon(DUES_DEFAULT_AMOUNT)} · ${esc(monthLabel(curMonth))} ${esc(curStatus)} · ${esc(student.name)}</p>
     ${recs.length ? `<ul class="dues-profile-list">${recs.map(r => `
       <li class="dues-profile-row" data-testid="student-dues-row-${escAttr(r.month)}">
         <span class="dues-profile-month">${esc(monthLabel(r.month))}</span>
         ${duesStatusBadge(r.status)}
         <b class="dues-profile-amount">${fmtWon(r.amount)}</b>
         <span class="dues-profile-meta">${r.paid_date ? `납부일 ${esc(r.paid_date)}` : ''}${r.memo ? `${r.paid_date ? ' · ' : ''}${esc(r.memo)}` : ''}</span>
-      </li>`).join('')}</ul>` : `<p class="att-empty">아직 기록된 회비 납부 내역이 없습니다.</p>`}
-  </section>`;
+      </li>`).join('')}</ul>` : `<p class="att-empty">아직 기록된 회비 납부 내역이 없습니다.</p>`}`
+  });
 }
 
 function duesBreakdownRowsHTML(prefix, names, students, month) {
@@ -10768,19 +10986,19 @@ async function handleCalReportCopy() {
 function renderStudentActivitySection(student) {
   const me = state.me;
   const list = studentActivityHistory(student.id);
-  return `
-  <section class="activity-section" data-testid="student-activity">
-    <header class="att-section-head">
-      <div><h2>${icon('calendar', 17)} 활동 이력</h2><p>말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 작성자 직책과 무관하게 해당 학생에게 귀속되어 자동으로 기록됩니다.</p></div>
-      <span class="att-scope-chip">${esc(student.name)} · ${list.length}건</span>
-    </header>
+  return profileAccSectionHtml(student.id, 'activity', {
+    sectionClass: 'activity-section',
+    sectionTestid: 'student-activity',
+    titleHtml: `${icon('calendar', 17)} 활동 이력`,
+    badge: `${list.length}건`,
+    bodyHtml: `<p class="profile-acc-desc">말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 작성자 직책과 무관하게 해당 학생에게 귀속되어 자동으로 기록됩니다. · ${esc(student.name)}</p>
     ${list.length ? `<ul class="activity-list">${list.map(ev => `
       <li class="activity-item activity-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${me && ev.teacher_id !== me.id ? 'is-other-author' : ''}" data-testid="activity-item-${escAttr(ev.id)}" data-type="${escAttr(ev.type)}" data-author="${escAttr(ev.teacher_name || '')}">
         <div class="activity-item-head">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b> <span class="activity-date">${esc(ev.date)}${ev.start_time ? ` ${esc(ev.start_time)}` : ''}</span></div>
         <div class="activity-item-meta">담당 <span class="cal-author-badge" data-testid="activity-author-${escAttr(ev.id)}">${esc(calAuthorLabel(ev))}</span></div>
         ${ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : ''}
-      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}
-  </section>`;
+      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}`
+  });
 }
 
 /* =========================================================
@@ -10834,11 +11052,13 @@ function renderStudentStagesSection(student) {
   }).join('');
   const series = stageTrendSeries(student.id, month, 6);
   const rec = st.rec;
-  return `<section class="stage-section" data-testid="student-stages" data-student-id="${escAttr(student.id)}" data-month="${escAttr(month)}">
-    <header class="att-section-head">
-      <div><h2>${icon('listCheck', 17)} 0~8단계 성장 체크리스트</h2><p>한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 현재 단계는 달성한 단계 중 가장 높은 단계이며, 체크는 자동 저장됩니다.</p></div>
-      <span class="att-scope-chip">${esc(student.name)} · ${esc(monthLabel(month))}</span>
-    </header>
+  return profileAccSectionHtml(student.id, 'stages', {
+    sectionClass: 'stage-section',
+    sectionTestid: 'student-stages',
+    sectionAttrs: ` data-student-id="${escAttr(student.id)}" data-month="${escAttr(month)}"`,
+    titleHtml: `${icon('listCheck', 17)} 0~8단계 성장 체크리스트`,
+    badge: curStage === null ? '미측정' : `현재 ${curStage}단계`,
+    bodyHtml: `<div class="profile-acc-subhead"><p class="profile-acc-desc">한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 현재 단계는 달성한 단계 중 가장 높은 단계이며, 체크는 자동 저장됩니다.</p><span class="att-scope-chip">${esc(student.name)} · ${esc(monthLabel(month))}</span></div>
     <div class="stage-summary" data-testid="stage-summary">
       <span class="stage-summary-item"><small>현재 단계</small><b class="stage-badge" data-testid="profile-stage-badge" data-stage="${curStage === null ? '' : curStage}">${curStage === null ? '미측정' : curStage + '단계'}</b></span>
       <span class="stage-summary-item"><small>전월 대비</small>${changeHtml}</span>
@@ -10862,8 +11082,8 @@ function renderStudentStagesSection(student) {
       <h3>${icon('trendUp', 15)} ${esc(student.name)} 단계향상 추이</h3>
       ${buildStageTrendSvg(series, { testid: 'stage-trend-svg', studentId: student.id, label: `${student.name} 단계향상 추이` })}
     </div>
-    <p class="stage-foot-note">${icon('info', 13)} 교사 캘린더에서 <b>말씀데이트</b>·<b>심방</b> 일정을 <b>진행 완료</b>로 저장하면 이번 달 만남·최근 만남일에 자동 반영됩니다.</p>
-  </section>`;
+    <p class="stage-foot-note">${icon('info', 13)} 교사 캘린더에서 <b>말씀데이트</b>·<b>심방</b> 일정을 <b>진행 완료</b>로 저장하면 이번 달 만남·최근 만남일에 자동 반영됩니다.</p>`
+  });
 }
 
 function refreshStudentStagesDom(studentId) {
@@ -11754,6 +11974,7 @@ document.addEventListener('click', (e) => {
       case 'placement-cancel-schedule': handleScheduleCancel(el.dataset.id); break;
       case 'placement-run-schedule': handleScheduleRunNow(el.dataset.id); break;
       case 'toggle-archive': handleToggleArchive(el.dataset.id); break;
+      case 'toggle-profile-section': handleToggleProfileSection(el.dataset.id, el.dataset.key); break;
       /* 회비 관리 */
       case 'dues-month-prev': {
         const m = shiftMonth(state.duesMonth || duesDefaultMonth(), -1);
