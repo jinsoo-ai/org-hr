@@ -5000,6 +5000,36 @@ function duesSummaryFor(students, dues, month) {
   });
   return { total: (students || []).length, paidCount, unpaidCount, exemptCount, collected };
 }
+/* 연도 기준 회비 요약 — 기준 월이 속한 연도에서 서비스 시작 월(2026-12) 이후 ~ 기준 월까지의 대상 월 기준.
+   면제는 분모에서 제외하고, 완납만 수납액에 합산한다. 분모가 0이면 0%. */
+function duesYearSummaryFor(students, dues, month) {
+  const year = String(month || '').slice(0, 4);
+  const targetMonths = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = `${year}-${pad2(m)}`;
+    if (ym >= DUES_START_MONTH && ym <= month) targetMonths.push(ym);
+  }
+  let paidSlots = 0, targetSlots = 0, collected = 0;
+  (students || []).forEach(s => {
+    targetMonths.forEach(ym => {
+      const r = duesRecordFor(s.id, ym, dues);
+      const st = r ? r.status : '미납';
+      if (st === '면제') return;
+      targetSlots++;
+      if (st === '완납') { paidSlots++; collected += Number(r.amount) || 0; }
+    });
+  });
+  const monthStats = duesSummaryFor(students, dues, month);
+  const monthTarget = monthStats.total - monthStats.exemptCount;
+  const pct = (num, den) => (den > 0 ? Math.round((num / den) * 100) : 0);
+  return {
+    year, targetMonths,
+    total: collected, paidSlots, targetSlots,
+    rate: pct(paidSlots, targetSlots),
+    monthRate: pct(monthStats.paidCount, monthTarget),
+    monthPaid: monthStats.paidCount, monthTarget, monthExempt: monthStats.exemptCount
+  };
+}
 function validateDuesInput(input, students) {
   const sid = String((input && input.student_id) || '').trim();
   const student = (students || []).find(s => s.id === sid);
@@ -10423,6 +10453,23 @@ function renderDuesView() {
   /* 회비 학년·부서 필터 — 학년을 고르면 부서 목록이 그 학년 grade_departments로 좁혀진다 */
   const students = baseStudents.filter(s => (!dg || s.grade === dg) && (!dd || s.department === dd));
   const summary = duesSummaryFor(students, state.dues, month);
+  const yearSummary = duesYearSummaryFor(students, state.dues, month);
+  const monthNum = Number(String(month).slice(5, 7));
+  const duesYearBar = `
+    <section class="dues-year-bar" data-testid="dues-year-bar" aria-label="${escAttr(yearSummary.year)}년 기준 회비 요약">
+      <div class="dues-year-bar-row">
+        <span class="dues-year-chip" data-testid="dues-year-label">${esc(yearSummary.year)}년 기준</span>
+        <span class="dues-year-group">
+          <span class="dues-year-item total" data-testid="dues-year-total">총액 <b>${fmtWon(yearSummary.total)}</b></span>
+          <span class="dues-year-item rate" data-testid="dues-year-rate" title="연간 대상 ${yearSummary.targetSlots}명·월 중 완납 ${yearSummary.paidSlots}명·월 (면제 제외)">연 납부율 <b>${yearSummary.rate}%</b></span>
+        </span>
+        <span class="dues-year-group month-group">
+          <span class="dues-year-sep" aria-hidden="true">/</span>
+          <span class="dues-year-item month" data-testid="dues-month-rate">${monthNum}월 납부율 <b>${yearSummary.monthRate}%</b> <small>(${yearSummary.monthPaid}/${yearSummary.monthTarget}명)</small></span>
+        </span>
+      </div>
+      <div class="dues-year-track" role="progressbar" aria-label="${escAttr(yearSummary.year)}년 연간 납부율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${yearSummary.rate}" data-testid="dues-year-track"><i class="dues-year-fill" data-testid="dues-year-fill" style="width:${yearSummary.rate}%"></i></div>
+    </section>`;
   const deptNames = state.org.departments.filter(d => students.some(s => s.department === d));
   students.forEach(s => { if (s.department && !deptNames.includes(s.department)) deptNames.push(s.department); });
   const gradeNames = state.org.grades.filter(g => students.some(s => s.grade === g));
@@ -10487,6 +10534,7 @@ function renderDuesView() {
       <span class="dues-month-label" data-testid="dues-month-label">${esc(monthLabel(month))}</span>
     </section>
     ${duesFilterBar}
+    ${duesYearBar}
 
     <section class="dues-summary-cards" data-testid="dues-summary">
       <div class="dues-summary-card paid"><small>납부 인원</small><b data-testid="dues-summary-paid">${summary.paidCount}<span> / ${summary.total}명</span></b><small>완납 기준</small></div>
