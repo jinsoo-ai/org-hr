@@ -5058,8 +5058,16 @@ function validateStudentInput(input, config, existing) {
   /* 학년별 부서: 선택한 학년의 grade_departments에 속한 부서만 허용 (기존 레코드의 레거시 값은 수정 시 보존) */
   if (!deptAllowedInOrg(config, data.grade, data.department, existing)) fail('bad_request', `등록되지 않은 부서입니다: ${data.department}`);
   if (data.birthdate && !parseYmd(data.birthdate)) fail('bad_request', '생년월일은 YYYY-MM-DD 형식의 올바른 날짜로 입력해 주세요.');
+  /* 레거시 7각형 점수 14열 — 저장 구조 호환용으로만 남긴다. 새 UI는 점수를 보내지 않으므로
+   * 입력이 없으면 수정 시 기존 값 유지 · 신규는 기본값(3)으로 저장하고, 값이 있으면 1~5 정수인지 검증한다. */
   for (const it of ALL_ITEMS) {
-    const v = Number(input[it.key]);
+    const raw = input[it.key];
+    if (raw === undefined || raw === null || raw === '') {
+      const kept = existing ? Number(existing[it.key]) : NaN;
+      data[it.key] = Number.isFinite(kept) && kept >= 1 && kept <= 5 ? Math.round(kept) : 3;
+      continue;
+    }
+    const v = Number(raw);
     if (!Number.isFinite(v) || Math.floor(v) !== v || v < 1 || v > 5) fail('bad_request', '내적·외적 점수는 1~5 사이의 정수여야 합니다.');
     data[it.key] = v;
   }
@@ -7477,87 +7485,92 @@ function handleApiError(err, fallback) {
 }
 
 /* =========================================================
-   8. 레이더 차트 (SVG)
+   8. 내적·외적 단계 요약 카드 (기존 7각형 그래프 삭제 · 외적단계 A~G · 내적단계 0~8단계)
    ========================================================= */
-const RADAR_N = 7;
-function radarPolyPts(values, cx, cy, R) {
-  const pts = [];
-  for (let i = 0; i < RADAR_N; i++) {
-    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
-    const v = Math.max(1, Math.min(5, Number(values[i]) || 1));
-    const r = R * v / 5;
-    pts.push([cx + r * Math.cos(ang), cy + r * Math.sin(ang)]);
-  }
-  return pts;
+function stageDefByNo(stage) {
+  return STAGE_DEFS.find(d => d.stage === Number(stage)) || null;
 }
-function ptsStr(pts) { return pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '); }
-
-function radarSVG(values, variant) {
-  const W = 420, H = 336, cx = 210, cy = 164, R = 82;
-  const isIn = variant === 'internal';
-  const color = isIn ? '#4f46e5' : '#0d9488';
-  const soft = isIn ? '#eef2ff' : '#ecfdf5';
-  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
-
-  let rings = '';
-  for (let k = 1; k <= 5; k++) {
-    const ringPts = radarPolyPts([k, k, k, k, k, k, k], cx, cy, R);
-    rings += `<polygon points="${ptsStr(ringPts)}" fill="${k === 5 ? soft : 'none'}" stroke="${k === 5 ? '#cbd5e1' : '#dee5ee'}" stroke-width="${k === 5 ? 1.5 : 1}"/>`;
-  }
-  let axes = '';
-  for (let i = 0; i < RADAR_N; i++) {
-    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
-    axes += `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(ang)).toFixed(1)}" y2="${(cy + R * Math.sin(ang)).toFixed(1)}" stroke="#dee5ee" stroke-width="1"/>`;
-  }
-  let ticks = '';
-  for (let k = 1; k <= 5; k++) {
-    const y = cy - R * k / 5;
-    ticks += `<text x="${cx + 7}" y="${(y + 3).toFixed(1)}" font-size="9" fill="#94a3b8" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" class="radar-tick">${k}</text>`;
-  }
-  const dataPts = radarPolyPts(values, cx, cy, R);
-  const dots = dataPts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="#ffffff" stroke="${color}" stroke-width="2.2"/>`).join('');
-
-  let labels = '';
-  for (let i = 0; i < RADAR_N; i++) {
-    const ang = -Math.PI / 2 + i * (2 * Math.PI / RADAR_N);
-    const cos = Math.cos(ang), sin = Math.sin(ang);
-    const lx = cx + (R + 21) * cos;
-    const ly = cy + (R + 21) * sin;
-    let anchor = 'middle';
-    if (cos > 0.25) anchor = 'start';
-    else if (cos < -0.25) anchor = 'end';
-    const lines = items[i].lines;
-    const lineH = 13.5;
-    let y0;
-    if (sin < -0.7) y0 = ly - (lines.length - 1) * lineH - 2;
-    else if (sin > 0.5) y0 = ly + 10;
-    else y0 = ly - ((lines.length - 1) * lineH) / 2 + 4;
-    const tspans = lines.map((ln, idx) => `<tspan x="${lx.toFixed(1)}" ${idx === 0 ? `y="${y0.toFixed(1)}"` : `dy="${lineH}"`}>${esc(ln)}</tspan>`).join('');
-    labels += `<text class="radar-label" text-anchor="${anchor}" font-size="11.5" font-weight="700" fill="#334155">${tspans}</text>`;
-  }
-
-  return `<svg class="radar-svg ${variant}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${isIn ? '내적 부분' : '외적 부분'} 7각형 레이더 차트" data-testid="radar-${variant}" data-points="${ptsStr(dataPts)}">
-    ${rings}${axes}${ticks}
-    <polygon class="radar-data" points="${ptsStr(dataPts)}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.6" stroke-linejoin="round"/>
-    ${dots}${labels}
-  </svg>`;
+function internalStageCardSummary(student) {
+  const month = stageMonthValue();
+  const st = stageMonthStatus(student.id, month);
+  const change = stageChangeOf(student.id, month);
+  const checked = stageCheckedMap(student.id, month);
+  const def = st.stage === null ? null : stageDefByNo(st.stage);
+  const curItems = def ? def.items : [];
+  const curDone = curItems.filter(it => checked[it.id]).length;
+  return {
+    month, stage: st.stage, blank: st.blank, def,
+    achievedCount: st.achieved.length, stageCount: STAGE_DEFS.length,
+    curDone, curTotal: curItems.length,
+    checkedCount: stageCheckedCountOf(checked), itemCount: STAGE_ITEM_IDS.length,
+    meetings: st.meetings, change
+  };
 }
-
-function miniRadarSVG(s) {
-  const W = 84, H = 84, cx = 42, cy = 42, R = 31;
-  const inVals = INTERNAL_ITEMS.map(it => num(s[it.key]));
-  const exVals = EXTERNAL_ITEMS.map(it => num(s[it.key]));
-  const rings = [1, 3, 5].map(k => `<polygon points="${ptsStr(radarPolyPts(Array(7).fill(k), cx, cy, R))}" fill="none" stroke="#e2e8f0" stroke-width="1"/>`).join('');
-  let axes = '';
-  for (let i = 0; i < 7; i++) {
-    const ang = -Math.PI / 2 + i * (2 * Math.PI / 7);
-    axes += `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(ang)).toFixed(1)}" y2="${(cy + R * Math.sin(ang)).toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`;
-  }
-  return `<svg class="mini-radar" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-    ${rings}${axes}
-    <polygon points="${ptsStr(radarPolyPts(inVals, cx, cy, R))}" fill="#4f46e5" fill-opacity="0.25" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round"/>
-    <polygon points="${ptsStr(radarPolyPts(exVals, cx, cy, R))}" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="2" stroke-linejoin="round"/>
-  </svg>`;
+function renderInternalStageSummaryCard(student) {
+  const s = internalStageCardSummary(student);
+  const measured = s.stage !== null;
+  const stageBadge = `<span class="badge badge-int-stage stage-card-badge" data-testid="profile-internal-card-badge" data-stage="${measured ? escAttr(String(s.stage)) : ''}">내적단계 ${measured ? `${esc(String(s.stage))}단계` : '미측정'}</span>`;
+  const changeHtml = s.change
+    ? `<span class="stage-change stage-change-${stageChangeClass(s.change)}" data-testid="profile-internal-card-change">${stageChangeLabel(s.change)}</span>`
+    : `<span class="stage-change stage-change-none" data-testid="profile-internal-card-change">비교 없음</span>`;
+  const title = measured ? `${esc(String(s.stage))}단계 · ${esc(s.def ? s.def.title : '')}` : '아직 성장 기록이 없습니다';
+  const curProgress = measured && s.curTotal
+    ? `<b data-testid="profile-internal-card-cur">${s.curDone} / ${s.curTotal}</b><small>항목</small>`
+    : `<b data-testid="profile-internal-card-cur">–</b><small>항목</small>`;
+  return `
+  <section class="chart-panel internal stage-card" data-testid="profile-internal-card" data-stage="${measured ? escAttr(String(s.stage)) : ''}" data-month="${escAttr(s.month)}">
+    <header class="chart-head">
+      <div class="chart-title">
+        <span class="group-badge internal">내적 부분</span>
+        <h2>마음의 내적 성장</h2>
+      </div>
+      ${stageBadge}
+    </header>
+    <p class="stage-card-title" data-testid="profile-internal-card-title">${title}</p>
+    <div class="stage-card-stats">
+      <div class="stage-stat">
+        <small>완료 단계</small>
+        <span><b data-testid="profile-internal-card-achieved">${s.achievedCount} / ${s.stageCount}</b><small>단계</small></span>
+      </div>
+      <div class="stage-stat">
+        <small>현재 단계 달성 항목</small>
+        <span>${curProgress}</span>
+      </div>
+      <div class="stage-stat">
+        <small>이번 달 체크</small>
+        <span><b data-testid="profile-internal-card-checks">${s.checkedCount} / ${s.itemCount}</b><small>항목</small></span>
+      </div>
+      <div class="stage-stat">
+        <small>전월 대비</small>
+        <span>${changeHtml}</span>
+      </div>
+    </div>
+    <p class="stage-card-meta" data-testid="profile-internal-card-meta">${esc(monthLabel(s.month))} 기준 · 이번 달 만남 <b data-testid="profile-internal-card-meetings">${s.meetings}회</b></p>
+    <div class="stage-card-foot">
+      <span class="stage-card-note">${icon('info', 13)} 0~8단계 체크 입력은 <b>정보 수정</b>에서 합니다.</span>
+      <button type="button" class="btn btn-outline btn-sm" data-action="edit-student" data-testid="profile-internal-card-edit">${icon('edit', 14)} 정보 수정</button>
+    </div>
+  </section>`;
+}
+function renderExternalStageSummaryCard(student) {
+  const ext = externalStageOf(student);
+  const def = externalStageDef(ext);
+  const badge = ext
+    ? `<span class="badge badge-ext-stage stage-card-badge" data-testid="profile-external-card-badge" data-stage="${escAttr(ext)}">외적단계 ${esc(ext)}</span>`
+    : `<span class="badge badge-ext-stage unset stage-card-badge" data-testid="profile-external-card-badge" data-stage="">외적단계 미설정</span>`;
+  return `
+  <section class="chart-panel external stage-card" data-testid="profile-external-card" data-stage="${escAttr(ext)}">
+    <header class="chart-head">
+      <div class="chart-title">
+        <span class="group-badge external">외적 부분</span>
+        <h2>삶의 외적 실천</h2>
+      </div>
+      ${badge}
+    </header>
+    ${def ? `<p class="stage-card-title" data-testid="profile-external-card-title">${esc(def.label)}</p>` : ''}
+    <div class="ext-stage-detail profile-ext-detail" data-testid="profile-external-card-detail">${renderExtStageDetailHTML(ext)}</div>
+    <p class="stage-card-note stage-card-foot-note">${icon('info', 13)} 외적 단계 선택은 <b>정보 수정</b>에서 합니다.</p>
+  </section>`;
 }
 
 /* =========================================================
@@ -8551,9 +8564,10 @@ function renderStudentCards(list) {
     </div>`;
   }
   return list.map(s => {
-    const inAvg = avgInternal(s).toFixed(1);
-    const exAvg = avgExternal(s).toFixed(1);
     const duties = dutiesOf(s);
+    const ext = externalStageOf(s);
+    const extDef = externalStageDef(ext);
+    const intStage = stageMonthStatus(s.id, todayMonth()).stage;
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
@@ -8567,13 +8581,9 @@ function renderStudentCards(list) {
       <span class="student-card-meta">
         <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
       </span>
-      <span class="student-card-bottom">
-        ${miniRadarSVG(s)}
-        <span class="mini-stats">
-          <span class="mini-stat internal"><i></i>내적 평균 <b>${inAvg}</b></span>
-          <span class="mini-stat external"><i></i>외적 평균 <b>${exAvg}</b></span>
-          <span class="mini-scale">1~5점 평균 · 탭해서 프로필 보기</span>
-        </span>
+      <span class="student-card-bottom student-card-stages" data-testid="student-card-stages-${escAttr(s.id)}">
+        <span class="student-stage-pill ext ${ext ? '' : 'unset'}" data-testid="student-card-ext-${escAttr(s.id)}" data-stage="${escAttr(ext)}" title="${escAttr(ext ? externalStageTitle(ext) : '외적 단계 미설정')}">외적단계 <b>${esc(ext || '미설정')}</b>${extDef ? ` <small>(${esc(extDef.label)})</small>` : ''}</span>
+        <span class="student-stage-pill int" data-testid="student-card-int-${escAttr(s.id)}" data-stage="${intStage === null ? '' : escAttr(String(intStage))}">내적단계 <b>${intStage === null ? '미측정' : `${esc(String(intStage))}단계`}</b></span>
       </span>
     </button>`;
   }).join('');
@@ -8673,62 +8683,6 @@ function selectOptions(list, current) {
   return arr;
 }
 
-function renderChartPanel(group, data) {
-  const isIn = group === 'internal';
-  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
-  const values = items.map(it => num(data[it.key]));
-  const avg = values.reduce((a, b) => a + b, 0) / items.length;
-  return `
-  <section class="chart-panel ${group}" data-testid="chart-${group}">
-    <header class="chart-head">
-      <div class="chart-title">
-        <span class="group-badge ${group}">${isIn ? '내적 부분' : '외적 부분'}</span>
-        <h2>${isIn ? '마음의 내적 성장' : '삶의 외적 실천'}</h2>
-      </div>
-      <div class="avg-box"><small>평균</small><b data-avg="${group}">${avg.toFixed(1)}</b><span>/ 5</span></div>
-    </header>
-    <div class="chart-svg-wrap" data-chart="${group}">${radarSVG(values, group)}</div>
-    <ul class="score-list">
-      ${items.map((it, i) => `
-      <li class="score-row">
-        <span class="score-label">${esc(it.label)}</span>
-        <span class="score-bar"><i style="width:${values[i] * 20}%"></i></span>
-        <b class="score-num">${values[i]}</b>
-      </li>`).join('')}
-    </ul>
-  </section>`;
-}
-
-function renderEditChartPanel(group, draft) {
-  const isIn = group === 'internal';
-  const items = isIn ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
-  const values = items.map(it => num(draft[it.key]));
-  const avg = values.reduce((a, b) => a + b, 0) / items.length;
-  return `
-  <section class="chart-panel ${group}" data-testid="chart-${group}">
-    <header class="chart-head">
-      <div class="chart-title">
-        <span class="group-badge ${group}">${isIn ? '내적 부분' : '외적 부분'}</span>
-        <h2>${isIn ? '마음의 내적 성장' : '삶의 외적 실천'}</h2>
-      </div>
-      <div class="avg-box"><small>평균</small><b data-avg="${group}">${avg.toFixed(1)}</b><span>/ 5</span></div>
-    </header>
-    <div class="chart-svg-wrap" data-chart="${group}">${radarSVG(values, group)}</div>
-    <ul class="score-list editable">
-      ${items.map(it => {
-        const cur = num(draft[it.key]);
-        return `
-        <li class="score-row edit">
-          <span class="score-label">${esc(it.label)}</span>
-          <div class="score-btns" role="group" aria-label="${escAttr(it.label)} 점수 (1~5점)">
-            ${[1, 2, 3, 4, 5].map(v => `<button type="button" class="score-btn ${cur === v ? 'selected' : ''}" data-action="set-score" data-key="${it.key}" data-val="${v}" aria-pressed="${cur === v}" data-testid="score-${it.key}-${v}">${v}</button>`).join('')}
-          </div>
-        </li>`;
-      }).join('')}
-    </ul>
-  </section>`;
-}
-
 function infoItem(iconName, label, value) {
   return `<div class="info-item"><dt>${icon(iconName, 13)} ${label}</dt><dd class="${value ? '' : 'empty'}">${esc(value || '-')}</dd></div>`;
 }
@@ -8782,7 +8736,6 @@ function handleToggleProfileSection(studentId, key) {
 /* ---------- 학생 프로필 하단: 이전 학년 기록 (기본 접힌 아코디언) ---------- */
 function renderArchiveItem(a) {
   const att = a.attendance || {};
-  const scores = a.scores || {};
   const reasons = att.reasons || {};
   const recent = Array.isArray(att.recent) ? att.recent : [];
   const total = Number(att.total) || 0;
@@ -8792,24 +8745,12 @@ function renderArchiveItem(a) {
     <header class="archive-item-head">
       <div>
         <b class="archive-path"><span class="archive-from">${esc(a.grade)} · ${esc(a.department)}</span> → <span class="archive-to">${esc(a.next_grade || a.grade)} · ${esc(a.next_department || a.department)}</span></b>
-        <small><span class="archive-kind ${isTransfer ? 'transfer' : 'promotion'}">${kindLabel}</span> · ${formatDateTime(a.archived_at)} 아카이브${a.archived_by ? ` · ${esc(a.archived_by)}` : ''}${isTransfer ? ' · 점수 유지' : ''}</small>
+        <small><span class="archive-kind ${isTransfer ? 'transfer' : 'promotion'}">${kindLabel}</span> · ${formatDateTime(a.archived_at)} 아카이브${a.archived_by ? ` · ${esc(a.archived_by)}` : ''}${isTransfer ? ' · 기존 기록 유지' : ''}</small>
         ${Array.isArray(a.duties) && a.duties.length ? `<span class="duty-badges archive-duties" data-testid="archive-duties-${escAttr(a.id)}">${a.duties.map(d => `<span class="duty-badge">🏅 ${esc(d)}</span>`).join('')}</span>` : ''}
       </div>
       <span class="archive-rate" data-testid="archive-rate">당시 출석률 <b>${total ? fmtRate(Number(att.rate) || 0) : '–'}</b></span>
     </header>
-    <div class="archive-grid">
-      <div class="archive-block">
-        <h4>내·외적 점수 요약</h4>
-        <div class="archive-avgs" data-testid="archive-avgs">
-          <span>내적 평균 <b>${Number(a.internal_avg || 0).toFixed(1)}</b></span>
-          <span>외적 평균 <b>${Number(a.external_avg || 0).toFixed(1)}</b></span>
-          <span>전체 평균 <b>${Number(a.total_avg || 0).toFixed(1)}</b></span>
-        </div>
-        <div class="archive-score-groups">
-          <div><small>내적</small>${INTERNAL_ITEMS.map(it => `<span class="archive-score" title="${escAttr(it.label)}"><em>${esc(it.label)}</em><b>${num(scores[it.key])}</b></span>`).join('')}</div>
-          <div><small>외적</small>${EXTERNAL_ITEMS.map(it => `<span class="archive-score" title="${escAttr(it.label)}"><em>${esc(it.label)}</em><b>${num(scores[it.key])}</b></span>`).join('')}</div>
-        </div>
-      </div>
+    <div class="archive-grid archive-grid-single">
       <div class="archive-block">
         <h4>당시 출석 요약 <small>${att.from || att.to ? `${esc(att.from || '')} ~ ${esc(att.to || '')}` : ''}</small></h4>
         <div class="archive-att-counts">
@@ -8896,10 +8837,6 @@ function renderProfileView() {
           <div class="profile-stage-badge-row" data-testid="profile-stage-badges">${profileStageBadgesHTML(student)}</div>
           <p class="profile-sub">${esc(student.club || '동아리 없음')}</p>
           ${dutiesOf(student).length ? `<div class="profile-duty-row duty-badges" data-testid="profile-duties">${dutyBadgesHTML(dutiesOf(student), `profile-duty-${student.id}`)}</div>` : ''}
-          <div class="profile-avg-chips">
-            <span class="avg-chip internal">내적 평균 <b>${avgInternal(student).toFixed(1)}</b><small>/ 5</small></span>
-            <span class="avg-chip external">외적 평균 <b>${avgExternal(student).toFixed(1)}</b><small>/ 5</small></span>
-          </div>
         </div>
       </div>
       <dl class="profile-info-grid">
@@ -8907,9 +8844,9 @@ function renderProfileView() {
         ${infoItem('club', '동아리', student.club)}
       </dl>
     </article>
-    <div class="chart-grid profile-chart-grid" data-testid="profile-charts">
-      ${renderChartPanel('internal', student)}
-      ${renderChartPanel('external', student)}
+    <div class="chart-grid stage-card-grid" data-testid="profile-stage-cards">
+      ${renderInternalStageSummaryCard(student)}
+      ${renderExternalStageSummaryCard(student)}
     </div>
     <div class="profile-accordion-stack" data-testid="profile-accordion-stack">
       ${renderStudentDutyHistorySection(student)}
@@ -8966,13 +8903,9 @@ function renderProfileEdit(draft, photoUrl, ctx) {
           <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" list="club-datalist" data-testid="edit-club"><datalist id="club-datalist">${orgClubs().map(c => `<option value="${escAttr(c)}"></option>`).join('')}</datalist></div>
         </div>
       </div>
+      ${renderDutyEditSection(draft)}
       ${renderExternalStageEditSection(draft)}
       ${renderInternalStageEditSection(draft)}
-      ${renderDutyEditSection(draft)}
-      <div class="chart-grid">
-        ${renderEditChartPanel('internal', draft)}
-        ${renderEditChartPanel('external', draft)}
-      </div>
       <div class="edit-actions">
         <button type="button" class="btn btn-ghost" data-action="cancel-edit" data-testid="cancel-edit">취소</button>
         <button type="submit" class="btn btn-primary btn-lg" data-testid="save-student">${icon('check', 17)} 저장</button>
@@ -8997,7 +8930,6 @@ function openNewStudent() {
     external_stage: '',
     duties: [], duty_history: [], photo_url: '', updated_at: ''
   };
-  ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
   state.draft = draft;
   render();
 }
@@ -9086,32 +9018,6 @@ function collectDraftFromForm() {
   d.club = v('f-club');
 }
 
-function onScoreClick(btn) {
-  if (!state.draft) return;
-  collectDraftFromForm();
-  const key = btn.dataset.key;
-  const val = Number(btn.dataset.val);
-  if (!key || !(val >= 1 && val <= 5)) return;
-  state.draft[key] = val;
-  const group = key.startsWith('in_') ? 'internal' : 'external';
-  /* 차트 · 평균 · 버튼 상태만 부분 갱신 (입력 포커스 유지) */
-  const panel = document.querySelector(`.chart-panel.${group}`);
-  if (panel) {
-    const items = group === 'internal' ? INTERNAL_ITEMS : EXTERNAL_ITEMS;
-    const vals = items.map(it => num(state.draft[it.key]));
-    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    const wrap = panel.querySelector(`[data-chart="${group}"]`);
-    if (wrap) wrap.innerHTML = radarSVG(vals, group);
-    const avgEl = panel.querySelector(`[data-avg="${group}"]`);
-    if (avgEl) avgEl.textContent = avg.toFixed(1);
-    panel.querySelectorAll(`.score-btn[data-key="${key}"]`).forEach(b => {
-      const sel = Number(b.dataset.val) === val;
-      b.classList.toggle('selected', sel);
-      b.setAttribute('aria-pressed', String(sel));
-    });
-  }
-}
-
 function resizeImageFile(file, maxSide = 400, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -9180,7 +9086,7 @@ async function handleSaveStudent(e) {
       external_stage: normalizeExternalStage(d.external_stage),
       duties: dutiesOf(d)
     };
-    ALL_ITEMS.forEach(it => { payload[it.key] = Number(d[it.key]); });
+    /* 레거시 7각형 점수(14개)는 보내지 않는다 — 기존 학생은 서버가 저장된 값을 유지, 신규는 기본값으로 저장 */
     const res = await Api.saveStudent(state.token, payload);
     const saved = { ...res.student };
     let photoError = null;
@@ -9590,14 +9496,14 @@ function renderAdminPlacement() {
         <input type="radio" id="placement-mode-promote" name="placement-mode" value="promote" data-testid="placement-mode-promote" ${!isTransfer ? 'checked' : ''}>
         <span>
           <b>새 학년 진급 <small>이전 학년 아카이브 후 새 학년 시작</small></b>
-          <small>직전 학년·부서, 내·외적 14개 점수, 출결 요약을 <code>archives</code>에 보관하고 기존 출결은 이전 학년 기록으로 분리(archived)해 새 학년 출석률·사유 계수를 0부터 새로 시작합니다.</small>
+          <small>직전 학년·부서, 출결 요약을 <code>archives</code>에 보관하고 기존 출결은 이전 학년 기록으로 분리(archived)해 새 학년 출석률·사유 계수를 0부터 새로 시작합니다.</small>
         </span>
       </label>
       <label class="placement-mode-card ${isTransfer ? 'active' : ''}" for="placement-mode-transfer">
         <input type="radio" id="placement-mode-transfer" name="placement-mode" value="transfer" data-testid="placement-mode-transfer" ${isTransfer ? 'checked' : ''}>
         <span>
           <b>학기 중 이동 <small>지정 날짜 기준 데이터 보존</small></b>
-          <small>적용 기준일 <b>이전</b> 출결은 원래 학년·부서 그대로 보존하고, 기준일 <b>이후</b> 출결과 앞으로의 기록만 새 학년·부서로 반영합니다. 점수는 유지되고 이동 이력 1건이 기록됩니다.</small>
+          <small>적용 기준일 <b>이전</b> 출결은 원래 학년·부서 그대로 보존하고, 기준일 <b>이후</b> 출결과 앞으로의 기록만 새 학년·부서로 반영합니다. 기존 기록은 유지되고 이동 이력 1건이 기록됩니다.</small>
         </span>
       </label>
     </div>
@@ -9658,14 +9564,14 @@ function renderAdminPlacement() {
           <input type="checkbox" id="placement-archive-records" data-testid="placement-archive-records" ${archiveOn ? 'checked' : ''}>
           <span>
             <b>이전 학년 기록 아카이브 후 새 학년으로 시작 <em class="placement-auto-chip" id="placement-archive-hint" data-testid="placement-archive-hint">${p.archiveMode === null ? (archiveOn ? '기본 ON' : '같은 학년 내 이동 · 기본 OFF') : (archiveOn ? '직접 켬' : '직접 끔')}</em></b>
-            <small>직전 학년·부서, 내·외적 14개 점수 및 평균, 출결 요약(전체·본예배·대체·영상·결석, 출석률, 사유 7종 계수, 최근 내역)을 <code>archives</code>에 보관하고 기존 출결은 <code>archived</code>로 분리합니다. 학년이 바뀌면 기본 ON, 같은 학년 내 부서 이동이면 필요할 때만 켜세요.</small>
+            <small>직전 학년·부서, 출결 요약(전체·본예배·대체·영상·결석, 출석률, 사유 7종 계수, 최근 내역)을 <code>archives</code>에 보관하고 기존 출결은 <code>archived</code>로 분리합니다. 학년이 바뀌면 기본 ON, 같은 학년 내 부서 이동이면 필요할 때만 켜세요.</small>
           </span>
         </label>
         <label class="placement-check-card ${archiveOn ? '' : 'disabled'}" for="placement-reset-scores">
           <input type="checkbox" id="placement-reset-scores" data-testid="placement-reset-scores" ${p.resetScores !== false ? 'checked' : ''} ${archiveOn ? '' : 'disabled'}>
           <span>
-            <b>새 학년 내·외적 점수 초기화 (14개 항목 기본 ${ARCHIVE_SCORE_RESET}점)</b>
-            <small>아카이브에 이전 점수를 보관한 뒤 현재 점수를 ${ARCHIVE_SCORE_RESET}점으로 새로 시작합니다. 끄면 점수를 그대로 유지합니다.</small>
+            <b>이전 7각형 점수 값 초기화 (시트 호환용 · 기본 ${ARCHIVE_SCORE_RESET}점)</b>
+            <small>화면에는 이제 외적단계(A~G)·내적단계(0~8단계)만 표시합니다. 레거시 시트에 남아 있는 이전 점수 값을 ${ARCHIVE_SCORE_RESET}점으로 되돌립니다.</small>
           </span>
         </label>
         <label class="placement-check-card ${archiveOn ? 'disabled' : ''}" for="placement-sync-attendance">
@@ -9685,7 +9591,7 @@ function renderAdminPlacement() {
       </div>
 
       <div class="placement-mode-options" data-testid="placement-transfer-options" ${isTransfer ? '' : 'hidden'}>
-        <p class="placement-transfer-note">${icon('info', 13)} <span>기준일 <b>이전</b> 출결은 원래 학년·부서로 그대로 보존되어 이전 부서·학년 통계가 유지되고, 기준일 <b>이후</b> 출결과 앞으로 새로 기록하는 출결만 새 학년·부서로 반영됩니다. 점수는 유지되며 <code>archives</code>에 <code>type: 'transfer'</code> 이력이 1건 남습니다.</span></p>
+        <p class="placement-transfer-note">${icon('info', 13)} <span>기준일 <b>이전</b> 출결은 원래 학년·부서로 그대로 보존되어 이전 부서·학년 통계가 유지되고, 기준일 <b>이후</b> 출결과 앞으로 새로 기록하는 출결만 새 학년·부서로 반영됩니다. 기존 기록은 유지되며 <code>archives</code>에 <code>type: 'transfer'</code> 이력이 1건 남습니다.</span></p>
       </div>
 
       <div class="placement-actions">
@@ -9812,7 +9718,7 @@ function handlePlacementApply() {
   let body, message;
   if (isTransfer) {
     body = { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false, keepDuties: false };
-    message = `적용 기준일(${p.effectiveDate}) 기준으로 선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 학기 중 이동할까요? 기준일 이전 출결은 원래 학년·부서 그대로 보존되고, 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.`;
+    message = `적용 기준일(${p.effectiveDate}) 기준으로 선택한 ${ids.length}명(${names.join(', ')})의 소속을 ${changeTxt}(으)로 학기 중 이동할까요? 기준일 이전 출결은 원래 학년·부서 그대로 보존되고, 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 기존 기록은 유지되며 이동 이력이 1건 기록됩니다.`;
   } else {
     body = { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores: resetScores, syncAttendance: sync, keepDuties: keepDuties };
     const tail = archiveOn
@@ -9863,7 +9769,7 @@ function handlePlacementSchedule() {
     ? { studentIds: ids, targetGrade, targetDepartment, mode: 'transfer', effectiveDate: p.effectiveDate, archiveRecords: false, resetScores: false, syncAttendance: false, keepDuties: false }
     : { studentIds: ids, targetGrade, targetDepartment, mode: 'promote', archiveRecords: archiveOn, resetScores, syncAttendance: sync, keepDuties };
   const tail = isTransfer
-    ? '기준일 이전 출결은 원래 학년·부서로 보존되고 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 점수는 유지되며 이동 이력이 1건 기록됩니다.'
+    ? '기준일 이전 출결은 원래 학년·부서로 보존되고 기준일 이후 출결과 새 기록만 새 소속으로 반영됩니다. 기존 기록은 유지되며 이동 이력이 1건 기록됩니다.'
     : (archiveOn ? '예정일에 이전 학년 기록을 아카이브하고 새 학년으로 시작합니다.' : '예정일에 최신 소속만 변경합니다.');
   confirmAction('📅 배치 예약 등록',
     `${p.effectiveDate} 예정으로 선택한 ${ids.length}명(${names.join(', ')})의 ${changeTxt} 배치를 예약할까요? ${tail} 예정일이 되면 접속할 때 자동 실행됩니다.`,
@@ -13074,7 +12980,6 @@ document.addEventListener('click', (e) => {
       case 'edit-student': startEdit(); break;
       case 'cancel-edit': e.preventDefault(); cancelEdit(); break;
       case 'ask-delete-student': askDeleteStudent(); break;
-      case 'set-score': onScoreClick(el); break;
       case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; state.listPage = 1; render(); break;
       case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
       case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name, grade: el.dataset.grade || '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;

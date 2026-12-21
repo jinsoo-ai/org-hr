@@ -1917,9 +1917,18 @@ function apiSaveStudent_(body) {
   if (!deptAllowedForGrade_(config, data.grade, data.department, existing)) fail_('bad_request', '등록되지 않은 부서입니다: ' + data.department);
   if (data.birthdate && !isValidYmd_(data.birthdate)) fail_('bad_request', '생년월일은 YYYY-MM-DD 형식의 올바른 날짜로 입력해 주세요.');
 
+  /* 레거시 7각형 점수 14열 — 시트 열 호환을 위해 유지한다.
+   * 새 UI(외적단계·내적단계)는 점수를 보내지 않으므로, 입력이 없으면 수정 시 기존 값 유지 · 신규는 기본값(3)으로 저장한다.
+   * 값이 들어오면 기존처럼 1~5 정수인지 검증한다. */
   for (var k = 0; k < SCORE_KEYS.length; k++) {
     var key = SCORE_KEYS[k];
-    var v = Number(input[key]);
+    var rawScore = input[key];
+    if (rawScore === undefined || rawScore === null || rawScore === '') {
+      var keptScore = existing ? Number(existing[key]) : NaN;
+      data[key] = (isFinite(keptScore) && keptScore >= 1 && keptScore <= 5) ? Math.round(keptScore) : SCORE_RESET_DEFAULT;
+      continue;
+    }
+    var v = Number(rawScore);
     if (!isFinite(v) || Math.floor(v) !== v || v < 1 || v > 5) fail_('bad_request', '내적·외적 점수는 1~5 사이의 정수여야 합니다.');
     data[key] = v;
   }
