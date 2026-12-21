@@ -8572,12 +8572,14 @@ function renderStudentCards(list) {
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
         <span class="student-card-id">
-          <b>${esc(s.name)}</b>
+          <span class="student-name-row">
+            <b>${esc(s.name)}</b>
+            ${duties.length ? `<span class="duty-badges student-card-duties" data-testid="student-duty-badges-${escAttr(s.id)}">${dutyBadgesHTML(duties, `student-duty-${s.id}`)}</span>` : ''}
+          </span>
           <span class="mini-badges"><span class="badge badge-grade">${esc(s.grade)}</span><span class="badge badge-dept">${esc(s.department)}</span></span>
         </span>
         ${icon('chevron', 18, 'chev')}
       </span>
-      ${duties.length ? `<span class="duty-badges student-card-duties" data-testid="student-duty-badges-${escAttr(s.id)}">${dutyBadgesHTML(duties, `student-duty-${s.id}`)}</span>` : ''}
       <span class="student-card-meta">
         <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
       </span>
@@ -8831,12 +8833,11 @@ function renderProfileView() {
         <div class="profile-title">
           <div class="profile-name-row">
             <h1 data-testid="profile-name">${esc(student.name)}</h1>
-            <span class="badge badge-grade">${esc(student.grade)}</span>
-            <span class="badge badge-dept">${esc(student.department)}</span>
+            ${dutiesOf(student).length ? `<span class="profile-duty-row duty-badges" data-testid="profile-duties">${dutyBadgesHTML(dutiesOf(student), `profile-duty-${student.id}`)}</span>` : ''}
           </div>
+          <div class="profile-meta-row"><span class="badge badge-grade">${esc(student.grade)}</span><span class="badge badge-dept">${esc(student.department)}</span></div>
           <div class="profile-stage-badge-row" data-testid="profile-stage-badges">${profileStageBadgesHTML(student)}</div>
           <p class="profile-sub">${esc(student.club || '동아리 없음')}</p>
-          ${dutiesOf(student).length ? `<div class="profile-duty-row duty-badges" data-testid="profile-duties">${dutyBadgesHTML(dutiesOf(student), `profile-duty-${student.id}`)}</div>` : ''}
         </div>
       </div>
       <dl class="profile-info-grid">
