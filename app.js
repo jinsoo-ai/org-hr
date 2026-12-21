@@ -65,7 +65,7 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 5;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명) */
+const DEMO_SEED_VERSION = 6;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 · 카드 단계 태그 간소화) */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
@@ -4365,8 +4365,8 @@ function externalStageTitle(code) {
   const def = externalStageDef(code);
   return def ? `${def.code} · ${def.label}` : '';
 }
-/* S01~S12 대표 학생의 외적 단계 (내적 단계·출석과 어울리게 기본 배정) */
-const DEMO_BASE_EXTERNAL_STAGES = { S01: 'B', S02: 'D-1', S03: 'D-2', S04: 'C', S05: 'A', S06: 'E', S07: 'C', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };
+/* S01~S12 대표 학생의 외적 단계 — 사명자(사명 1개 이상: S01·S03·S05·S07)는 모두 A */
+const DEMO_BASE_EXTERNAL_STAGES = { S01: 'A', S02: 'D-1', S03: 'A', S04: 'C', S05: 'A', S06: 'E', S07: 'A', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };
 /* 생성 학생: 내적 목표 단계(target)에 따라 자연스러운 외적 단계 풀에서 고른다. */
 const DEMO_EXT_STAGE_POOL = {
   6: ['A'], 5: ['A', 'B'], 4: ['B', 'C'], 3: ['C', 'B'],
@@ -4568,7 +4568,11 @@ function buildDemoSeedData() {
     if (s.can_manage_rooms === undefined) s.can_manage_rooms = isAdminRole(s.role, d.role_defs);
     if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
   });
-  (d.students || []).forEach(s => { if (!s.external_stage) s.external_stage = DEMO_BASE_EXTERNAL_STAGES[s.id] || ''; });
+  (d.students || []).forEach(s => {
+    if (!s.external_stage) s.external_stage = DEMO_BASE_EXTERNAL_STAGES[s.id] || '';
+    /* 사명자(사명 1개 이상)는 외적 단계 A로 일치시킨다 */
+    if (normalizeDutyList(s.duties || []).length) s.external_stage = 'A';
+  });
   return expandDemoSeed(d);
 }
 
@@ -8566,7 +8570,6 @@ function renderStudentCards(list) {
   return list.map(s => {
     const duties = dutiesOf(s);
     const ext = externalStageOf(s);
-    const extDef = externalStageDef(ext);
     const intStage = stageMonthStatus(s.id, todayMonth()).stage;
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
@@ -8584,8 +8587,8 @@ function renderStudentCards(list) {
         <span>${icon('club', 14)} ${esc(s.club || '동아리 없음')}</span>
       </span>
       <span class="student-card-bottom student-card-stages" data-testid="student-card-stages-${escAttr(s.id)}">
-        <span class="student-stage-pill ext ${ext ? '' : 'unset'}" data-testid="student-card-ext-${escAttr(s.id)}" data-stage="${escAttr(ext)}" title="${escAttr(ext ? externalStageTitle(ext) : '외적 단계 미설정')}">외적단계 <b>${esc(ext || '미설정')}</b>${extDef ? ` <small>(${esc(extDef.label)})</small>` : ''}</span>
-        <span class="student-stage-pill int" data-testid="student-card-int-${escAttr(s.id)}" data-stage="${intStage === null ? '' : escAttr(String(intStage))}">내적단계 <b>${intStage === null ? '미측정' : `${esc(String(intStage))}단계`}</b></span>
+        <span class="student-stage-pill ext ${ext ? '' : 'unset'}" data-testid="student-card-ext-${escAttr(s.id)}" data-stage="${escAttr(ext)}" title="${escAttr(ext ? externalStageTitle(ext) : '외적 단계 미설정')}">외적 <b>${esc(ext || '-')}</b></span>
+        <span class="student-stage-pill int ${intStage === null ? 'unset' : ''}" data-testid="student-card-int-${escAttr(s.id)}" data-stage="${intStage === null ? '' : escAttr(String(intStage))}" title="${escAttr(intStage === null ? '내적 단계 미측정' : `내적 ${intStage}단계`)}">내적 <b>${intStage === null ? '-' : esc(String(intStage))}</b></span>
       </span>
     </button>`;
   }).join('');
@@ -8968,15 +8971,26 @@ function renderDutyEditSection(draft) {
       <button type="button" class="btn btn-outline btn-sm" data-action="duty-custom-add" data-testid="edit-duty-add">${icon('plus', 14)} 사명 추가</button>
     </div>
     <small class="field-hint">저장된 뒤 사명이 바뀌면 이전 사명이 학년·부서·연도와 함께 <b>📜 사명 이력</b>에 자동 보관됩니다.</small>
+    <small class="field-hint duty-ext-auto-hint" data-testid="duty-ext-auto-hint">사명을 부여하면 외적 단계는 <b>A(사명자)</b>로 자동 선택됩니다.</small>
   </section>`;
+}
+/* 사명자는 외적 A 단계 — 사명을 새로 추가하면 외적 단계를 A로 맞춘다 (이후 A~G 버튼으로 언제든 변경 가능) */
+function syncExternalStageForDuties(draft) {
+  if (!draft) return false;
+  if (!dutiesOf(draft).length) return false;
+  if (externalStageOf(draft) === 'A') return false;
+  draft.external_stage = 'A';
+  return true;
 }
 function handleDutyToggle(duty) {
   if (!state.draft || !duty) return;
   collectDraftFromForm();
   const list = dutiesOf(state.draft).slice();
   const idx = list.indexOf(duty);
-  if (idx >= 0) list.splice(idx, 1); else if (list.length < 20) list.push(duty);
+  let added = false;
+  if (idx >= 0) list.splice(idx, 1); else if (list.length < 20) { list.push(duty); added = true; }
   state.draft.duties = list;
+  if (added) syncExternalStageForDuties(state.draft);
   render();
 }
 function handleDutyCustomAdd() {
@@ -8991,6 +9005,7 @@ function handleDutyCustomAdd() {
   if (list.length >= 20) { toast('사명은 20개까지 입력할 수 있습니다.', 'error'); return; }
   list.push(val);
   state.draft.duties = list;
+  syncExternalStageForDuties(state.draft);
   render();
   const next = document.getElementById('f-duty-custom');
   if (next) { try { next.focus(); } catch (e) {} }
@@ -12056,7 +12071,7 @@ function renderExternalStageEditSection(draft) {
   return `<section class="ext-stage-edit-section" data-testid="ext-stage-edit-section">
     <header class="ext-stage-edit-head">
       <h2>🌱 외적 부분 — 외적 단계 (A~G) <span class="count-badge" data-testid="ext-stage-selected">${esc(ext || '미설정')}</span></h2>
-      <p class="field-hint">학생의 현재 외적 단계를 선택하세요. 선택한 단계의 활동기준 · 만남/말씀데이트 기준 · 분기 평가 · 목표를 함께 보여 줍니다. (D는 D-1 주일 / D-2 월,화)</p>
+      <p class="field-hint">학생의 현재 외적 단계를 선택하세요. 선택한 단계의 활동기준 · 만남/말씀데이트 기준 · 분기 평가 · 목표를 함께 보여 줍니다. (D는 D-1 주일 / D-2 월,화 · 사명을 부여하면 A 사명자로 자동 선택)</p>
     </header>
     <div class="ext-stage-picker" data-testid="ext-stage-picker">
       ${EXTERNAL_STAGE_DEFS.map(btn).join('')}

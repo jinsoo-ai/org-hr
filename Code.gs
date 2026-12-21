@@ -1170,7 +1170,7 @@ function readStaff_() {
 
 /* 외적 단계(A~G · D는 D-1 주일 / D-2 월,화) 정리 */
 var EXTERNAL_STAGE_CODES_ = ['A', 'B', 'C', 'D-1', 'D-2', 'E', 'F', 'G'];
-var DEMO_STUDENT_EXTERNAL_STAGES_ = { S01: 'B', S02: 'D-1', S03: 'D-2', S04: 'C', S05: 'A', S06: 'E', S07: 'C', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };
+var DEMO_STUDENT_EXTERNAL_STAGES_ = { S01: 'A', S02: 'D-1', S03: 'A', S04: 'C', S05: 'A', S06: 'E', S07: 'A', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };   /* 사명자(S01·S03·S05·S07)는 모두 A */
 function normalizeExternalStage_(v) {
   var s = String(v === null || v === undefined ? '' : v).trim().toUpperCase().replace(/\s+/g, '');
   if (!s) return '';
@@ -1888,6 +1888,8 @@ function apiSaveStudent_(body) {
   } else {
     data.duties = existing ? normalizeDutyList_(existing.duties || []) : [];
   }
+  /* 사명자는 외적 A — 새 학생이 사명만 받고 외적 단계를 보내지 않은 경우 A로 둔다 (명시적으로 고른 다른 단계는 그대로 존중) */
+  if (!existing && data.duties.length && !extRaw) data.external_stage = 'A';
   /* 주교사는 자기 학년, 교사는 자기 학년+부서(학년 미배정 레거시는 부서), 동아리 담당 교사는 같은 동아리 학생만 저장 가능 */
   if (isLeadRole_(me.role)) {
     if (!data.grade) data.grade = me.grade;
