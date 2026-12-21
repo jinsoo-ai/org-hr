@@ -5030,7 +5030,26 @@ function duesYearSummaryFor(students, dues, month) {
     monthPaid: monthStats.paidCount, monthTarget, monthExempt: monthStats.exemptCount
   };
 }
-function validateDuesInput(input, students) {
+/* 학생 1명 누적 납부율 — 서비스 시작 월(2026-12)부터 기준 월까지 중 면제를 제외한 대상 월 대비 완납 월 비율.
+   대상 월이 없으면(전부 면제 등) rate는 null. 수납액은 완납 월의 amount 합계. */
+function duesStudentSummaryFor(student, dues, month) {
+  const ymTo = isValidMonth(month) ? month : duesDefaultMonth();
+  const targetMonths = [];
+  for (let ym = DUES_START_MONTH; ym <= ymTo; ym = shiftMonth(ym, 1)) targetMonths.push(ym);
+  let paidCount = 0, targetCount = 0, exemptCount = 0, collected = 0;
+  targetMonths.forEach(ym => {
+    const r = duesRecordFor(student.id, ym, dues);
+    const st = r ? r.status : '미납';
+    if (st === '면제') { exemptCount++; return; }
+    targetCount++;
+    if (st === '완납') { paidCount++; collected += Number(r.amount) || 0; }
+  });
+  return {
+    months: targetMonths.length, targetCount, paidCount, exemptCount, collected,
+    rate: targetCount > 0 ? Math.round((paidCount / targetCount) * 100) : null
+  };
+}
+function validateDuesInput(input, students) { 
   const sid = String((input && input.student_id) || '').trim();
   const student = (students || []).find(s => s.id === sid);
   if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
@@ -10413,13 +10432,15 @@ function renderStudentDuesSection(student) {
   const curMonth = duesDefaultMonth();
   const cur = duesRecordFor(student.id, curMonth);
   const curStatus = cur ? cur.status : '미납';
-  const badge = cur ? `${curStatus}${cur.amount ? ' · ' + fmtWon(cur.amount) : ''}` : curStatus;
+  const sum = duesStudentSummaryFor(student, state.dues, curMonth);
+  const rateText = sum.rate === null ? '-' : `${sum.rate}%`;
+  const badge = `${cur ? `${curStatus}${cur.amount ? ' · ' + fmtWon(cur.amount) : ''}` : curStatus} · 납부율 ${rateText}`;
   return profileAccSectionHtml(student.id, 'dues', {
     sectionClass: 'dues-profile-section',
     sectionTestid: 'student-dues',
     titleHtml: `${icon('wallet', 17)} 회비 납부 내역`,
     badge,
-    bodyHtml: `<p class="profile-acc-desc">월 회비 ${fmtWon(DUES_DEFAULT_AMOUNT)} · ${esc(monthLabel(curMonth))} ${esc(curStatus)} · ${esc(student.name)}</p>
+    bodyHtml: `<p class="profile-acc-desc">월 회비 ${fmtWon(DUES_DEFAULT_AMOUNT)} · ${esc(monthLabel(curMonth))} ${esc(curStatus)} · ${esc(student.name)}<br><span class="dues-profile-rate" data-testid="student-dues-rate-summary">총 <b>${sum.paidCount}회</b> 완납 / ${sum.targetCount}개월 대상 · 납부율 <b>${esc(rateText)}</b> · 누적 <b>${fmtWon(sum.collected)}</b></span></p>
     ${recs.length ? `<ul class="dues-profile-list">${recs.map(r => `
       <li class="dues-profile-row" data-testid="student-dues-row-${escAttr(r.month)}">
         <span class="dues-profile-month">${esc(monthLabel(r.month))}</span>
@@ -10458,12 +10479,12 @@ function renderDuesView() {
   const duesYearBar = `
     <section class="dues-year-bar" data-testid="dues-year-bar" aria-label="${escAttr(yearSummary.year)}년 기준 회비 요약">
       <div class="dues-year-bar-row">
-        <span class="dues-year-chip" data-testid="dues-year-label">${esc(yearSummary.year)}년 기준</span>
-        <span class="dues-year-group">
+        <span class="dues-year-head">
+          <span class="dues-year-chip" data-testid="dues-year-label">${esc(yearSummary.year)}년 기준</span>
           <span class="dues-year-item total" data-testid="dues-year-total">총액 <b>${fmtWon(yearSummary.total)}</b></span>
-          <span class="dues-year-item rate" data-testid="dues-year-rate" title="연간 대상 ${yearSummary.targetSlots}명·월 중 완납 ${yearSummary.paidSlots}명·월 (면제 제외)">연 납부율 <b>${yearSummary.rate}%</b></span>
         </span>
-        <span class="dues-year-group month-group">
+        <span class="dues-year-rates">
+          <span class="dues-year-item rate" data-testid="dues-year-rate" title="연간 대상 ${yearSummary.targetSlots}명·월 중 완납 ${yearSummary.paidSlots}명·월 (면제 제외)">연 납부율 <b>${yearSummary.rate}%</b></span>
           <span class="dues-year-sep" aria-hidden="true">/</span>
           <span class="dues-year-item month" data-testid="dues-month-rate">${monthNum}월 납부율 <b>${yearSummary.monthRate}%</b> <small>(${yearSummary.monthPaid}/${yearSummary.monthTarget}명)</small></span>
         </span>

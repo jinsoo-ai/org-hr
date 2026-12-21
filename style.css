@@ -1104,9 +1104,10 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 .dues-month-field label{font-size:11.5px}
 .dues-month-label{font-size:14px;font-weight:800;margin-left:4px}
 .dues-year-bar{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:7px 12px 8px;box-shadow:var(--shadow-sm)}
-.dues-year-bar-row{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;font-size:12px;line-height:1.25;color:var(--muted);min-width:0}
+.dues-year-bar-row{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;font-size:12px;line-height:1.25;color:var(--muted);min-width:0}
 .dues-year-chip{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:800;white-space:nowrap}
-.dues-year-group{display:inline-flex;align-items:center;gap:4px 10px;flex-wrap:wrap;min-width:0}
+.dues-year-head,.dues-year-rates{display:inline-flex;align-items:center;gap:4px 8px;flex-wrap:nowrap;white-space:nowrap;min-width:0}
+.dues-year-rates{flex-wrap:nowrap}
 .dues-year-item{white-space:nowrap}
 .dues-year-item b{font-weight:800;font-size:12.5px;color:var(--ink)}
 .dues-year-item.total b{color:#1d4ed8}
@@ -1160,6 +1161,8 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 .dues-badge.dues-paid{background:#dcfce7;color:#15803d}
 .dues-badge.dues-unpaid{background:#fef3c7;color:#b45309}
 .dues-badge.dues-exempt{background:#e2e8f0;color:#475569}
+.dues-profile-rate{display:inline-block;margin-top:2px;font-weight:700;color:var(--ink-2)}
+.dues-profile-rate b{color:#1d4ed8}
 .dues-profile-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .dues-profile-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface-soft);border:1px solid var(--line);border-radius:11px;padding:8px 11px;font-size:12.5px}
 .dues-profile-month{font-weight:800;min-width:88px}
@@ -1412,7 +1415,7 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
 
 @media (max-width:980px){
   .dues-year-bar{padding:6px 10px 7px}
-  .dues-year-bar-row{font-size:11.5px;gap:3px 7px}
+  .dues-year-bar-row{font-size:11.5px;gap:3px 10px}
   .dues-year-item b{font-size:12px}
   .dues-summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dues-breakdown-grid,.cal-report-grids{grid-template-columns:1fr}
