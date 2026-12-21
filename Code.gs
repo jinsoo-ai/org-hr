@@ -51,7 +51,7 @@ var STUDENT_HEADERS = [
   'id', 'name', 'grade', 'department', 'birthdate', 'club', 'photo_url',
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time',
-  'updated_at', 'duties', 'duty_history'
+  'updated_at', 'duties', 'duty_history', 'external_stage'
 ];
 var ATTENDANCE_HEADERS = [
   'id', 'date', 'service_type', 'student_id', 'student_name', 'grade', 'department',
@@ -76,7 +76,8 @@ var DUES_HEADERS = ['id', 'student_id', 'month', 'amount', 'status', 'paid_date'
 /* teacher_calendar: 교사 일정 · 진행 활동 기록 (예정/완료) */
 var CALENDAR_HEADERS = [
   'id', 'teacher_id', 'teacher_name', 'date', 'start_time', 'end_time', 'type', 'title',
-  'student_ids', 'student_names', 'memo', 'status', 'activity', 'completed_at', 'updated_by', 'updated_at', 'is_shared'
+  'student_ids', 'student_names', 'memo', 'status', 'activity', 'completed_at', 'updated_by', 'updated_at', 'is_shared',
+  'word_date_report'
 ];
 /* rooms: 룸 목록 */
 var ROOM_HEADERS = ['id', 'name', 'capacity', 'location', 'memo', 'active', 'sort', 'updated_at'];
@@ -187,7 +188,7 @@ var SCORE_KEYS = [
   'in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd',
   'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'
 ];
-var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime', 'duties', 'duty_history'];
+var TEXT_COLUMNS = ['checked_items_json', 'birthdate', 'pin', 'updated_at', 'date', 'effective_date', 'archived_at', 'attendance_from', 'attendance_to', 'created_at', 'executed_at', 'month', 'paid_date', 'start_time', 'end_time', 'completed_at', 'reviewed_at', 'desired_datetime', 'duties', 'duty_history', 'word_date_report'];
 /* 기본 직책 정의 — config_org 시트의 type='role_defs' 행(JSON)에 저장·편집되며,
  * 시트에 role_defs가 없으면 이 기본값으로 안전하게 폴백한다.
  * { id, name, tier, style, is_admin, is_club_teacher } — tier 1 부장 / 2 총무·서무 / 3 과장 / 4 주교사 / 5 교사(동아리 교사 포함) */
@@ -534,7 +535,13 @@ function setupDemoSheets() {
   __ROLE_DEFS_CACHE = null;
   writeSheet_(ss, SHEET_CONFIG, CONFIG_HEADERS, buildConfigRows_());
   writeSheet_(ss, SHEET_STAFF, STAFF_HEADERS, DEMO_STAFF);
-  writeSheet_(ss, SHEET_STUDENTS, STUDENT_HEADERS, DEMO_STUDENTS);
+  var demoStudentsWithExt = DEMO_STUDENTS.map(function (r) {
+    var a = r.slice();
+    while (a.length < STUDENT_HEADERS.length - 1) a.push('');
+    a.push(DEMO_STUDENT_EXTERNAL_STAGES_[r[0]] || '');
+    return a;
+  });
+  writeSheet_(ss, SHEET_STUDENTS, STUDENT_HEADERS, demoStudentsWithExt);
   writeSheet_(ss, SHEET_ATTENDANCE, ATTENDANCE_HEADERS, DEMO_ATTENDANCE);
   writeSheet_(ss, SHEET_ARCHIVES, ARCHIVE_HEADERS, DEMO_ARCHIVES);
   writeSheet_(ss, SHEET_SCHEDULED, SCHEDULE_HEADERS, DEMO_SCHEDULED);
@@ -1161,6 +1168,16 @@ function readStaff_() {
   return out;
 }
 
+/* 외적 단계(A~G · D는 D-1 주일 / D-2 월,화) 정리 */
+var EXTERNAL_STAGE_CODES_ = ['A', 'B', 'C', 'D-1', 'D-2', 'E', 'F', 'G'];
+var DEMO_STUDENT_EXTERNAL_STAGES_ = { S01: 'B', S02: 'D-1', S03: 'D-2', S04: 'C', S05: 'A', S06: 'E', S07: 'C', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };
+function normalizeExternalStage_(v) {
+  var s = String(v === null || v === undefined ? '' : v).trim().toUpperCase().replace(/\s+/g, '');
+  if (!s) return '';
+  if (s === 'D1' || s === 'D-1' || s === 'D(주일)' || s === 'D주일') return 'D-1';
+  if (s === 'D2' || s === 'D-2' || s === 'D(월,화)' || s === 'D(월화)') return 'D-2';
+  return EXTERNAL_STAGE_CODES_.indexOf(s) >= 0 ? s : '';
+}
 function normalizeStudentRow_(o) {
   var s = {
     _row: o._row,
@@ -1171,6 +1188,7 @@ function normalizeStudentRow_(o) {
     birthdate: cellText_(o.birthdate),
     club: String(o.club || '').trim(),
     photo_url: String(o.photo_url || '').trim(),
+    external_stage: normalizeExternalStage_(o.external_stage),
     updated_at: dateTimeText_(o.updated_at),
     duties: normalizeDutyList_(parseJson_(o.duties, [])),
     duty_history: normalizeDutyHistory_(parseJson_(o.duty_history, []))
@@ -1458,6 +1476,7 @@ function publicStudent_(s) {
   var out = {
     id: s.id, name: s.name, grade: s.grade, department: s.department,
     birthdate: s.birthdate || '', club: s.club || '',
+    external_stage: normalizeExternalStage_(s.external_stage),
     photo_url: s.photo_url || '', updated_at: s.updated_at || '',
     duties: normalizeDutyList_(s.duties || []),
     duty_history: normalizeDutyHistory_(s.duty_history || [])
@@ -1553,7 +1572,8 @@ function readCalendar_() {
       completed_at: dateTimeText_(o.completed_at),
       updated_by: String(o.updated_by || '').trim(),
       updated_at: dateTimeText_(o.updated_at),
-      is_shared: toBool_(o.is_shared)
+      is_shared: toBool_(o.is_shared),
+      word_date_report: String(o.word_date_report || '').trim()
     };
     if (ev.id || ev.teacher_id || ev.date) out.push(ev);
   });
@@ -1567,7 +1587,8 @@ function publicCalendar_(ev) {
     student_ids: ev.student_ids || [], student_names: ev.student_names || [],
     memo: ev.memo || '', status: ev.status, activity: ev.activity || '',
     completed_at: ev.completed_at || '', updated_by: ev.updated_by || '', updated_at: ev.updated_at || '',
-    is_shared: ev.is_shared === true
+    is_shared: ev.is_shared === true,
+    word_date_report: wordDateSerialize_(ev.word_date_report) || ''
   };
 }
 /* 일정 조회 범위
@@ -1850,6 +1871,11 @@ function apiSaveStudent_(body) {
     birthdate: String(input.birthdate || '').trim(),
     club: String(input.club || '').trim()
   };
+  /* 외적 단계(A~G · D-1/D-2) — 입력 없으면 기존 값 유지 (레거시 클라이언트 호환) */
+  var extRaw = input.external_stage !== undefined && input.external_stage !== null ? String(input.external_stage).trim() : (existing ? String(existing.external_stage || '') : '');
+  var extStage = normalizeExternalStage_(extRaw);
+  if (extRaw && !extStage) fail_('bad_request', '외적 단계는 A~G(D-1·D-2 포함) 중 하나여야 합니다.');
+  data.external_stage = extStage;
   /* 학생 사명(직분·역할) — 배열 또는 JSON 문자열 */
   if (input.duties !== undefined && input.duties !== null) {
     var rawDuties = typeof input.duties === 'string' ? parseJson_(input.duties, []) : input.duties;
@@ -1906,7 +1932,7 @@ function apiSaveStudent_(body) {
   }
   data.duties = JSON.stringify(normalizeDutyList_(data.duties));
   data.duty_history = JSON.stringify(hist);
-  try { ensureColumn_(SHEET_STUDENTS, 'duties'); ensureColumn_(SHEET_STUDENTS, 'duty_history'); } catch (e) {}
+  try { ensureColumn_(SHEET_STUDENTS, 'duties'); ensureColumn_(SHEET_STUDENTS, 'duty_history'); ensureColumn_(SHEET_STUDENTS, 'external_stage'); } catch (e) {}
   if (existing) {
     data.id = existing.id;
     data.photo_url = existing.photo_url;
@@ -3124,6 +3150,72 @@ function apiSaveDues_(body) {
 /* =========================================================
  *  6-3. 교사 캘린더 · 활동 기록 (학생 프로필 활동 이력 자동 저장)
  * ========================================================= */
+/* 말씀데이트 작성 양식(word_date_report JSON) 정규화 — app.js normalizeWordDateReport와 동일 규칙 */
+var WORD_DATE_UNDERSTANDING_ = ['상', '중', '하'];
+function wordDateText_(v, max) {
+  var s = String(v === null || v === undefined ? '' : v).trim();
+  return s.length > max ? s.slice(0, max) : s;
+}
+function wordDateNormalize_(raw) {
+  var obj = raw;
+  if (typeof obj === 'string') {
+    var s = obj.trim();
+    if (!s) return null;
+    try { obj = JSON.parse(s); } catch (e) { return null; }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  var roundNum = Number(obj.round);
+  var round = isFinite(roundNum) && roundNum >= 1 ? Math.min(999, Math.floor(roundNum)) : 0;
+  var stageNum = Number(obj.stage);
+  var stage = isFinite(stageNum) && stageNum >= 0 && stageNum <= 8 ? Math.floor(stageNum) : 0;
+  var stageItems = [];
+  if (Array.isArray(obj.stage_items)) {
+    obj.stage_items.slice(0, 20).forEach(function (x) {
+      if (x && typeof x === 'object') stageItems.push({ id: wordDateText_(x.id, 12), text: wordDateText_(x.text, 300), checked: x.checked === true || x.checked === 'true' });
+    });
+  }
+  var titles = [];
+  if (Array.isArray(obj.titles)) {
+    obj.titles.slice(0, 80).forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      var r = Number(x.round);
+      var t = wordDateText_(x.title, 160);
+      if (t) titles.push({ round: isFinite(r) && r >= 1 ? Math.min(999, Math.floor(r)) : 0, title: t });
+    });
+  }
+  var goals = [];
+  if (Array.isArray(obj.goals)) {
+    obj.goals.slice(0, 30).forEach(function (x) {
+      if (x && typeof x === 'object') goals.push({ text: wordDateText_(x.text, 300), done: x.done === true || x.done === 'true' });
+    });
+  }
+  var understanding = String(obj.understanding || '').trim();
+  if (WORD_DATE_UNDERSTANDING_.indexOf(understanding) < 0) understanding = '';
+  var nextDate = String(obj.next_date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) nextDate = '';
+  return {
+    v: 1,
+    name: wordDateText_(obj.name, 40), place: wordDateText_(obj.place, 120), situation: wordDateText_(obj.situation, 1000),
+    round: round, stage: stage, stage_title: wordDateText_(obj.stage_title, 120), stage_items: stageItems,
+    titles: titles, goals: goals, content: wordDateText_(obj.content, 2000), understanding: understanding,
+    reaction: wordDateText_(obj.reaction, 2000), next_date: nextDate, notes: wordDateText_(obj.notes, 1000)
+  };
+}
+/* 자동 채움 필드(이름·회차·현단계 스냅샷)만 있고 교사가 작성한 내용이 없으면 양식을 저장하지 않는다. */
+function wordDateIsEmpty_(rep) {
+  if (!rep) return true;
+  var hasGoal = false, hasTitle = false;
+  (rep.goals || []).forEach(function (g) { if (String(g.text || '').trim()) hasGoal = true; });
+  (rep.titles || []).forEach(function (t) { if (String(t.title || '').trim()) hasTitle = true; });
+  return !(rep.place || rep.situation || rep.content || rep.reaction || rep.notes || rep.understanding || rep.next_date || hasGoal || hasTitle);
+}
+function wordDateSerialize_(raw) {
+  var rep = wordDateNormalize_(raw);
+  if (!rep || wordDateIsEmpty_(rep)) return '';
+  var s = JSON.stringify(rep);
+  if (s.length > 16000) fail_('bad_request', '말씀데이트 양식 내용이 너무 깁니다. 입력 내용을 줄여 주세요.');
+  return s;
+}
 function apiSaveCalendarEvent_(body) {
   var me = verifyToken_(body.token);
   var input = body.event || {};
@@ -3138,7 +3230,15 @@ function apiSaveCalendarEvent_(body) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
   var type = String(input.type || '').trim();
   if (CAL_TYPES.indexOf(type) < 0) fail_('bad_request', '일정 유형이 올바르지 않습니다.');
-  var title = String(input.title || '').trim() || type;
+  var title = String(input.title || '').trim();
+  if (!title && type === '말씀데이트' && Array.isArray(input.student_ids) && input.student_ids.length) {
+    /* 제목을 비우면 선택한 첫 학생 이름으로 말씀데이트 — 이름 */
+    var firstSid = String(input.student_ids[0] || '').trim();
+    for (var ti = 0; ti < students.length; ti++) {
+      if (students[ti].id === firstSid) { title = '말씀데이트 — ' + students[ti].name; break; }
+    }
+  }
+  if (!title) title = type;
   if (title.length > 60) fail_('bad_request', '제목은 60자 이하로 입력해 주세요.');
   var hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
   var start_time = String(input.start_time || '').trim();
@@ -3149,8 +3249,6 @@ function apiSaveCalendarEvent_(body) {
   var status = String(input.status || CAL_STATUS_PLANNED).trim();
   if (CAL_STATUSES.indexOf(status) < 0) fail_('bad_request', '진행 상태가 올바르지 않습니다.');
   var activity = String(input.activity || '').trim();
-  if (status === CAL_STATUS_DONE && !activity) fail_('bad_request', '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
-  if (activity.length > 1000) fail_('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
   var memo = String(input.memo || '').trim();
   if (memo.length > 300) fail_('bad_request', '메모는 300자 이하로 입력해 주세요.');
   /* 전체 교사 공유 일정 — 부장·총무·서무만 지정 가능. 공유 일정은 학생을 연결하지 않는다(활동 이력·만남 집계·주간보고서 분리) */
@@ -3158,6 +3256,23 @@ function apiSaveCalendarEvent_(body) {
   var isShared = canShareCalendar_(me) ? sharedReq : false;
   if (existing && existing.teacher_id === me.id && existing.is_shared === true && input.is_shared === undefined) isShared = canShareCalendar_(me);
   if (existing && existing.teacher_id !== me.id && existing.is_shared === true && input.is_shared === undefined) isShared = canShareCalendar_(me);
+  /* 말씀데이트 작성 양식 — 말씀데이트 유형에서만 저장, 공유 일정은 비움 */
+  var wordDateStr = '';
+  if (!isShared && type === '말씀데이트') {
+    if (input.word_date_report === undefined) {
+      wordDateStr = existing ? (wordDateSerialize_(existing.word_date_report) || '') : '';
+    } else {
+      wordDateStr = wordDateSerialize_(input.word_date_report) || '';
+    }
+    if (!activity && wordDateStr) {
+      try {
+        var wdObj = JSON.parse(wordDateStr);
+        if (wdObj && wdObj.content) activity = String(wdObj.content).slice(0, 1000);
+      } catch (e) {}
+    }
+  }
+  if (status === CAL_STATUS_DONE && !activity) fail_('bad_request', type === '말씀데이트' ? '진행 완료로 저장하려면 말씀데이트 “3. 내용” 또는 진행한 활동 내용을 입력해 주세요.' : '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
+  if (activity.length > 1000) fail_('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
   var studentIds = [];
   var studentNames = [];
   if (!isShared && CAL_STUDENT_TYPES.indexOf(type) >= 0 && Array.isArray(input.student_ids)) {
@@ -3175,6 +3290,7 @@ function apiSaveCalendarEvent_(body) {
   var completedAt = existing ? (existing.completed_at || '') : '';
   if (status === CAL_STATUS_DONE) { if (!completedAt) completedAt = now; } else completedAt = '';
   try { ensureColumn_(SHEET_CALENDAR, 'is_shared'); } catch (e) {}
+  try { ensureColumn_(SHEET_CALENDAR, 'word_date_report'); } catch (e) {}
   var data = {
     id: existing ? existing.id : genId_('T'),
     teacher_id: existing ? existing.teacher_id : me.id,
@@ -3182,7 +3298,7 @@ function apiSaveCalendarEvent_(body) {
     date: date, start_time: start_time, end_time: end_time, type: type, title: title,
     student_ids: studentIds.join(','), student_names: studentNames.join(','),
     memo: memo, status: status, activity: activity, completed_at: completedAt,
-    updated_by: me.name, updated_at: now, is_shared: isShared ? '1' : ''
+    updated_by: me.name, updated_at: now, is_shared: isShared ? '1' : '', word_date_report: wordDateStr
   };
   if (existing) updateRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, existing._row, data);
   else appendRowObject_(SHEET_CALENDAR, CALENDAR_HEADERS, data);

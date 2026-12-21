@@ -1765,3 +1765,127 @@ textarea.text-input:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px
   .lead-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .mgr-grade-grid{grid-template-columns:1fr}
 }
+
+/* =========================================================
+   말씀데이트 작성 양식 · 600명 페이지네이션 · 학생 선택 필터
+   ========================================================= */
+.modal:has(#cal-worddate-field:not([hidden])){max-width:560px}
+.cal-stu-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.cal-stu-tools .filter-select{flex:0 1 auto;min-width:92px}
+.cal-stu-search{flex:1 1 140px;min-width:120px;padding:7px 10px;font-size:12.5px}
+.cal-stu-sel-count{font-size:11.5px;font-weight:700;color:#1d4ed8;white-space:nowrap}
+.cal-stu-sel-count b{font-weight:800}
+.cal-stu-more{grid-column:1/-1;margin:2px 0 0;font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.cal-wd-field{border:1px solid #c7d2fe;background:linear-gradient(180deg,#f8faff,#ffffff);border-radius:14px;padding:12px 12px 14px;display:flex;flex-direction:column;gap:10px}
+.cal-wd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cal-wd-head h3{font-size:14px;font-weight:800;letter-spacing:-.02em;color:#3730a3}
+.wd-auto-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.wd-auto{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 9px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.wd-auto small{font-size:10.5px;font-weight:700;color:var(--muted)}
+.wd-auto b{font-size:12.5px;font-weight:800;overflow-wrap:anywhere}
+.wd-round-field{flex-direction:row;align-items:center;gap:4px;flex-wrap:wrap}
+.wd-round-field label{font-size:11px;font-weight:700;color:var(--muted)}
+.wd-round-field input{width:56px !important;padding:4px 6px !important;font-size:12.5px;text-align:center;flex:0 0 auto}
+.wd-round-field span{font-size:11px;color:var(--muted)}
+.wd-block-title{display:block;font-size:12.5px;font-weight:800;color:var(--ink);margin-bottom:5px}
+.wd-block-title small{font-weight:600;color:var(--muted);font-size:11px}
+.wd-empty{font-size:11.5px;color:var(--muted);margin:2px 0 0}
+.wd-stage{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.wd-stage-items{display:flex;flex-direction:column;gap:4px;margin-bottom:5px}
+.wd-stage-item{display:flex;align-items:center;gap:6px;width:100%;text-align:left;background:var(--surface-soft);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.4;cursor:pointer;color:var(--ink)}
+.wd-stage-item.on{background:#f0fdf4;border-color:#86efac}
+.wd-stage-item.off{background:#fef2f2;border-color:#fecaca}
+.wd-stage-no{font-weight:800;color:var(--muted);flex:0 0 auto}
+.wd-stage-text{flex:1 1 auto}
+.wd-mark{flex:0 0 auto;font-size:13px;line-height:1}
+.wd-titles,.wd-goals,.wd-achievements{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.wd-plain-list{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.45}
+.wd-plain-list li.is-current{color:#1d4ed8;font-weight:800}
+.wd-inline-input{display:flex;align-items:center;gap:6px}
+.wd-inline-input span{font-size:11.5px;font-weight:800;color:#1d4ed8;white-space:nowrap}
+.wd-inline-input input{flex:1 1 auto;min-width:0;padding:7px 9px;font-size:12.5px}
+.wd-goal-row{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.wd-goal-no{font-size:11px;font-weight:800;color:var(--muted);flex:0 0 14px}
+.wd-goal-row input{flex:1 1 auto;min-width:0;padding:7px 9px;font-size:12.5px}
+.wd-goal-remove{flex:0 0 auto;color:#b91c1c}
+.wd-add-btn{align-self:flex-start}
+.wd-achv-item{display:flex;align-items:flex-start;gap:6px;width:100%;text-align:left;background:var(--surface-soft);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.4;margin-bottom:4px;cursor:pointer;color:var(--ink)}
+.wd-achv-item.on{background:#f0fdf4;border-color:#86efac}
+.wd-achv-item.off{background:#fef2f2;border-color:#fecaca}
+.wd-achv-text{flex:1 1 auto}
+.wd-understanding{display:flex;gap:6px}
+.wd-und-btn{flex:1 1 0;padding:8px 0;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:800;font-size:13px;cursor:pointer;color:var(--ink-2)}
+.wd-und-btn.active{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.wd-card{background:linear-gradient(180deg,#f8faff,#ffffff);border:1px solid #c7d2fe;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.wd-card.compact{padding:9px 10px}
+.wd-card-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.wd-card-head b{font-size:13.5px;font-weight:800;color:#3730a3}
+.wd-round-badge{font-size:11px;font-weight:800;color:#fff;background:#4f46e5;border-radius:999px;padding:2px 8px}
+.wd-copy-btn{margin-left:auto}
+.wd-list{margin:0;display:flex;flex-direction:column;gap:3px}
+.wd-list .wd-row{display:flex;gap:8px;font-size:12.5px;line-height:1.5}
+.wd-row dt{flex:0 0 62px;color:var(--muted);font-weight:700}
+.wd-row dd{margin:0;flex:1 1 auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.wd-block{background:#fff;border:1px solid var(--line);border-radius:9px;padding:7px 9px}
+.wd-block-title{font-size:12px;font-weight:800;color:var(--ink-2)}
+.wd-stage-list{margin:4px 0 0;padding:0 0 0 2px;list-style:none;display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.45}
+.wd-stage-list li.on{color:#166534}
+.wd-stage-list li.off{color:#991b1b}
+.wd-text{margin:3px 0 0;font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-2)}
+.wd-und-badge{display:inline-block;font-size:11.5px;font-weight:800;border-radius:999px;padding:2px 10px}
+.wd-und-badge.und-상{background:#dcfce7;color:#166534}
+.wd-und-badge.und-중{background:#fef3c7;color:#92400e}
+.wd-und-badge.und-하{background:#fee2e2;color:#991b1b}
+.wd-mini-summary{font-weight:700;color:#3730a3}
+.cal-report-worddates{margin-top:10px}
+.cal-report-wd-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.cal-report-wd-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:var(--surface-soft);border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+.cal-report-wd-brief{color:var(--ink-2);font-weight:600}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 2px 2px}
+.pager-info{font-size:11.5px;font-weight:700;color:var(--muted)}
+.pager-btns{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.pager-btn{padding:5px 8px !important;font-size:11.5px !important}
+.pager-num{min-width:28px;height:28px;padding:0 6px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:12px;font-weight:800;color:var(--ink-2);cursor:pointer}
+.pager-num.active{background:#2563eb;border-color:#2563eb;color:#fff}
+.pager-num:disabled,.pager-btn:disabled{opacity:.4;cursor:default}
+.pager-dots{color:var(--muted);font-size:12px;padding:0 2px}
+@media (max-width:520px){
+  .wd-auto-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wd-round-field{grid-column:1/-1}
+  .cal-student-picks{grid-template-columns:1fr}
+}
+
+/* ===== 외적 단계(A~G) 배지 · 프로필 수정 외적/내적 섹션 · 성장 추이 외적 분포 ===== */
+.profile-stage-badge-row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 4px; }
+.badge-ext-stage { background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7; font-weight:700; }
+.badge-ext-stage.unset { background:#f5f5f5; color:#888; border-color:#ddd; }
+.badge-int-stage { background:#e3f2fd; color:#0d47a1; border:1px solid #90caf9; font-weight:700; }
+.ext-badge { display:inline-flex; align-items:center; justify-content:center; min-width:24px; padding:1px 6px; border-radius:999px; background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7; font-weight:700; font-size:12px; line-height:1.4; }
+.ext-badge[data-stage="D-1"], .ext-badge[data-stage="D-2"] { background:#fff3e0; color:#e65100; border-color:#ffcc80; }
+.ext-badge[data-stage="E"] { background:#fff8e1; color:#8d6e00; border-color:#ffe082; }
+.ext-badge[data-stage="F"], .ext-badge[data-stage="G"] { background:#fce4ec; color:#880e4f; border-color:#f48fb1; }
+.ext-stage-edit-section, .int-stage-edit-section { margin:14px 0; padding:16px; background:#fff; border:1px solid #e5e7eb; border-radius:14px; }
+.ext-stage-edit-head h2, .int-stage-edit-head h2 { font-size:1rem; margin:0 0 4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ext-stage-picker { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.ext-stage-btn { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:96px; padding:8px 10px; border:1.5px solid #e0e0e0; background:#fafafa; border-radius:10px; cursor:pointer; text-align:left; }
+.ext-stage-btn b { font-size:14px; color:#1b5e20; }
+.ext-stage-btn span { font-size:11px; color:#555; line-height:1.25; }
+.ext-stage-btn.selected { border-color:#2e7d32; background:#e8f5e9; box-shadow:0 0 0 2px rgba(46,125,50,.15); }
+.ext-stage-btn.ext-stage-none.selected { border-color:#9e9e9e; background:#eeeeee; }
+.ext-stage-detail { margin-top:12px; overflow-x:auto; }
+.ext-stage-table { width:100%; border-collapse:collapse; font-size:13px; }
+.ext-stage-table th { width:136px; text-align:left; vertical-align:top; padding:8px; background:#f6f8fa; border:1px solid #e5e7eb; color:#444; font-weight:600; }
+.ext-stage-table td { padding:8px; border:1px solid #e5e7eb; vertical-align:top; }
+.ext-stage-table ul { margin:0; padding-left:16px; }
+.ext-stage-table li { margin:1px 0; }
+.int-stage-edit-section .student-stages-editor .stage-summary { margin-top:8px; }
+.int-stage-edit-section .student-stages-editor { margin-top:6px; }
+.stage-ext-cell { text-align:center; }
+.stage-ext-dist-grid { grid-template-columns:repeat(auto-fill, minmax(132px, 1fr)); }
+.ext-dist-card .stage-dist-no { display:flex; align-items:center; gap:5px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stage-dist-section h3 small { font-weight:400; font-size:11px; color:#777; margin-left:6px; }
+@media (max-width: 640px) {
+  .ext-stage-table th { width:92px; }
+  .stage-ext-dist-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .ext-stage-btn { min-width:calc(50% - 4px); }
+}

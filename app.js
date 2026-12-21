@@ -65,7 +65,7 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 4;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 */
+const DEMO_SEED_VERSION = 5;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명) */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
@@ -98,6 +98,15 @@ const CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
 const CAL_STATUS_PLANNED = '예정';   /* 미진행 (빗금 표시) */
 const CAL_STATUS_DONE = '완료';      /* 진행 완료 (활성화) */
 const CAL_STATUSES = [CAL_STATUS_PLANNED, CAL_STATUS_DONE];
+
+/* ---------- 600명 규모 목록 페이지네이션 ---------- */
+const PAGE_SIZE_LIST = 24;        /* 학생 목록 카드 (24장 = 3열×8행) */
+const PAGE_SIZE_ATT = 50;         /* 출결 명단 */
+const PAGE_SIZE_DUES = 50;        /* 회비 명단 */
+const PAGE_SIZE_STAGE = 30;       /* 성장 추이 표 */
+const PAGE_SIZE_MISSED = 20;      /* 두 달 연속 미만남 주의 학생 */
+const PAGE_SIZE_PLACEMENT = 50;   /* 서무 조직 배치 명단 */
+const CAL_PICKER_LIMIT = 60;      /* 캘린더 학생 선택: 필터 결과 최대 표시 인원 */
 
 /* ---------- 학생 사명(직분·역할) — 프로필 라벨 · 학년별 사명 이력 ---------- */
 const DUTY_PRESETS = ['학생회장', '총무', '서기', '학년장', '구역장', '부구역장', '동아리 단장', '동아리 부단장', '팀장', '파트장', '기능부 사명자'];
@@ -4257,6 +4266,312 @@ const DEMO_SEED = {
   ]
 };
 
+/* =========================================================
+   2-1. 600명 데모 시드 확장 — 중1~고3 × 1~10부 = 60개 부서마다 학생 10명
+   기존 S01~S12(각 학년 1·2부)의 데이터는 그대로 두고, 나머지 588명과
+   출결·회비·성장단계 체크·일부 말씀데이트 일정(양식 포함)을 결정적으로 생성한다.
+   ========================================================= */
+const DEMO_STUDENTS_PER_DEPT = 10;
+const DEMO_STUDENT_SCORE_KEYS = ['in_teacher', 'in_faith', 'in_bible', 'in_hope', 'in_discern', 'in_worddate', 'in_shepherd', 'ex_teacher', 'ex_worship', 'ex_club', 'ex_event', 'ex_friend', 'ex_hobby', 'ex_time'];
+const DEMO_ATT_SERVICES = [
+  { date: '2026-12-02', service: '수요' }, { date: '2026-12-06', service: '주일' }, { date: '2026-12-09', service: '수요' },
+  { date: '2026-12-13', service: '주일' }, { date: '2026-12-16', service: '수요' }
+];
+const DEMO_STAGE_TARGET_PATTERN = [4, 3, 2, 5, 1, 0, 3, 2, 4, 6];
+const DEMO_WD_GOALS = [
+  '죄로 인해 사람이 죽게 됨을 깨닫고, 예수님께서 죄의 해결책임을 이해한다.',
+  '하나님께서 모든 사람을 구원하기 위해 6천년이 걸릴 수 밖에 없음을 이해한다.',
+  '창조주 하나님과 피조물인 사람의 관계(연관성)를 이해한다.',
+  '성경이 하나님의 약속이며 반드시 이루시는 말씀임을 믿는다.',
+  '말씀을 들을 때 사단의 방해를 이겨야 함을 깨닫고 자신의 환경을 만들어 간다.'
+];
+const DEMO_WD_CONTENTS = [
+  '아담의 범죄 이후 하나님과 사람의 관계, 그리고 예수님을 통한 죄의 해결을 함께 나눔.',
+  '창조주 하나님과 피조물인 사람의 차이, 그리고 성경의 약속이 이루어지는 과정을 나눔.',
+  '성경이 신의 글이며 사실임을 인정하는 것에서 시작해 말씀의 중요성을 함께 살펴봄.',
+  '선악을 분별하는 기준이 말씀과 행함에 있음을 깨닫고 내가 어디에 속했는지 돌아봄.',
+  '신앙의 습관(성경 묵상·기도)을 만들어 가며 환경을 극복하는 이야기를 나눔.'
+];
+const DEMO_WD_REACTIONS = [
+  '질문에 솔직하게 답하고, 이해한 부분과 더 생각해 볼 부분을 구분해서 이야기함.',
+  '처음에는 어색해했지만 대화가 이어지며 자신의 이야기를 편하게 나눔.',
+  '예시를 들어 설명하자 고개를 끄덕이며 “그렇게 이해된다”고 말함.',
+  '마음에 와닿는 부분과 그렇지 않은 부분을 솔직하게 표현함.'
+];
+const DEMO_WD_TITLES = ['하나님의 존재성', '성경은 사실이다', '종교(1)', '종교(2)', '말씀의 중요성'];
+
+/* ---------- 외적 단계 (A ~ G) 기준표 — 조진수 님 제공 표 사진 그대로 ---------- */
+const EXTERNAL_STAGE_DEFS = [
+  { code: 'A', label: '사명자',
+    activity: ['사명유지', '바이블 온 참여', '한 달에 한 번 분반 진행', '한 달에 한 번 외부 심방 진행'],
+    meet: ['말씀데이트 월 1회'],
+    quarter: '활동기준 중 사명유지 포함 총 3개 달성 + 말씀데이트 총 3회',
+    goal: '바이블 온 참석 및 사명유지' },
+  { code: 'B', label: '예배출석 및 활동자',
+    activity: ['바이블 온 참여', '사명자로 지원', '학생회 행사 월 1회 이상 참여', '동아리 가입'],
+    meet: ['말씀데이트 2주 1회'],
+    quarter: '활동기준 중 총 2개 달성 + 말씀데이트 총 6회',
+    goal: '바이블 온 참석 및 사명자 지원' },
+  { code: 'C', label: '예배출석만',
+    activity: ['동아리 체험', '부서행사, 단합 참여 (월 1회 이상)', '주일 예배 지각 월 2회 미만'],
+    meet: ['말씀데이트 2주 1회'],
+    quarter: '활동기준 총 2개 달성 + 말씀데이트 총 6회',
+    goal: '바이블 온 참석 및 활동자' },
+  { code: 'D-1', label: '사유출석자 1 (주일)', groupLabel: 'D',
+    activity: ['주일 본예배 출석 월 4회', '친구만들기 분기 1명'],
+    meet: ['대체예배 시 말씀데이트 진행 주 1회'],
+    quarter: '주일 본예배 출석 12회',
+    goal: '본 예배 출석' },
+  { code: 'D-2', label: '사유출석자 2 (월,화)', groupLabel: 'D',
+    activity: ['주일 회관 출석 월 1회', '친구만들기 분기 1명'],
+    meet: ['대체예배 시 말씀데이트 진행 주 1회'],
+    quarter: '주일에(외부장소 포함) 말씀데이트를 진행 총 12회',
+    goal: '주일 사유 출석' },
+  { code: 'E', label: '습관결석자',
+    activity: ['만남 월 1회', '말씀데이트 월 1회'],
+    meet: ['만남 or 말씀데이트 월 2회'],
+    quarter: '만남 or 말씀데이트 총 6회',
+    goal: '사유 출석 고정' },
+  { code: 'F', label: '장기결석자',
+    activity: ['문고리 심방 월 1회', '어머님 및 학생 만남 월 1회'],
+    meet: ['문고리 심방 월 1회', '어머님 및 학생 만남 월 1회'],
+    quarter: '총 3회 만남 (말씀 X)',
+    goal: '교사와의 만남' },
+  { code: 'G', label: '선입교자',
+    activity: ['학부모 회의 주 1회', '교사매칭', '밭갈이 1회 이상 진행'],
+    meet: ['단계향상 회의 주 1회'],
+    quarter: '수시 단계향상 가능 / 밭갈이 1회 이상 진행',
+    goal: '복음방 교사 매칭' }
+];
+const EXTERNAL_STAGE_CODES = EXTERNAL_STAGE_DEFS.map(d => d.code);
+/* D는 D-1(주일) / D-2(월,화) 두 갈래로 저장하고, 화면에는 D-1 / D(주일) 표기를 모두 허용한다. */
+function normalizeExternalStage(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim().toUpperCase().replace(/\s+/g, '');
+  if (!s) return '';
+  if (s === 'D1' || s === 'D-1' || s === 'D(주일)' || s === 'D주일') return 'D-1';
+  if (s === 'D2' || s === 'D-2' || s === 'D(월,화)' || s === 'D(월화)' || s === 'D(월,화)') return 'D-2';
+  return EXTERNAL_STAGE_CODES.includes(s) ? s : '';
+}
+function externalStageDef(code) {
+  const c = normalizeExternalStage(code);
+  return c ? (EXTERNAL_STAGE_DEFS.find(d => d.code === c) || null) : null;
+}
+function externalStageBadgeText(code) {
+  const c = normalizeExternalStage(code);
+  if (!c) return '미설정';
+  return c;
+}
+function externalStageTitle(code) {
+  const def = externalStageDef(code);
+  return def ? `${def.code} · ${def.label}` : '';
+}
+/* S01~S12 대표 학생의 외적 단계 (내적 단계·출석과 어울리게 기본 배정) */
+const DEMO_BASE_EXTERNAL_STAGES = { S01: 'B', S02: 'D-1', S03: 'D-2', S04: 'C', S05: 'A', S06: 'E', S07: 'C', S08: 'B', S09: 'B', S10: 'D-1', S11: 'A', S12: 'E' };
+/* 생성 학생: 내적 목표 단계(target)에 따라 자연스러운 외적 단계 풀에서 고른다. */
+const DEMO_EXT_STAGE_POOL = {
+  6: ['A'], 5: ['A', 'B'], 4: ['B', 'C'], 3: ['C', 'B'],
+  2: ['C', 'D-1'], 1: ['D-1', 'D-2', 'E'], 0: ['E', 'F', 'G']
+};
+function externalStageOf(student) {
+  return normalizeExternalStage(student && student.external_stage);
+}
+/* 프로필 상단 배지: 외적단계 A · 내적단계 4단계 */
+function profileStageBadgesHTML(student) {
+  const ext = externalStageOf(student);
+  const intStage = student && student.id ? stageMonthStatus(student.id, todayMonth()).stage : null;
+  const intTxt = intStage === null || intStage === undefined ? '미측정' : `${intStage}단계`;
+  const extHtml = ext
+    ? `<span class="badge badge-ext-stage" data-testid="profile-external-stage" data-stage="${escAttr(ext)}" title="${escAttr(externalStageTitle(ext))}">외적단계 ${esc(ext)}</span>`
+    : `<span class="badge badge-ext-stage unset" data-testid="profile-external-stage" data-stage="">외적단계 미설정</span>`;
+  return `${extHtml}<span class="badge badge-int-stage" data-testid="profile-internal-stage" data-stage="${intStage === null || intStage === undefined ? '' : escAttr(String(intStage))}">내적단계 ${esc(intTxt)}</span>`;
+}
+
+function demoPad2(n) { return String(n).padStart(2, '0'); }
+function demoStudentNames(count) {
+  const sur = ['김', '이', '박', '최', '정', '강', '조', '윤', '장', '임', '한', '오', '서', '신', '권', '황', '안', '송', '전', '홍', '유', '고', '문', '양', '손', '배', '백', '허', '남', '심', '노', '하', '곽', '성', '차', '주', '우', '구', '원', '진', '민', '천', '방', '공', '현', '함', '염', '여', '추', '변', '탁', '편', '연', '어', '계', '반', '도', '국', '봉', '은', '명', '범', '설', '엄', '표', '위'];
+  const g1 = ['하', '서', '지', '예', '시', '도', '준', '윤', '민', '수', '은', '채', '아', '유', '나', '다', '주', '연', '재', '현', '우', '건', '태', '성', '진', '휘', '람', '온', '결', '빈'];
+  const g2 = ['은', '윤', '서', '아', '원', '린', '율', '찬', '성', '민', '준', '현', '우', '진', '영', '빈', '희', '호', '수', '경', '하', '연', '지', '결', '담', '솔', '온', '율', '나', '빈'];
+  const out = [];
+  const seen = new Set();
+  let i = 0;
+  while (out.length < count && i < 40000) {
+    const block = Math.floor(i / sur.length);
+    const nm = sur[i % sur.length] + g1[(i * 7 + block * 11) % g1.length] + g2[(i * 13 + block * 17) % g2.length];
+    if (!seen.has(nm)) { seen.add(nm); out.push(nm); }
+    i++;
+  }
+  return out;
+}
+function demoStageMapFor(targetStage, partial, prevOnly) {
+  const out = {};
+  STAGE_DEFS.forEach(def => {
+    if (prevOnly) {
+      if (def.stage < targetStage) def.items.forEach(it => { out[it.id] = true; });
+    } else {
+      if (def.stage < targetStage) def.items.forEach(it => { out[it.id] = true; });
+      else if (def.stage === targetStage) def.items.slice(0, partial).forEach(it => { out[it.id] = true; });
+    }
+  });
+  return out;
+}
+function demoFrontierFromChecked(checkedMap) {
+  let frontier = 0;
+  for (const def of STAGE_DEFS) {
+    frontier = def.stage;
+    if (!def.items.every(it => checkedMap[it.id])) break;
+  }
+  const def = STAGE_DEFS.find(x => x.stage === frontier) || STAGE_DEFS[0];
+  return { stage: def.stage, title: def.title, items: def.items.map(it => ({ id: it.id, text: it.text, checked: !!checkedMap[it.id] })) };
+}
+function demoWordDateReport(stu, date, round, title, prevTitles, frontier, seedNum) {
+  const goals = [
+    { text: DEMO_WD_GOALS[seedNum % DEMO_WD_GOALS.length], done: seedNum % 3 !== 0 },
+    { text: DEMO_WD_GOALS[(seedNum + 2) % DEMO_WD_GOALS.length], done: seedNum % 2 === 0 }
+  ];
+  const nextD = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + 7));
+  const nextDate = `${nextD.getUTCFullYear()}-${demoPad2(nextD.getUTCMonth() + 1)}-${demoPad2(nextD.getUTCDate())}`;
+  return {
+    v: 1, name: stu.name,
+    place: ['카페', '회관', '도서관'][seedNum % 3],
+    situation: '주일 예배 잘 참석하고 있으며, 신앙에 대한 질문을 조금씩 나누기 시작함.',
+    round, stage: frontier.stage, stage_title: frontier.title, stage_items: frontier.items,
+    titles: prevTitles.concat([{ round, title }]),
+    goals,
+    content: DEMO_WD_CONTENTS[seedNum % DEMO_WD_CONTENTS.length],
+    understanding: ['상', '중', '하'][seedNum % 3],
+    reaction: DEMO_WD_REACTIONS[seedNum % DEMO_WD_REACTIONS.length],
+    next_date: nextDate,
+    notes: '회관에서 진행. 다음 모임 시간 약속 확인.'
+  };
+}
+function expandDemoSeed(seed) {
+  const d = seed;
+  if (!d || d.demoExpanded || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments)) return d;
+  const totalTarget = d.grades.length * d.departments.length * DEMO_STUDENTS_PER_DEPT;
+  if (d.students.length >= totalTarget && totalTarget > 0) { d.demoExpanded = true; return d; }
+  const existingNames = new Set(d.students.map(s => s.name));
+  const namePool = demoStudentNames(800).filter(n => !existingNames.has(n));
+  const byGradeDept = {};
+  d.students.forEach(s => {
+    const key = `${s.grade}|${s.department}`;
+    if (!byGradeDept[key]) byGradeDept[key] = [];
+    byGradeDept[key].push(s);
+  });
+  const teacherByDept = {};
+  (d.staff || []).forEach(m => {
+    if (m.role === '교사' && m.grade && m.department) teacherByDept[`${m.grade}|${m.department}`] = m;
+  });
+  if (!Array.isArray(d.attendance)) d.attendance = [];
+  if (!Array.isArray(d.dues)) d.dues = [];
+  if (!Array.isArray(d.stageChecks)) d.stageChecks = [];
+  if (!Array.isArray(d.teacherCalendar)) d.teacherCalendar = [];
+  /* 기존 S01~S12(대표 학생)를 먼저 두고, 새로 생성한 588명을 학년·부서 순으로 뒤에 붙인다. */
+  const ordered = d.students.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  let nextId = 13, nameIdx = 0, attSeq = d.attendance.length + 1, duesSeq = d.dues.length + 1, calSeq = d.teacherCalendar.length + 1;
+  d.grades.forEach((g, gi) => {
+    d.departments.forEach((dep, di) => {
+      const key = `${g}|${dep}`;
+      const existing = byGradeDept[key] || [];
+      const need = Math.max(0, DEMO_STUDENTS_PER_DEPT - existing.length);
+      const teacher = teacherByDept[key] || { id: 'M07', name: '한지민' };
+      const deptNo = gi * 10 + di;
+      for (let k = 0; k < need; k++) {
+        const seedNum = deptNo * 10 + k;
+        const id = 'S' + String(nextId++);
+        const nm = namePool[nameIdx++] || ('학생' + id);
+        const birthYear = 2013 - gi;
+        const mm = ((seedNum * 5 + k * 3) % 12) + 1;
+        const dd = ((seedNum * 7 + k * 5) % 28) + 1;
+        const club = d.clubs[(seedNum * 3 + gi + di) % d.clubs.length];
+        const extTarget = DEMO_STAGE_TARGET_PATTERN[(k + di) % DEMO_STAGE_TARGET_PATTERN.length];
+        const extPool = DEMO_EXT_STAGE_POOL[extTarget] || ['C'];
+        const stu = { id, name: nm, grade: g, department: dep, birthdate: `${birthYear}-${demoPad2(mm)}-${demoPad2(dd)}`, club, photo_url: '', external_stage: extPool[(deptNo + k) % extPool.length] };
+        DEMO_STUDENT_SCORE_KEYS.forEach((sk, j) => { stu[sk] = 2 + ((seedNum * 7 + j * 5 + di * 3) % 4); });
+        stu.updated_at = `2026-12-19T06:${demoPad2(seedNum % 60)}:00.000Z`;
+        stu.duties = [];
+        stu.duty_history = [];
+        ordered.push(stu);
+        /* 출결 5회분 */
+        DEMO_ATT_SERVICES.forEach((sv, si) => {
+          const v = (seedNum * 13 + si * 17 + gi * 5) % 100;
+          let status = '본예배', reason = '', memo = '';
+          if (v >= 68 && v < 77) { status = '영상'; reason = '학업'; }
+          else if (v >= 77 && v < 85) { status = '이외 교사 대체'; reason = seedNum % 2 === 0 ? '학업' : '타지'; memo = reason === '타지' ? '타 지역 방문' : ''; }
+          else if (v >= 85 && v < 92) { status = '당일 회관 교사대체'; reason = seedNum % 2 === 0 ? '가정행사' : '병가'; memo = reason === '가정행사' ? '가족 행사' : ''; }
+          else if (v >= 92 && v < 98) { status = '결석'; reason = ['병가', '장결', '학업'][seedNum % 3]; }
+          d.attendance.push({
+            id: 'A' + String(attSeq++).padStart(2, '0'), date: sv.date, service_type: sv.service, student_id: id, student_name: nm,
+            grade: g, department: dep, status, reason, memo, recorded_by: teacher.name,
+            updated_at: `${sv.date}T11:${demoPad2(30 + (seedNum % 25))}:00.000Z`
+          });
+        });
+        /* 회비 2026-12 */
+        const dv = (seedNum * 3 + di) % 100;
+        const dStatus = dv < 62 ? '완납' : dv < 93 ? '미납' : '면제';
+        d.dues.push({
+          id: 'D' + String(duesSeq++).padStart(2, '0'), student_id: id, month: '2026-12',
+          amount: dStatus === '면제' ? 0 : 10000, status: dStatus,
+          paid_date: dStatus === '완납' ? (seedNum % 2 === 0 ? '2026-12-06' : '2026-12-13') : '',
+          memo: dStatus === '면제' ? '형편상 면제' : '',
+          updated_by: teacher.name, updated_at: `2026-12-${dStatus === '완납' && seedNum % 2 !== 0 ? '13' : '06'}T12:${demoPad2(seedNum % 60)}:00.000Z`
+        });
+        /* 0~8단계 성장 체크리스트: 2026-12 전원 + 일부는 2026-11 (상향 확인용) */
+        const target = DEMO_STAGE_TARGET_PATTERN[(k + di) % DEMO_STAGE_TARGET_PATTERN.length];
+        const targetDef = STAGE_DEFS.find(x => x.stage === target) || STAGE_DEFS[0];
+        const full = k % 4 === 0;
+        const partial = full ? targetDef.items.length : Math.min(targetDef.items.length - 1, (seedNum + k) % targetDef.items.length);
+        const decChecked = demoStageMapFor(target, partial, false);
+        d.stageChecks.push({ student_id: id, month: '2026-12', checked_items: decChecked, updated_at: `2026-12-20T10:${demoPad2(seedNum % 60)}:00.000Z`, updated_by: teacher.name });
+        if (k % 3 === 0) {
+          const prevTarget = Math.max(0, target - 1);
+          const novChecked = demoStageMapFor(prevTarget, 0, false);
+          STAGE_DEFS.find(x => x.stage === prevTarget).items.forEach(it => { novChecked[it.id] = true; });
+          d.stageChecks.push({ student_id: id, month: '2026-11', checked_items: novChecked, updated_at: `2026-11-30T10:${demoPad2(seedNum % 60)}:00.000Z`, updated_by: teacher.name });
+        }
+        /* 말씀데이트 일정: 부서별 첫 2명(완료·양식 포함) — 첫 학생은 11월·12월 2회 */
+        if (k < 2) {
+          const frontier = demoFrontierFromChecked(decChecked);
+          const mkEv = (dateYmd, round, title, prevTitles) => {
+            const rep = demoWordDateReport(stu, dateYmd, round, title, prevTitles, frontier, seedNum + round);
+            const startT = ['13:00', '15:00', '17:00', '19:00'][(seedNum + round) % 4];
+            const endT = `${demoPad2(Number(startT.slice(0, 2)) + 1)}:00`;
+            d.teacherCalendar.push({
+              id: 'T' + String(calSeq++).padStart(2, '0'), teacher_id: teacher.id, teacher_name: teacher.name,
+              date: dateYmd, start_time: startT, end_time: endT, type: '말씀데이트', title: `말씀데이트 — ${nm}`,
+              student_ids: [id], student_names: [nm], memo: '', status: '완료', activity: rep.content,
+              completed_at: `${dateYmd}T${demoPad2(Number(startT.slice(0, 2)) + 1)}:10:00.000Z`, updated_by: teacher.name, updated_at: `${dateYmd}T10:00:00.000Z`,
+              word_date_report: JSON.stringify(rep)
+            });
+          };
+          if (k === 0) {
+            const novDate = `2026-11-${demoPad2(4 + ((di * 5 + gi * 2) % 22))}`;
+            mkEv(novDate, 1, DEMO_WD_TITLES[0], []);
+            const decDate = `2026-12-${demoPad2(3 + ((di * 3 + gi) % 16))}`;
+            mkEv(decDate, 2, DEMO_WD_TITLES[1], [{ round: 1, title: DEMO_WD_TITLES[0] }]);
+          } else {
+            const decDate = `2026-12-${demoPad2(4 + ((di * 4 + gi + 5) % 16))}`;
+            mkEv(decDate, 1, DEMO_WD_TITLES[0], []);
+          }
+        }
+      }
+    });
+  });
+  d.students = ordered;
+  d.demoExpanded = true;
+  return d;
+}
+function buildDemoSeedData() {
+  const d = deepClone(DEMO_SEED);
+  d.seedVersion = DEMO_SEED_VERSION;
+  d.role_defs = normalizeRoleDefs(d.role_defs);
+  (d.staff || []).forEach(s => {
+    if (s.can_manage_rooms === undefined) s.can_manage_rooms = isAdminRole(s.role, d.role_defs);
+    if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
+  });
+  (d.students || []).forEach(s => { if (!s.external_stage) s.external_stage = DEMO_BASE_EXTERNAL_STAGES[s.id] || ''; });
+  return expandDemoSeed(d);
+}
+
 const ICONS = {
   org: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   students: '<path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12.5V17c3 2.5 9 2.5 12 0v-4.5"/><path d="M22 10v6"/>',
@@ -4571,12 +4886,22 @@ const state = {
   /* 회비 관리 */
   dues: [],
   duesMonth: '',
+  /* 600명 목록 페이지 상태 */
+  listPage: 1,
+  attPage: 1,
+  duesPage: 1,
+  stagePage: 1,
+  stageMissedPage: 1,
+  placementPage: 1,
   /* 교사 캘린더 */
   calendar: [],
   calMode: 'month',          /* 'month' | 'week' | 'report' */
   calAnchor: '',             /* 달력 기준일 (YYYY-MM-DD) */
   calReportAnchor: '',       /* 주간보고서 기준일 (그 주의 날짜) */
   calModal: null,
+  calSelectedIds: [],        /* 일정 모달 대상 학생 선택 (필터를 바꿔도 선택 유지) */
+  calStudentFilter: { grade: '', dept: '', q: '' },
+  calWordDraft: null,        /* 말씀데이트 작성 양식 작업본 */
   /* 0~8단계 성장 체크리스트 · 만남 자동 집계 */
   stageChecks: [],
   stageMonth: '',            /* 학생 프로필 체크리스트 선택 월 (YYYY-MM) */
@@ -4713,12 +5038,16 @@ function validateStudentInput(input, config, existing) {
   if (!Array.isArray(rawDutiesArr)) fail('bad_request', '사명 목록 형식이 올바르지 않습니다.');
   if (rawDutiesArr.length > 20) fail('bad_request', '사명은 20개까지 입력할 수 있습니다.');
   rawDutyLimit(rawDutiesArr);
+  const extRaw = input.external_stage !== undefined && input.external_stage !== null ? String(input.external_stage).trim() : (existing ? String(existing.external_stage || '') : '');
+  const extStage = normalizeExternalStage(extRaw);
+  if (extRaw && !extStage) fail('bad_request', '외적 단계는 A~G(D-1·D-2 포함) 중 하나여야 합니다.');
   const data = {
     name: String(input.name || '').trim(),
     grade: String(input.grade || '').trim(),
     department: String(input.department || '').trim(),
     birthdate: String(input.birthdate || '').trim(),
     club: String(input.club || '').trim(),
+    external_stage: extStage,
     duties: normalizeDutyList(rawDutiesArr)
   };
   if (!data.name) fail('bad_request', '이름을 입력해 주세요.');
@@ -5199,6 +5528,338 @@ function calTimeText(ev) {
   if (ev.start_time && ev.end_time) return `${ev.start_time}~${ev.end_time}`;
   return ev.start_time || '';
 }
+/* =========================================================
+   4-2-1. 말씀데이트 작성 양식 (word_date_report JSON)
+   ========================================================= */
+const WORD_DATE_UNDERSTANDING = ['상', '중', '하'];
+const WORD_DATE_TITLE = '🪴말씀데이트🪴';
+const WORD_DATE_MARK_OK = '⭕️';
+const WORD_DATE_MARK_NO = '❌';
+
+function wordDateFmtDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : String(ymd || '').trim();
+}
+function wordDateClampText(v, max) {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  return s.length > max ? s.slice(0, max) : s;
+}
+function normalizeWordDateReport(raw) {
+  let obj = raw;
+  if (typeof obj === 'string') {
+    const s = obj.trim();
+    if (!s) return null;
+    try { obj = JSON.parse(s); } catch (e) { return null; }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const roundNum = Number(obj.round);
+  const round = Number.isFinite(roundNum) && roundNum >= 1 ? Math.min(999, Math.floor(roundNum)) : 0;
+  const stageNum = Number(obj.stage);
+  const stage = Number.isFinite(stageNum) && stageNum >= 0 && stageNum <= STAGE_MAX ? Math.floor(stageNum) : 0;
+  const stageItems = Array.isArray(obj.stage_items) ? obj.stage_items.filter(x => x && typeof x === 'object').slice(0, 20).map(x => ({
+    id: wordDateClampText(x.id, 12),
+    text: wordDateClampText(x.text, 300),
+    checked: x.checked === true || x.checked === 'true'
+  })) : [];
+  const titles = Array.isArray(obj.titles) ? obj.titles.filter(x => x && typeof x === 'object').slice(0, 80).map(x => {
+    const r = Number(x.round);
+    return { round: Number.isFinite(r) && r >= 1 ? Math.min(999, Math.floor(r)) : 0, title: wordDateClampText(x.title, 160) };
+  }).filter(x => x.title) : [];
+  const goals = Array.isArray(obj.goals) ? obj.goals.filter(x => x && typeof x === 'object').slice(0, 30).map(x => ({
+    text: wordDateClampText(x.text, 300),
+    done: x.done === true || x.done === 'true'
+  })) : [];
+  const understanding = WORD_DATE_UNDERSTANDING.includes(String(obj.understanding || '').trim()) ? String(obj.understanding).trim() : '';
+  const nextDate = /^\d{4}-\d{2}-\d{2}$/.test(String(obj.next_date || '').trim()) ? String(obj.next_date).trim() : '';
+  return {
+    v: 1,
+    name: wordDateClampText(obj.name, 40),
+    place: wordDateClampText(obj.place, 120),
+    situation: wordDateClampText(obj.situation, 1000),
+    round, stage,
+    stage_title: wordDateClampText(obj.stage_title, 120),
+    external_stage: normalizeExternalStage(obj.external_stage),
+    stage_items: stageItems,
+    titles,
+    goals,
+    content: wordDateClampText(obj.content, 2000),
+    understanding,
+    reaction: wordDateClampText(obj.reaction, 2000),
+    next_date: nextDate,
+    notes: wordDateClampText(obj.notes, 1000)
+  };
+}
+/* 자동 채움 필드(이름·회차·현단계 스냅샷)만 있고 교사가 작성한 내용이 없으면 양식을 저장하지 않는다. */
+function wordDateReportIsEmpty(rep) {
+  if (!rep) return true;
+  return !(rep.place || rep.situation || rep.content || rep.reaction || rep.notes || rep.understanding || rep.next_date
+    || (rep.goals || []).some(g => String(g.text || '').trim()) || (rep.titles || []).some(t => String(t.title || '').trim()));
+}
+function serializeWordDateReport(raw) {
+  const rep = normalizeWordDateReport(raw);
+  if (!rep || wordDateReportIsEmpty(rep)) return '';
+  const s = JSON.stringify(rep);
+  if (s.length > 16000) fail('bad_request', '말씀데이트 양식 내용이 너무 깁니다. 입력 내용을 줄여 주세요.');
+  return s;
+}
+function wordDateReportOf(ev) {
+  return ev ? normalizeWordDateReport(ev.word_date_report) : null;
+}
+function wordDateRoundTitle(rep) {
+  if (!rep) return '';
+  const list = (rep.titles || []).filter(t => t && t.title);
+  const cur = list.find(t => Number(t.round) === Number(rep.round));
+  if (cur) return cur.title;
+  const sorted = list.slice().sort((a, b) => a.round - b.round);
+  return sorted.length ? sorted[sorted.length - 1].title : '';
+}
+function wordDateSummaryLine(ev) {
+  const rep = wordDateReportOf(ev);
+  if (!rep) return '';
+  const parts = [];
+  if (rep.round) parts.push(`${rep.round}회차`);
+  const eh = wordDateRoundTitle(rep);
+  if (eh) parts.push(eh);
+  if (rep.understanding) parts.push(`이해도 ${rep.understanding}`);
+  if (rep.next_date) parts.push(`다음 만남일 ${wordDateFmtDate(rep.next_date)}`);
+  return parts.join(' · ');
+}
+/* 해당 학생의 완료된 말씀데이트 건수 + 1을 회차로 제안 (현재 일정 제외) */
+function wordDateNextRound(studentId, excludeEventId) {
+  if (!studentId) return 1;
+  const n = (state.calendar || []).filter(ev => ev && ev.type === '말씀데이트' && !ev.is_shared && ev.status === CAL_STATUS_DONE
+    && Array.isArray(ev.student_ids) && ev.student_ids.includes(studentId) && ev.id !== excludeEventId).length;
+  return n + 1;
+}
+/* 이전 회차 제목 목록 — 완료된 말씀데이트의 word_date_report.titles 누적 (회차 오름차순) */
+function wordDatePrevTitles(studentId, currentEventId, currentRound) {
+  if (!studentId) return [];
+  const byRound = {};
+  (state.calendar || []).forEach(ev => {
+    if (!ev || ev.type !== '말씀데이트' || ev.is_shared || ev.status !== CAL_STATUS_DONE) return;
+    if (!Array.isArray(ev.student_ids) || !ev.student_ids.includes(studentId)) return;
+    const rep = wordDateReportOf(ev);
+    if (!rep) return;
+    (rep.titles || []).forEach(t => {
+      if (!t || !t.title || !t.round) return;
+      if (ev.id === currentEventId && Number(t.round) === Number(currentRound)) return;
+      byRound[Number(t.round)] = t.title;
+    });
+  });
+  return Object.keys(byRound).map(k => ({ round: Number(k), title: byRound[k] })).sort((a, b) => a.round - b.round);
+}
+/* 현재 작업 중인 단계(0~8): 항목을 모두 채운 단계 다음, 모두 달성했으면 8단계 */
+function wordDateFrontierStage(studentId, month) {
+  const m = isValidMonth(month) ? month : todayMonth();
+  const checked = studentId ? stageCheckedMap(studentId, m) : normalizeStageChecked(null);
+  let frontier = 0;
+  for (const def of STAGE_DEFS) {
+    frontier = def.stage;
+    if (!def.items.every(it => checked[it.id])) break;
+  }
+  const def = STAGE_DEFS.find(d => d.stage === frontier) || STAGE_DEFS[0];
+  return { stage: def.stage, title: def.title, items: def.items.map(it => ({ id: it.id, text: it.text, checked: !!checked[it.id] })) };
+}
+function wordDateAutoFields(studentId, excludeEventId) {
+  const s = studentId ? studentById(studentId) : null;
+  const round = wordDateNextRound(studentId, excludeEventId);
+  const prev = wordDatePrevTitles(studentId, excludeEventId, round);
+  const stg = wordDateFrontierStage(studentId);
+  return { name: s ? s.name : '', round, prevTitles: prev, stage: stg, external_stage: externalStageOf(s) };
+}
+function buildWordDateDraft(ev, studentId, dateYmd) {
+  const sid = studentId || '';
+  const s = sid ? studentById(sid) : null;
+  const rep = ev ? wordDateReportOf(ev) : null;
+  const date = (ev ? ev.date : (dateYmd || todayYmd())) || todayYmd();
+  if (rep) {
+    const round = rep.round || wordDateNextRound(sid, ev ? ev.id : '');
+    const stg = wordDateFrontierStage(sid);
+    const hasStage = rep.stage_items && rep.stage_items.length;
+    return {
+      eventId: ev ? ev.id : '', studentId: sid,
+      name: rep.name || (s ? s.name : ''), date, round,
+      place: rep.place || '', situation: rep.situation || '',
+      stage: hasStage ? rep.stage : stg.stage,
+      stage_title: hasStage ? rep.stage_title : stg.title,
+      external_stage: normalizeExternalStage(rep.external_stage) || externalStageOf(s),
+      stage_items: hasStage ? rep.stage_items.map(x => ({ ...x })) : stg.items,
+      prevTitles: wordDatePrevTitles(sid, ev ? ev.id : '', round),
+      titleInput: (rep.titles || []).filter(t => Number(t.round) === Number(round)).map(t => t.title)[0] || '',
+      goals: (rep.goals || []).map(g => ({ text: g.text || '', done: g.done === true })),
+      content: rep.content || '', understanding: rep.understanding || '',
+      reaction: rep.reaction || '', next_date: rep.next_date || '', notes: rep.notes || '',
+      hasReport: true
+    };
+  }
+  const auto = wordDateAutoFields(sid, ev ? ev.id : '');
+  return {
+    eventId: ev ? ev.id : '', studentId: sid,
+    name: auto.name, date, round: auto.round,
+    place: '', situation: '',
+    stage: auto.stage.stage, stage_title: auto.stage.title, external_stage: auto.external_stage, stage_items: auto.stage.items,
+    prevTitles: auto.prevTitles, titleInput: '', goals: [],
+    content: '', understanding: '', reaction: '', next_date: '', notes: '', hasReport: false
+  };
+}
+function wordDateDraftToReport(d) {
+  if (!d) return null;
+  const round = Number(d.round);
+  const titles = (d.prevTitles || []).map(t => ({ round: Number(t.round), title: String(t.title || '').trim() })).filter(t => t.round && t.title);
+  const tInput = String(d.titleInput || '').trim();
+  if (tInput && Number.isFinite(round) && round >= 1) {
+    const idx = titles.findIndex(t => t.round === round);
+    if (idx >= 0) titles[idx].title = tInput; else titles.push({ round, title: tInput });
+  }
+  titles.sort((a, b) => a.round - b.round);
+  const goals = (d.goals || []).map(g => ({ text: String(g.text || '').trim(), done: g.done === true }));
+  const stageItems = (d.stage_items || []).map(it => ({ id: it.id, text: it.text, checked: it.checked === true }));
+  const rep = normalizeWordDateReport({
+    name: d.name, place: d.place, situation: d.situation, round: Number.isFinite(round) ? round : 0,
+    stage: d.stage, stage_title: d.stage_title, external_stage: d.external_stage, stage_items: stageItems, titles, goals,
+    content: d.content, understanding: d.understanding, reaction: d.reaction, next_date: d.next_date, notes: d.notes
+  });
+  return rep;
+}
+/* 🪴말씀데이트🪴 양식 텍스트 그대로 만들기 */
+function buildWordDateTemplate(ev, repRaw) {
+  const rep = normalizeWordDateReport(repRaw || (ev && ev.word_date_report)) || {};
+  const date = ev && ev.date ? ev.date : '';
+  const name = rep.name || (ev && Array.isArray(ev.student_names) ? (ev.student_names[0] || '') : '');
+  const round = Number(rep.round) || 0;
+  const L = [];
+  L.push(WORD_DATE_TITLE);
+  L.push('');
+  L.push(`🔸이름: ${name}`);
+  L.push(`🔸만남일: ${wordDateFmtDate(date)}${round ? `(${round}회차)` : ''}`);
+  L.push(`🔸장소: ${rep.place || ''}`);
+  L.push(`🔸현상황: ${rep.situation || ''}`);
+  L.push('');
+  const stgItems = Array.isArray(rep.stage_items) ? rep.stage_items : [];
+  const extCode = normalizeExternalStage(rep.external_stage);
+  L.push(`🔸현단계 : ${extCode ? `외적단계 ${extCode} · ` : ''}${Number(rep.stage) || 0}단계(${rep.stage_title || ''})`);
+  if (stgItems.length) stgItems.forEach((it, i) => L.push(`${i + 1}) ${it.text}(${it.checked ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO})`));
+  else L.push('1) –');
+  L.push('');
+  L.push('1. 제목(누적하여 기록)');
+  const titles = (rep.titles || []).filter(t => t && t.title).slice().sort((a, b) => a.round - b.round);
+  if (titles.length) titles.forEach(t => L.push(`- ${t.round}회차: ${t.title}`)); else L.push('- 없음');
+  L.push('');
+  L.push('2. 학습목표');
+  const goals = (rep.goals || []).filter(g => g && String(g.text || '').trim());
+  if (goals.length) goals.forEach(g => L.push(`- ${g.text}`)); else L.push('- 없음');
+  L.push('');
+  L.push('3. 내용(간단히)');
+  L.push(rep.content || '');
+  L.push('');
+  L.push('4. 학습목표 달성여부(2번 그대로 적고 ⭕️,❌로 표시)');
+  if (goals.length) goals.forEach(g => L.push(`- ${g.text}(${g.done ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO})`)); else L.push('- 없음');
+  L.push('');
+  L.push(`5. 이해도: ${rep.understanding || ''}`);
+  L.push('');
+  L.push('6. 반응(달성여부와 이해도의 근거 포함)');
+  L.push(rep.reaction || '');
+  L.push('');
+  L.push('7. 다음 만남일');
+  L.push(rep.next_date ? wordDateFmtDate(rep.next_date) : '');
+  L.push('');
+  L.push('8. 특이사항');
+  L.push(rep.notes || '');
+  return L.join('\n');
+}
+/* 일정 상세 · 학생 프로필 활동 이력에 보여 줄 🪴말씀데이트🪴 카드 */
+function wordDateCardHTML(ev, opts) {
+  const rep = wordDateReportOf(ev);
+  if (!rep) return '';
+  const o = opts || {};
+  const round = Number(rep.round) || 0;
+  const titles = (rep.titles || []).filter(t => t && t.title).slice().sort((a, b) => a.round - b.round);
+  const goals = (rep.goals || []).filter(g => g && String(g.text || '').trim());
+  const stgItems = rep.stage_items || [];
+  const line = (label, val, key) => val ? `<div class="wd-row"><dt>${esc(label)}</dt><dd data-testid="worddate-${key}-${escAttr(ev.id)}">${esc(val)}</dd></div>` : '';
+  return `<div class="wd-card ${o.compact ? 'compact' : ''}" data-testid="worddate-card-${escAttr(ev.id)}">
+    <div class="wd-card-head">
+      <b>${WORD_DATE_TITLE}</b>
+      ${round ? `<span class="wd-round-badge">${esc(String(round))}회차</span>` : ''}
+      ${o.hideCopy ? '' : `<button type="button" class="btn btn-outline btn-sm wd-copy-btn" data-action="worddate-copy" data-id="${escAttr(ev.id)}" data-testid="worddate-copy-${escAttr(ev.id)}">📋 양식 복사</button>`}
+    </div>
+    <dl class="wd-list">
+      <div class="wd-row"><dt>🔸이름</dt><dd data-testid="worddate-name-${escAttr(ev.id)}">${esc(rep.name || (ev.student_names || [])[0] || '')}</dd></div>
+      <div class="wd-row"><dt>🔸만남일</dt><dd>${esc(wordDateFmtDate(ev.date))}${round ? `(${esc(String(round))}회차)` : ''}</dd></div>
+      ${line('🔸장소', rep.place, 'place')}
+      ${line('🔸현상황', rep.situation, 'situation')}
+    </dl>
+    <div class="wd-block" data-testid="worddate-stage-${escAttr(ev.id)}">
+      <b class="wd-block-title">🔸현단계 : ${normalizeExternalStage(rep.external_stage) ? `<span class="ext-badge" data-stage="${escAttr(normalizeExternalStage(rep.external_stage))}">외적단계 ${esc(normalizeExternalStage(rep.external_stage))}</span> · ` : ''}${esc(String(Number(rep.stage) || 0))}단계(${esc(rep.stage_title || '')})</b>
+      <ol class="wd-stage-list">${stgItems.length ? stgItems.map(it => `<li class="${it.checked ? 'on' : 'off'}"><span class="wd-mark" data-checked="${it.checked ? '1' : '0'}">${it.checked ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO}</span> ${esc(it.text)}</li>`).join('') : '<li>–</li>'}</ol>
+    </div>
+    <div class="wd-block" data-testid="worddate-titles-${escAttr(ev.id)}">
+      <b class="wd-block-title">1. 제목(누적하여 기록)</b>
+      <ul class="wd-plain-list">${titles.length ? titles.map(t => `<li data-round="${escAttr(String(t.round))}">- ${esc(String(t.round))}회차: ${esc(t.title)}</li>`).join('') : '<li>- 없음</li>'}</ul>
+    </div>
+    <div class="wd-block" data-testid="worddate-goals-${escAttr(ev.id)}">
+      <b class="wd-block-title">2. 학습목표</b>
+      <ul class="wd-plain-list">${goals.length ? goals.map(g => `<li>- ${esc(g.text)}</li>`).join('') : '<li>- 없음</li>'}</ul>
+    </div>
+    ${rep.content ? `<div class="wd-block"><b class="wd-block-title">3. 내용(간단히)</b><p class="wd-text" data-testid="worddate-content-${escAttr(ev.id)}">${esc(rep.content)}</p></div>` : ''}
+    <div class="wd-block" data-testid="worddate-achievements-${escAttr(ev.id)}">
+      <b class="wd-block-title">4. 학습목표 달성여부</b>
+      <ul class="wd-plain-list">${goals.length ? goals.map((g, i) => `<li data-todo="${i}"><span class="wd-mark" data-done="${g.done ? '1' : '0'}">${g.done ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO}</span> - ${esc(g.text)}</li>`).join('') : '<li>- 없음</li>'}</ul>
+    </div>
+    ${rep.understanding ? `<div class="wd-block"><b class="wd-block-title">5. 이해도</b><p><span class="wd-und-badge und-${escAttr(rep.understanding)}" data-testid="worddate-understanding-${escAttr(ev.id)}">${esc(rep.understanding)}</span></p></div>` : ''}
+    ${rep.reaction ? `<div class="wd-block"><b class="wd-block-title">6. 반응(달성여부와 이해도의 근거 포함)</b><p class="wd-text" data-testid="worddate-reaction-${escAttr(ev.id)}">${esc(rep.reaction)}</p></div>` : ''}
+    ${rep.next_date ? `<div class="wd-block"><b class="wd-block-title">7. 다음 만남일</b><p data-testid="worddate-next-${escAttr(ev.id)}">${esc(wordDateFmtDate(rep.next_date))}</p></div>` : ''}
+    ${rep.notes ? `<div class="wd-block"><b class="wd-block-title">8. 특이사항</b><p class="wd-text" data-testid="worddate-notes-${escAttr(ev.id)}">${esc(rep.notes)}</p></div>` : ''}
+  </div>`;
+}
+
+/* =========================================================
+   4-2-2. 목록 페이지네이션 공용 헬퍼 (600명 규모)
+   ========================================================= */
+function clampPage(page, total, size) {
+  const pages = Math.max(1, Math.ceil(Number(total || 0) / size));
+  return Math.min(Math.max(1, Number(page) || 1), pages);
+}
+function pagerInfoText(page, total, size, unit) {
+  const pages = Math.max(1, Math.ceil(Number(total || 0) / size));
+  const cur = Math.min(Math.max(1, Number(page) || 1), pages);
+  if (!total) return `0${unit || '명'}`;
+  const from = (cur - 1) * size + 1, to = Math.min(total, cur * size);
+  return `${from}–${to} / ${total}${unit || '명'}`;
+}
+function pagerHTML(opts) {
+  const o = opts || {};
+  const total = Number(o.total) || 0, size = o.size || 24;
+  if (total <= size) return '';
+  const pages = Math.max(1, Math.ceil(total / size));
+  const cur = clampPage(o.page, total, size);
+  const scope = o.scope || '';
+  const testid = o.testid || (scope ? `${scope}-pager` : 'pager');
+  const winStart = Math.max(1, Math.min(cur - 2, pages - 4));
+  const winEnd = Math.min(pages, winStart + 4);
+  const nums = [];
+  for (let p = winStart; p <= winEnd; p++) nums.push(p);
+  const numBtn = p => `<button type="button" class="pager-num ${p === cur ? 'active' : ''}" data-action="pager-go" data-scope="${escAttr(scope)}" data-page="${p}" data-testid="${escAttr(testid)}-num-${p}" aria-current="${p === cur ? 'page' : 'false'}">${p}</button>`;
+  return `<nav class="pager" data-testid="${escAttr(testid)}" data-page="${cur}" data-pages="${pages}" aria-label="${escAttr(o.label || '페이지 이동')}">
+    <span class="pager-info" data-testid="${escAttr(testid)}-info">${esc(pagerInfoText(cur, total, size, o.unit || '명'))}</span>
+    <div class="pager-btns">
+      <button type="button" class="btn btn-ghost btn-sm pager-btn" data-action="pager-prev" data-scope="${escAttr(scope)}" data-testid="${escAttr(testid)}-prev" ${cur <= 1 ? 'disabled' : ''} aria-label="이전 페이지">${icon('back', 13)} 이전</button>
+      ${winStart > 1 ? `${numBtn(1)}<span class="pager-dots">…</span>` : ''}
+      ${nums.map(numBtn).join('')}
+      ${winEnd < pages ? `<span class="pager-dots">…</span>${numBtn(pages)}` : ''}
+      <button type="button" class="btn btn-ghost btn-sm pager-btn" data-action="pager-next" data-scope="${escAttr(scope)}" data-testid="${escAttr(testid)}-next" ${cur >= pages ? 'disabled' : ''} aria-label="다음 페이지">다음 ${icon('chevron', 13)}</button>
+    </div>
+  </nav>`;
+}
+const PAGER_SCOPE_STATE = { list: 'listPage', att: 'attPage', dues: 'duesPage', stage: 'stagePage', 'stage-missed': 'stageMissedPage', placement: 'placementPage' };
+function handlePagerClick(scope, page) {
+  const key = PAGER_SCOPE_STATE[scope];
+  if (!key) return;
+  state[key] = Math.max(1, Number(page) || 1);
+  if (scope === 'placement') { updatePlacementList(); const card = document.querySelector('.placement-list-card'); if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: 'start' }); } catch (e) {} } return; }
+  rerenderKeepScroll();
+}
+
 function validateCalendarInput(input, students) {
   const date = String((input && input.date) || '').trim();
   if (!parseYmd(date)) fail('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
@@ -5214,8 +5875,18 @@ function validateCalendarInput(input, students) {
   if (end_time && !hhmm.test(end_time)) fail('bad_request', '종료 시간은 HH:MM 형식으로 입력해 주세요.');
   if (start_time && end_time && end_time <= start_time) fail('bad_request', '종료 시간은 시작 시간보다 늦어야 합니다.');
   const status = CAL_STATUSES.includes(String((input && input.status) || '').trim()) ? String(input.status).trim() : CAL_STATUS_PLANNED;
-  const activity = String((input && input.activity) || '').trim();
-  if (status === CAL_STATUS_DONE && !activity) fail('bad_request', '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
+  let activity = String((input && input.activity) || '').trim();
+  /* 말씀데이트 양식: word_date_report(JSON 문자열) — 말씀데이트 유형에서만 저장 */
+  let word_date_report = '';
+  if (type === '말씀데이트' && input && input.word_date_report !== undefined && input.word_date_report !== null) {
+    const repRaw = normalizeWordDateReport(input.word_date_report);
+    if (repRaw && !wordDateReportIsEmpty(repRaw)) {
+      if (!activity && repRaw.content) activity = repRaw.content.slice(0, 1000);
+      word_date_report = JSON.stringify(repRaw);
+      if (word_date_report.length > 16000) fail('bad_request', '말씀데이트 양식 내용이 너무 깁니다. 입력 내용을 줄여 주세요.');
+    }
+  }
+  if (status === CAL_STATUS_DONE && !activity) fail('bad_request', type === '말씀데이트' ? '진행 완료로 저장하려면 말씀데이트 “3. 내용” 또는 진행한 활동 내용을 입력해 주세요.' : '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.');
   if (activity.length > 1000) fail('bad_request', '활동 내용은 1000자 이하로 입력해 주세요.');
   const memo = String((input && input.memo) || '').trim();
   if (memo.length > 300) fail('bad_request', '메모는 300자 이하로 입력해 주세요.');
@@ -5227,7 +5898,7 @@ function validateCalendarInput(input, students) {
   (students || []).forEach(s => { byId[s.id] = s; });
   for (const id of student_ids) { if (!byId[id]) fail('not_found', '대상 학생 정보를 찾을 수 없습니다.'); }
   const student_names = student_ids.map(id => byId[id].name);
-  return { date, type, title, start_time, end_time, student_ids, student_names, memo, status, activity };
+  return { date, type, title, start_time, end_time, student_ids, student_names, memo, status, activity, word_date_report };
 }
 function calWeekRange(anchorYmd) { return attPeriodRange('week', anchorYmd || todayYmd()); }
 function shiftCalAnchor(delta) {
@@ -5260,7 +5931,8 @@ function buildWeeklyReportData(events, weekStart, weekEnd, me) {
   const studentList = Object.values(byStudent).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ko'));
   const teacherList = Object.values(byTeacher).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ko'));
   const list = scoped.slice().sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
-  return { weekStart, weekEnd, total, byType, studentList, teacherList, list };
+  const wordDates = list.filter(ev => ev.type === '말씀데이트' && wordDateReportOf(ev)).map(ev => ({ event: ev, report: wordDateReportOf(ev), summary: wordDateSummaryLine(ev) }));
+  return { weekStart, weekEnd, total, byType, studentList, teacherList, list, wordDates };
 }
 function calTypeSummaryText(obj) {
   return CAL_REPORT_TYPES.filter(t => (obj && obj[t]) > 0).map(t => `${t} ${obj[t]}`).join(' · ');
@@ -5290,6 +5962,14 @@ function buildWeeklyReportText(report) {
     const who = (ev.student_names || []).join(', ');
     lines.push(`- ${fmtD(ev.date)} [${ev.type}] ${ev.title}${who ? ` · 대상: ${who}` : ''} · 담당: ${ev.teacher_name || ''}`);
     if (ev.activity) lines.push(`  진행 내용: ${ev.activity}`);
+    if (ev.type === '말씀데이트' && wordDateReportOf(ev)) {
+      const rep = wordDateReportOf(ev);
+      const brief = wordDateSummaryLine(ev);
+      if (brief) lines.push(`  말씀데이트: ${brief}`);
+      const goals = (rep.goals || []).filter(g => g && String(g.text || '').trim());
+      if (goals.length) lines.push(`  학습목표: ${goals.map(g => `${g.text}(${g.done ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO})`).join(' / ')}`);
+      if (rep.notes) lines.push(`  특이사항: ${rep.notes}`);
+    }
   });
   return lines.join('\n');
 }
@@ -5503,13 +6183,7 @@ const DemoStore = {
     /* 구버전 시드(seedVersion 불일치)나 깨진 저장 데이터는 최신 DEMO_SEED로 깨끗이 재초기화한다. */
     const invalid = !d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments);
     if (invalid || d.seedVersion !== DEMO_SEED_VERSION) {
-      d = deepClone(DEMO_SEED);
-      d.seedVersion = DEMO_SEED_VERSION;
-      d.role_defs = normalizeRoleDefs(d.role_defs);
-      (d.staff || []).forEach(s => {
-        if (s.can_manage_rooms === undefined) s.can_manage_rooms = isAdminRole(s.role, d.role_defs);
-        if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
-      });
+      d = buildDemoSeedData();
       this._data = d;
       if (state && state.org) state.org.role_defs = d.role_defs;
       this.save();
@@ -5545,7 +6219,7 @@ const DemoStore = {
     return d;
   },
   save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
-  reset() { this._data = deepClone(DEMO_SEED); this._data.seedVersion = DEMO_SEED_VERSION; this._data.role_defs = normalizeRoleDefs(this._data.role_defs); this.save(); if (state && state.org) state.org.role_defs = this._data.role_defs; },
+  reset() { this._data = buildDemoSeedData(); this.save(); if (state && state.org) state.org.role_defs = this._data.role_defs; },
   _publicStaff(s) {
     return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
       can_manage_rooms: isAdminRole(s.role) || s.can_manage_rooms === true,
@@ -6270,6 +6944,8 @@ const DemoStore = {
     }
     const data = validateCalendarInput(raw, d.students);
     data.is_shared = isShared;
+    if (isShared) data.word_date_report = '';
+    if (existing && raw.word_date_report === undefined && data.type === '말씀데이트' && !isShared) data.word_date_report = existing.word_date_report || '';
     const now = nowISO();
     if (existing) {
       Object.assign(existing, data, { updated_by: me.name, updated_at: now });
@@ -7772,6 +8448,7 @@ function handleOpenStaff(staffId) {
 function handleGoAllStudents() {
   const me = state.me;
   state.filters = { q: '', grade: '', dept: '' };
+  state.listPage = 1;
   if (isManagerUp(me)) state.listCtx = { type: 'all', title: '전체 학생', subtitle: '전체 학년 · 부서' };
   else state.listCtx = { type: 'mine' };
   navigate('#/students');
@@ -7779,6 +8456,7 @@ function handleGoAllStudents() {
 
 function openListCtx(ctx) {
   state.filters = { q: '', grade: '', dept: '' };
+  state.listPage = 1;
   state.listCtx = ctx;
   navigate('#/students');
 }
@@ -7906,6 +8584,10 @@ function renderListView() {
   const ctx = resolveListCtx();
   const f = state.filters;
   const filtered = filterStudents();
+  const pageSize = PAGE_SIZE_LIST;
+  state.listPage = clampPage(state.listPage, filtered.length, pageSize);
+  const pageList = filtered.slice((state.listPage - 1) * pageSize, state.listPage * pageSize);
+  const listPager = pagerHTML({ scope: 'list', total: filtered.length, page: state.listPage, size: pageSize, testid: 'list-pager', label: '학생 목록 페이지' });
   const baseAccessible = state.students.filter(s => canViewStudent(me, s) && ctx.filterFn(s));
   const staffCtx = ctx.staffId ? state.staff.find(s => s.id === ctx.staffId) : null;
   const teacherBanner = staffCtx ? renderTeacherBanner(staffCtx) : '';
@@ -7956,16 +8638,23 @@ function renderListView() {
       </div>
     </div>
     ${teacherBanner}
-    <div id="student-grid" class="student-grid" data-testid="student-grid">${renderStudentCards(filtered)}</div>
+    <div id="student-grid" class="student-grid" data-testid="student-grid">${renderStudentCards(pageList)}</div>
+    <div id="list-pager-host" data-testid="list-pager-host">${listPager}</div>
   </div>`;
 }
 
-function updateListGrid() {
+function updateListGrid(resetPage) {
+  if (resetPage !== false) state.listPage = 1;
   const filtered = filterStudents();
+  const pageSize = PAGE_SIZE_LIST;
+  state.listPage = clampPage(state.listPage, filtered.length, pageSize);
+  const pageList = filtered.slice((state.listPage - 1) * pageSize, state.listPage * pageSize);
   const grid = document.getElementById('student-grid');
-  if (grid) grid.innerHTML = renderStudentCards(filtered);
+  if (grid) grid.innerHTML = renderStudentCards(pageList);
   const cnt = document.getElementById('list-count');
   if (cnt) cnt.textContent = filtered.length;
+  const host = document.getElementById('list-pager-host');
+  if (host) host.innerHTML = pagerHTML({ scope: 'list', total: filtered.length, page: state.listPage, size: pageSize, testid: 'list-pager', label: '학생 목록 페이지' });
 }
 
 function openStudent(id) {
@@ -8204,6 +8893,7 @@ function renderProfileView() {
             <span class="badge badge-grade">${esc(student.grade)}</span>
             <span class="badge badge-dept">${esc(student.department)}</span>
           </div>
+          <div class="profile-stage-badge-row" data-testid="profile-stage-badges">${profileStageBadgesHTML(student)}</div>
           <p class="profile-sub">${esc(student.club || '동아리 없음')}</p>
           ${dutiesOf(student).length ? `<div class="profile-duty-row duty-badges" data-testid="profile-duties">${dutyBadgesHTML(dutiesOf(student), `profile-duty-${student.id}`)}</div>` : ''}
           <div class="profile-avg-chips">
@@ -8223,7 +8913,6 @@ function renderProfileView() {
     </div>
     <div class="profile-accordion-stack" data-testid="profile-accordion-stack">
       ${renderStudentDutyHistorySection(student)}
-      ${renderStudentStagesSection(student)}
       ${renderStudentAttendanceSection(student)}
       ${renderStudentDuesSection(student)}
       ${renderStudentActivitySection(student)}
@@ -8277,6 +8966,8 @@ function renderProfileEdit(draft, photoUrl, ctx) {
           <div class="field"><label for="f-club">동아리</label><input id="f-club" name="club" type="text" value="${escAttr(draft.club)}" placeholder="예: 찬양동아리" maxlength="30" autocomplete="off" list="club-datalist" data-testid="edit-club"><datalist id="club-datalist">${orgClubs().map(c => `<option value="${escAttr(c)}"></option>`).join('')}</datalist></div>
         </div>
       </div>
+      ${renderExternalStageEditSection(draft)}
+      ${renderInternalStageEditSection(draft)}
       ${renderDutyEditSection(draft)}
       <div class="chart-grid">
         ${renderEditChartPanel('internal', draft)}
@@ -8303,6 +8994,7 @@ function openNewStudent() {
     department: isTeacherRole(me.role) ? me.department : (gradeDepts(initGrade)[0] || state.org.departments[0] || ''),
     birthdate: '',
     club: isTeacherRole(me.role) && !me.department && me.club ? me.club : '',
+    external_stage: '',
     duties: [], duty_history: [], photo_url: '', updated_at: ''
   };
   ALL_ITEMS.forEach(it => { draft[it.key] = 3; });
@@ -8485,6 +9177,7 @@ async function handleSaveStudent(e) {
       id: d.id || undefined,
       name: d.name.trim(), grade: d.grade, department: d.department,
       birthdate: d.birthdate.trim(), club: d.club.trim(),
+      external_stage: normalizeExternalStage(d.external_stage),
       duties: dutiesOf(d)
     };
     ALL_ITEMS.forEach(it => { payload[it.key] = Number(d[it.key]); });
@@ -8800,13 +9493,15 @@ function placementRowsHTML() {
   if (!visible.length) {
     return `<p class="placement-empty" data-testid="placement-empty">${icon('search', 16)} 조건에 맞는 학생이 없습니다.</p>`;
   }
-  return visible.map(s => {
+  state.placementPage = clampPage(state.placementPage, visible.length, PAGE_SIZE_PLACEMENT);
+  const pageRows = visible.slice((state.placementPage - 1) * PAGE_SIZE_PLACEMENT, state.placementPage * PAGE_SIZE_PLACEMENT);
+  return pageRows.map(s => {
     const on = selected.has(s.id);
     return `<label class="placement-row ${on ? 'selected' : ''}" data-testid="placement-row-${escAttr(s.id)}">
       <input type="checkbox" data-placement-check="${escAttr(s.id)}" data-testid="placement-check-${escAttr(s.id)}" ${on ? 'checked' : ''} aria-label="${escAttr(s.name)} 선택">
       <span class="placement-row-name"><b>${esc(s.name)}</b><span class="placement-tag grade">${esc(s.grade)}</span><span class="placement-tag dept">${esc(s.department)}</span></span>
     </label>`;
-  }).join('');
+  }).join('') + pagerHTML({ scope: 'placement', total: visible.length, page: state.placementPage, size: PAGE_SIZE_PLACEMENT, testid: 'placement-pager', label: '조직 배치 명단 페이지' });
 }
 
 /* ---------- 배치 예약 도우미 ---------- */
@@ -9886,7 +10581,10 @@ function renderAttendanceView() {
     scopeLinks.push({ type: 'grade', name: me.grade });
   }
 
-  const rows = visible.map(s => {
+  const attPageSize = PAGE_SIZE_ATT;
+  state.attPage = clampPage(state.attPage, visible.length, attPageSize);
+  const pageStudents = visible.slice((state.attPage - 1) * attPageSize, state.attPage * attPageSize);
+  const rows = pageStudents.map(s => {
     const rec = attFindRecord(s.id, date, service);
     return `
     <div class="att-row ${rec ? 'saved' : ''}" data-testid="att-row-${escAttr(s.id)}" data-student-id="${escAttr(s.id)}">
@@ -9969,6 +10667,7 @@ function renderAttendanceView() {
         <span class="att-roster-hint">${icon('info', 13)} 본예배 = 즉시 저장 · 나머지 4개 = 사유 7종 + 메모</span>
       </header>
       <div class="att-rows">${rows || '<p class="att-empty">담당 범위 안에 학생이 없습니다.</p>'}</div>
+      ${pagerHTML({ scope: 'att', total: visible.length, page: state.attPage, size: attPageSize, testid: 'att-pager', label: '출결 명단 페이지' })}
     </section>
   </div>`;
 }
@@ -10508,7 +11207,10 @@ function renderDuesView() {
       ${(dg || dd) ? `<button type="button" class="btn btn-ghost btn-sm" data-action="dues-filter-reset" data-testid="dues-filter-reset">필터 초기화</button>` : ''}
     </section>` : '';
   const canPrev = month > DUES_START_MONTH;
-  const rows = students.map(s => {
+  const duesPageSize = PAGE_SIZE_DUES;
+  state.duesPage = clampPage(state.duesPage, students.length, duesPageSize);
+  const duesPageStudents = students.slice((state.duesPage - 1) * duesPageSize, state.duesPage * duesPageSize);
+  const rows = duesPageStudents.map(s => {
     const rec = duesRecordFor(s.id, month);
     const status = rec ? rec.status : '미납';
     const amount = rec ? Number(rec.amount) || 0 : DUES_DEFAULT_AMOUNT;
@@ -10581,6 +11283,7 @@ function renderDuesView() {
         <span class="att-roster-hint">${icon('info', 13)} 완납 = 오늘 날짜로 기록 · 면제 = 0원 · 미납 = 10,000원 유지</span>
       </header>
       <div class="dues-rows">${rows || '<p class="att-empty">담당 범위 안에 학생이 없습니다.</p>'}</div>
+      ${pagerHTML({ scope: 'dues', total: students.length, page: state.duesPage, size: duesPageSize, testid: 'dues-pager', label: '회비 명단 페이지' })}
     </section>
   </div>`;
 }
@@ -10775,6 +11478,17 @@ function renderCalendarReportPanel() {
         ${data.teacherList.length ? `<ul class="cal-report-people">${data.teacherList.map(t => `<li data-testid="cal-report-teacher-${escAttr(t.name)}"><b>${esc(t.name)}</b> <span>${t.total}건</span> <small>${esc(calTypeSummaryText(t.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 활동이 없습니다.</p>'}
       </div>
     </div>
+    ${data.wordDates.length ? `<section class="cal-report-box cal-report-worddates" data-testid="cal-report-worddates">
+      <h3>🪴 말씀데이트 기록 <span class="count-badge">${data.wordDates.length}</span></h3>
+      <ul class="cal-report-wd-list">${data.wordDates.map(x => {
+        const ev = x.event, rep = x.report;
+        return `<li data-testid="cal-report-worddate-${escAttr(ev.id)}" data-round="${escAttr(String(rep.round || ''))}">
+          <b>${esc((ev.student_names || []).join(', ') || rep.name || '')}</b> <small>${esc(ev.date)} · ${esc(calAuthorLabel(ev))}</small>
+          <span class="cal-report-wd-brief">${esc(x.summary || '')}</span>
+          ${rep.understanding ? `<span class="wd-und-badge und-${escAttr(rep.understanding)}">이해도 ${esc(rep.understanding)}</span>` : ''}
+        </li>`;
+      }).join('')}</ul>
+    </section>` : ''}
     <div class="cal-report-output">
       <div class="cal-report-output-head">
         <h3>보고서 전체 텍스트</h3>
@@ -10899,6 +11613,7 @@ function openCalendarModal(eventId, opts) {
   const sharedDefault = ev ? ev.is_shared === true : false;
   if (!own) {
     const d = parseYmd(ev.date);
+    const wdCard = (ev.type === '말씀데이트' && wordDateReportOf(ev)) ? wordDateCardHTML(ev) : '';
     modalOpen(`
       <div class="modal-head"><h2>${icon('calendar', 18)} 일정 상세</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
       <div class="cal-detail" data-testid="cal-modal-view">
@@ -10910,12 +11625,20 @@ function openCalendarModal(eventId, opts) {
           <div><dt>대상 학생</dt><dd>${(ev.student_names || []).length ? esc((ev.student_names || []).join(', ')) : '없음'}</dd></div>
           ${ev.memo ? `<div><dt>메모</dt><dd>${esc(ev.memo)}</dd></div>` : ''}
         </dl>
-        ${ev.activity ? `<div class="cal-detail-activity"><h4>진행 내용</h4><p>${esc(ev.activity)}</p></div>` : '<p class="modal-message">아직 진행 기록이 없습니다.</p>'}
+        ${wdCard}
+        ${!wdCard && ev.activity ? `<div class="cal-detail-activity"><h4>진행 내용</h4><p>${esc(ev.activity)}</p></div>` : ''}
+        ${!wdCard && !ev.activity ? '<p class="modal-message">아직 진행 기록이 없습니다.</p>' : ''}
         <p class="admin-note">${icon('info', 14)} ${ev.is_shared === true ? '전체 교사 공유 일정입니다. 수정·삭제는 작성자(총무) 또는 서무만 할 수 있습니다.' : '수정·삭제는 작성자 본인 또는 서무만 할 수 있습니다.'}</p>
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="cal-cancel">닫기</button></div>`);
     return;
   }
+  /* 대상 학생 선택 상태 초기화 (필터를 바꿔도 선택 유지) */
+  state.calSelectedIds = (!data.is_shared && Array.isArray(data.student_ids)) ? data.student_ids.slice() : [];
+  state.calStudentFilter = { grade: '', dept: '', q: '' };
+  state.calWordDraft = buildWordDateDraft(ev, state.calSelectedIds[0] || '', date);
+  const wdVisible = data.type === '말씀데이트' && !sharedDefault;
+  const evHasWordDate = ev && ev.type === '말씀데이트' && wordDateReportOf(ev);
   modalOpen(`
     <div class="modal-head"><h2>${ev ? '일정 수정 · 진행 기록' : '일정 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="calendar-save" data-id="${ev ? escAttr(ev.id) : ''}" data-testid="cal-form" novalidate>
@@ -10934,13 +11657,16 @@ function openCalendarModal(eventId, opts) {
       </div>
       <div class="field" id="cal-students-field" data-testid="cal-students-field" ${hasStudents ? '' : 'hidden'}>
         <label>대상 학생 <small>(말씀데이트 · 심방 · 상담 — 1명 또는 복수 선택)</small></label>
-        <div class="cal-student-picks" data-testid="cal-student-picks">
-          ${visibleStudents.length ? visibleStudents.map(s => {
-            const ck = Array.isArray(data.student_ids) && data.student_ids.includes(s.id);
-            return `<label class="cal-stu-check ${ck ? 'selected' : ''}"><input type="checkbox" name="student_ids" value="${escAttr(s.id)}" ${ck ? 'checked' : ''} data-testid="cal-student-${escAttr(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.grade)} · ${esc(s.department)}</small></label>`;
-          }).join('') : '<span class="att-empty">연결할 수 있는 담당 학생이 없습니다.</span>'}
-        </div>
+        ${renderCalStudentToolsHTML(visibleStudents)}
+        <div class="cal-student-picks" id="cal-students-list" data-testid="cal-student-picks">${renderCalStudentPicksHTML()}</div>
         <small class="field-hint">진행 완료로 저장하면 선택한 학생의 프로필 <b>활동 이력</b>과 <b>성장 추이</b>(만남 횟수·최근 만남일)에 자동으로 반영됩니다. 말씀데이트·심방은 만남 기록으로 집계됩니다. 담당 교사와 주교사도 이 일정을 조회할 수 있습니다.</small>
+      </div>
+      <div class="field cal-wd-field" id="cal-worddate-field" data-testid="cal-worddate-field" ${wdVisible ? '' : 'hidden'}>
+        <div class="cal-wd-head">
+          <h3>🪴 말씀데이트 작성 양식</h3>
+          ${evHasWordDate ? `<button type="button" class="btn btn-outline btn-sm" data-action="worddate-copy" data-id="${escAttr(ev.id)}" data-testid="cal-worddate-copy">📋 양식 복사</button>` : ''}
+        </div>
+        <div id="cal-worddate-box" data-testid="cal-worddate-box">${wordDateBoxInnerHTML()}</div>
       </div>
       <div class="cal-status-row">
         <div class="field"><label for="cal-status">진행 상태</label>
@@ -10956,7 +11682,7 @@ function openCalendarModal(eventId, opts) {
           <span><b>📢 전체 교사에게 공유</b> <small>체크하면 모든 교사의 교사 캘린더에 <b>[전체 · 총무]</b> 배지로 표시되는 전체 일정 공지가 됩니다. 체크를 끄면 아래 <b>대상 학생</b>에게 내용이 귀속되고 담당 교사·주교사가 확인할 수 있습니다. 공유 일정은 학생 만남 횟수(성장 추이)와 주간보고서에 집계되지 않습니다.</small></span>
         </label>
       </div>` : ''}
-      <div class="field"><label for="cal-activity">진행한 활동 내용 <small>(진행 완료 저장 시 필수 · 1000자 이하)</small></label><textarea id="cal-activity" name="activity" class="text-input" rows="3" maxlength="1000" placeholder="실제로 진행한 내용을 기록하세요. 저장하면 빗금이 사라지고 활성화됩니다." data-testid="cal-input-activity">${esc(data.activity || '')}</textarea></div>
+      <div class="field"><label for="cal-activity">진행한 활동 내용 <small>(진행 완료 저장 시 필수 · 1000자 이하 · 말씀데이트는 비우면 ‘3. 내용’으로 자동 저장)</small></label><textarea id="cal-activity" name="activity" class="text-input" rows="3" maxlength="1000" placeholder="실제로 진행한 내용을 기록하세요. 저장하면 빗금이 사라지고 활성화됩니다." data-testid="cal-input-activity">${esc(data.activity || '')}</textarea></div>
       <div class="field"><label for="cal-memo">계획 메모 <small>(선택 · 300자 이하)</small></label><textarea id="cal-memo" name="memo" class="text-input" rows="2" maxlength="300" placeholder="약속 장소, 준비물 등" data-testid="cal-input-memo">${esc(data.memo || '')}</textarea></div>
       <div class="login-error" id="cal-error" role="alert" hidden data-testid="cal-error"></div>
       <div class="modal-actions">
@@ -10967,6 +11693,182 @@ function openCalendarModal(eventId, opts) {
     </form>`);
 }
 
+/* ---------- 일정 모달: 학생 선택 필터(학년·부서·검색) — 600명 대응 ---------- */
+function renderCalStudentToolsHTML(visibleStudents) {
+  const list = visibleStudents || state.students.filter(s => canViewStudent(state.me, s));
+  if (list.length <= 12) return '';
+  const f = state.calStudentFilter || { grade: '', dept: '', q: '' };
+  const grades = Array.from(new Set(list.map(s => s.grade))).filter(Boolean);
+  const deptSource = f.grade ? Array.from(new Set(list.filter(s => s.grade === f.grade).map(s => s.department))) : Array.from(new Set(list.map(s => s.department)));
+  const depts = selectOptions(deptSource, f.dept).filter(d => !f.dept || d === f.dept || deptSource.includes(d));
+  return `<div class="cal-stu-tools" data-testid="cal-student-tools">
+    <select id="cal-stu-grade" class="filter-select" data-testid="cal-student-grade" aria-label="학생 학년 필터"><option value="">전체 학년</option>${grades.map(g => `<option value="${escAttr(g)}" ${f.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+    <select id="cal-stu-dept" class="filter-select" data-testid="cal-student-dept" aria-label="학생 부서 필터"><option value="">전체 부서</option>${depts.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+    <input id="cal-stu-q" type="search" class="text-input cal-stu-search" data-testid="cal-student-search" placeholder="학생 이름 검색" value="${escAttr(f.q || '')}" autocomplete="off" aria-label="학생 이름 검색">
+    <span class="cal-stu-sel-count" data-testid="cal-student-selected-count">선택 <b>${(state.calSelectedIds || []).length}</b>명</span>
+  </div>`;
+}
+function calPickerVisibleStudents() {
+  const me = state.me;
+  const f = state.calStudentFilter || { grade: '', dept: '', q: '' };
+  const q = String(f.q || '').trim().toLowerCase();
+  return (state.students || []).filter(s => canViewStudent(me, s)
+    && (!f.grade || s.grade === f.grade)
+    && (!f.dept || s.department === f.dept)
+    && (!q || String(s.name || '').toLowerCase().includes(q) || `${s.grade} ${s.department}`.toLowerCase().includes(q)));
+}
+function renderCalStudentPicksHTML() {
+  const list = calPickerVisibleStudents();
+  if (!list.length) return '<span class="att-empty">조건에 맞는 학생이 없습니다. 학년·부서·검색을 바꿔 보세요.</span>';
+  const sel = state.calSelectedIds || [];
+  const ordered = list.filter(s => sel.includes(s.id)).concat(list.filter(s => !sel.includes(s.id)));
+  const shown = ordered.slice(0, CAL_PICKER_LIMIT);
+  const moreNote = list.length > shown.length ? `<p class="cal-stu-more" data-testid="cal-student-more">${icon('info', 12)} ${list.length}명 중 ${shown.length}명 표시 — 학년·부서·이름 검색으로 좁혀 주세요.</p>` : '';
+  return shown.map(s => {
+    const ck = sel.includes(s.id);
+    return `<label class="cal-stu-check ${ck ? 'selected' : ''}"><input type="checkbox" name="student_ids" value="${escAttr(s.id)}" ${ck ? 'checked' : ''} data-testid="cal-student-${escAttr(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.grade)} · ${esc(s.department)}</small></label>`;
+  }).join('') + moreNote;
+}
+function refreshCalStudentList() {
+  const host = document.getElementById('cal-students-list');
+  if (host) host.innerHTML = renderCalStudentPicksHTML();
+  const cnt = document.querySelector('[data-testid="cal-student-selected-count"] b');
+  if (cnt) cnt.textContent = String((state.calSelectedIds || []).length);
+  const deptSel = document.getElementById('cal-stu-dept');
+  if (deptSel) {
+    const all = state.students.filter(s => canViewStudent(state.me, s));
+    const f = state.calStudentFilter;
+    const src = f.grade ? Array.from(new Set(all.filter(s => s.grade === f.grade).map(s => s.department))) : Array.from(new Set(all.map(s => s.department)));
+    deptSel.innerHTML = '<option value="">전체 부서</option>' + src.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  }
+}
+
+/* ---------- 말씀데이트 작성 양식 박스 (모달 내부) ---------- */
+function wordDateBoxInnerHTML() {
+  const d = state.calWordDraft;
+  if (!d) return '';
+  const s = d.studentId ? studentById(d.studentId) : null;
+  const stageItems = d.stage_items || [];
+  const goals = d.goals || [];
+  return `
+    <div class="wd-auto-grid">
+      <div class="wd-auto"><small>🔸이름</small><b data-testid="cal-worddate-name">${esc(d.name || (s ? s.name : '학생 미선택'))}</b></div>
+      <div class="wd-auto"><small>🔸만남일</small><b data-testid="cal-worddate-date">${esc(wordDateFmtDate(d.date))}</b></div>
+      <div class="wd-auto wd-round-field"><label for="cal-wd-round">회차</label><input id="cal-wd-round" type="number" min="1" max="999" value="${Number(d.round) || 1}" data-testid="cal-worddate-round"><span>회차</span></div>
+    </div>
+    ${!d.studentId ? `<p class="wd-empty" data-testid="cal-worddate-nostudent">대상 학생을 선택하면 이름 · 회차 · 현단계 · 이전 제목이 자동으로 채워집니다.</p>` : ''}
+    <div class="field"><label for="cal-wd-place">🔸장소</label><input id="cal-wd-place" type="text" class="text-input" maxlength="120" value="${escAttr(d.place || '')}" placeholder="예: 카페, 회관" data-testid="cal-worddate-place"></div>
+    <div class="field"><label for="cal-wd-situation">🔸현상황</label><textarea id="cal-wd-situation" class="text-input" rows="2" maxlength="1000" placeholder="신앙 · 개인생활 등 현재 상황" data-testid="cal-worddate-situation">${esc(d.situation || '')}</textarea></div>
+    <div class="wd-stage" data-testid="cal-worddate-stage">
+      <b class="wd-block-title" data-testid="cal-worddate-stage-title">🔸현단계 : ${normalizeExternalStage(d.external_stage) ? `<span class="ext-badge" data-stage="${escAttr(normalizeExternalStage(d.external_stage))}" data-testid="cal-worddate-ext">외적단계 ${esc(normalizeExternalStage(d.external_stage))}</span> · ` : ''}${esc(Number(d.stage) || 0)}단계(${esc(d.stage_title || '')})</b>
+      <div class="wd-stage-items">${stageItems.length ? stageItems.map((it, i) => `<button type="button" class="wd-stage-item ${it.checked ? 'on' : 'off'}" data-action="wd-stage-toggle" data-index="${i}" data-testid="cal-worddate-stage-${escAttr(it.id)}" aria-pressed="${it.checked ? 'true' : 'false'}"><span class="wd-stage-no">${i + 1})</span><span class="wd-stage-text">${esc(it.text)}</span><span class="wd-mark">${it.checked ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO}</span></button>`).join('') : '<span class="wd-empty">표시할 단계 항목이 없습니다.</span>'}</div>
+      <small class="field-hint">학생의 이번 달 0~8단계 성장 체크리스트에서 자동으로 불러옵니다. 항목을 누르면 ⭕️/❌가 바뀌고 학생 체크리스트에도 바로 저장됩니다.</small>
+    </div>
+    <div class="wd-titles" data-testid="cal-worddate-titles">
+      <b class="wd-block-title">1. 제목(누적하여 기록)</b>
+      <ul class="wd-plain-list" id="cal-worddate-title-list" data-testid="cal-worddate-title-list">${wordDateTitleListInnerHTML()}</ul>
+      <div class="wd-inline-input"><span>${Number(d.round) || 1}회차</span><input id="cal-wd-title" type="text" class="text-input" maxlength="160" value="${escAttr(d.titleInput || '')}" placeholder="이번 회차 제목 (예: 하나님의 존재성)" data-testid="cal-worddate-title"></div>
+    </div>
+    <div class="wd-goals" data-testid="cal-worddate-goals">
+      <b class="wd-block-title">2. 학습목표 <small>(교사가 직접 작성 · 항목 추가/삭제)</small></b>
+      ${goals.length ? goals.map((g, i) => `<div class="wd-goal-row">
+        <span class="wd-goal-no">${i + 1}</span>
+        <input type="text" class="text-input" data-wd-goal-input="${i}" data-testid="cal-worddate-goal-input-${i}" value="${escAttr(g.text || '')}" maxlength="300" placeholder="학습목표를 직접 입력하세요" aria-label="학습목표 ${i + 1}">
+        <button type="button" class="icon-btn sm wd-goal-remove" data-action="wd-goal-remove" data-index="${i}" data-testid="cal-worddate-goal-remove-${i}" aria-label="학습목표 ${i + 1} 삭제" title="학습목표 삭제">−</button>
+      </div>`).join('') : '<p class="wd-empty" data-testid="cal-worddate-goal-empty">학습목표가 없습니다. ‘＋ 학습목표 추가’로 직접 작성하세요.</p>'}
+      <button type="button" class="btn btn-outline btn-sm wd-add-btn" data-action="wd-goal-add" data-testid="cal-worddate-goal-add">${icon('plus', 14)} 학습목표 추가</button>
+    </div>
+    <div class="field"><label for="cal-wd-content">3. 내용(간단히)</label><textarea id="cal-wd-content" class="text-input" rows="3" maxlength="2000" placeholder="나눈 내용을 간단히 정리해 주세요." data-testid="cal-worddate-content">${esc(d.content || '')}</textarea></div>
+    <div class="wd-achievements" data-testid="cal-worddate-achievements">
+      <b class="wd-block-title">4. 학습목표 달성여부 <small>(2번 학습목표 그대로 연동 · ⭕️/❌ 토글)</small></b>
+      <div id="cal-worddate-achievements-list">${wordDateAchievementsInnerHTML()}</div>
+    </div>
+    <div class="field wd-understanding-field"><label>5. 이해도</label>
+      <div class="wd-understanding" role="group" aria-label="이해도 선택">${WORD_DATE_UNDERSTANDING.map(v => `<button type="button" class="wd-und-btn ${d.understanding === v ? 'active' : ''}" data-action="wd-understanding" data-value="${v}" data-testid="cal-worddate-understanding-${v}" aria-pressed="${d.understanding === v ? 'true' : 'false'}">${v}</button>`).join('')}</div>
+    </div>
+    <div class="field"><label for="cal-wd-reaction">6. 반응(달성여부와 이해도의 근거 포함)</label><textarea id="cal-wd-reaction" class="text-input" rows="3" maxlength="2000" placeholder="학생의 반응과 달성·이해도의 근거를 적어 주세요." data-testid="cal-worddate-reaction">${esc(d.reaction || '')}</textarea></div>
+    <div class="field"><label for="cal-wd-next">7. 다음 만남일</label><input id="cal-wd-next" type="date" value="${escAttr(d.next_date || '')}" data-testid="cal-worddate-next"></div>
+    <div class="field"><label for="cal-wd-notes">8. 특이사항</label><textarea id="cal-wd-notes" class="text-input" rows="2" maxlength="1000" placeholder="그 밖의 특이사항" data-testid="cal-worddate-notes">${esc(d.notes || '')}</textarea></div>`;
+}
+function wordDateTitleListInnerHTML() {
+  const d = state.calWordDraft;
+  if (!d) return '';
+  const prev = (d.prevTitles || []).slice().sort((a, b) => a.round - b.round);
+  const curTitle = String(d.titleInput || '').trim();
+  const titleLines = prev.map(t => `<li data-round="${escAttr(String(t.round))}">- ${esc(String(t.round))}회차: ${esc(t.title)}</li>`);
+  if (curTitle && Number(d.round) >= 1) {
+    const idx = prev.findIndex(t => Number(t.round) === Number(d.round));
+    if (idx >= 0) titleLines[idx] = `<li data-round="${escAttr(String(d.round))}" class="is-current">- ${esc(String(d.round))}회차: ${esc(curTitle)}</li>`;
+    else titleLines.push(`<li data-round="${escAttr(String(d.round))}" class="is-current">- ${esc(String(d.round))}회차: ${esc(curTitle)}</li>`);
+  }
+  return titleLines.length ? titleLines.join('') : '<li class="wd-empty">이전 회차 제목이 없습니다.</li>';
+}
+function wordDateAchievementsInnerHTML() {
+  const d = state.calWordDraft;
+  if (!d) return '';
+  const goalsWithText = (d.goals || []).map((g, i) => ({ g, i })).filter(x => String(x.g.text || '').trim());
+  if (!goalsWithText.length) return '<p class="wd-empty" data-testid="cal-worddate-achieve-empty">2번 학습목표를 입력하면 여기에 자동으로 표시됩니다.</p>';
+  return goalsWithText.map(x => `<button type="button" class="wd-achv-item ${x.g.done ? 'on' : 'off'}" data-action="wd-goal-toggle" data-index="${x.i}" data-testid="cal-worddate-achieve-${x.i}" aria-pressed="${x.g.done ? 'true' : 'false'}"><span class="wd-mark">${x.g.done ? WORD_DATE_MARK_OK : WORD_DATE_MARK_NO}</span><span class="wd-achv-text">${esc(x.g.text)}</span></button>`).join('');
+}
+function refreshWordDateBox() {
+  const box = document.getElementById('cal-worddate-box');
+  if (!box || !state.calWordDraft) return;
+  box.innerHTML = wordDateBoxInnerHTML();
+}
+function syncWordDateDraftFromDom() {
+  const d = state.calWordDraft;
+  if (!d) return;
+  const val = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  const place = val('cal-wd-place'); if (place !== null) d.place = place;
+  const sit = val('cal-wd-situation'); if (sit !== null) d.situation = sit;
+  const content = val('cal-wd-content'); if (content !== null) d.content = content;
+  const reaction = val('cal-wd-reaction'); if (reaction !== null) d.reaction = reaction;
+  const next = val('cal-wd-next'); if (next !== null) d.next_date = next;
+  const notes = val('cal-wd-notes'); if (notes !== null) d.notes = notes;
+  const title = val('cal-wd-title'); if (title !== null) d.titleInput = title;
+  const roundRaw = val('cal-wd-round'); if (roundRaw !== null) { const r = Number(roundRaw); if (Number.isFinite(r) && r >= 1) d.round = Math.min(999, Math.floor(r)); }
+  const dateEl = val('cal-date'); if (dateEl) d.date = dateEl;
+  document.querySelectorAll('[data-wd-goal-input]').forEach(inp => {
+    const i = Number(inp.getAttribute('data-wd-goal-input'));
+    if (d.goals[i]) d.goals[i].text = inp.value;
+  });
+}
+function syncWordDateForStudentChange() {
+  const d = state.calWordDraft;
+  if (!d) return;
+  const first = (state.calSelectedIds && state.calSelectedIds[0]) || '';
+  if (first === d.studentId) return;
+  const keepReport = d.hasReport === true && !!d.eventId;
+  d.studentId = first;
+  const s = first ? studentById(first) : null;
+  d.name = s ? s.name : '';
+  d.external_stage = externalStageOf(s);
+  const stg = wordDateFrontierStage(first);
+  if (!keepReport) {
+    const auto = wordDateAutoFields(first, d.eventId || '');
+    d.round = first ? auto.round : 1;
+    d.prevTitles = first ? auto.prevTitles : [];
+    d.stage = stg.stage; d.stage_title = stg.title; d.stage_items = stg.items;
+  } else {
+    d.stage = stg.stage; d.stage_title = stg.title; d.stage_items = stg.items;
+  }
+  refreshWordDateBox();
+}
+function syncWordDateField() {
+  const typeEl = document.getElementById('cal-type');
+  const wrap = document.getElementById('cal-worddate-field');
+  if (!typeEl || !wrap) return;
+  const sharedEl = document.getElementById('cal-shared');
+  const isShared = !!(sharedEl && sharedEl.checked);
+  const show = typeEl.value === '말씀데이트' && !isShared;
+  wrap.hidden = !show;
+  if (show) {
+    if (!state.calWordDraft) state.calWordDraft = buildWordDateDraft(null, (state.calSelectedIds || [])[0] || '', (document.getElementById('cal-date') || {}).value || '');
+    syncWordDateDraftFromDom();
+    refreshWordDateBox();
+  }
+}
+
 /* 일정 모달: 유형·전체 공유 체크 상태에 따라 '대상 학생' 입력 영역 표시를 동기화한다 */
 function syncCalStudentsField() {
   const typeEl = document.getElementById('cal-type');
@@ -10975,6 +11877,7 @@ function syncCalStudentsField() {
   const sharedEl = document.getElementById('cal-shared');
   const isShared = !!(sharedEl && sharedEl.checked);
   field.hidden = !(CAL_STUDENT_TYPES.includes(typeEl.value) && !isShared);
+  syncWordDateField();
 }
 
 async function handleCalendarSave(form) {
@@ -10983,19 +11886,39 @@ async function handleCalendarSave(form) {
   const fd = new FormData(form);
   const type = String(fd.get('type') || '').trim();
   const status = String(fd.get('status') || CAL_STATUS_PLANNED).trim();
-  const activity = String(fd.get('activity') || '').trim();
-  const student_ids = CAL_STUDENT_TYPES.includes(type) ? fd.getAll('student_ids').map(String) : [];
+  const isShared = !!(document.getElementById('cal-shared') && document.getElementById('cal-shared').checked);
+  let activity = String(fd.get('activity') || '').trim();
+  const student_ids = CAL_STUDENT_TYPES.includes(type) && !isShared ? (state.calSelectedIds || []).slice() : [];
+  let word_date_report = '';
+  let wdReport = null;
+  if (type === '말씀데이트' && !isShared) {
+    syncWordDateDraftFromDom();
+    wdReport = wordDateDraftToReport(state.calWordDraft);
+    if (wdReport && !wordDateReportIsEmpty(wdReport)) {
+      if (wdReport.name) wdReport.name = wdReport.name;
+      else if (student_ids[0]) { const s0 = studentById(student_ids[0]); if (s0) wdReport.name = s0.name; }
+      word_date_report = JSON.stringify(wdReport);
+      if (!activity && wdReport.content) activity = wdReport.content.slice(0, 1000);
+    }
+  }
+  let title = String(fd.get('title') || '').trim();
+  if (!title && type === '말씀데이트') {
+    const nm = (wdReport && wdReport.name) || (student_ids[0] ? (studentById(student_ids[0]) || {}).name : '');
+    if (nm) title = `말씀데이트 — ${nm}`;
+  }
   if (status === CAL_STATUS_DONE && !activity) {
-    if (err) { err.hidden = false; err.textContent = '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.'; }
-    toast('진행한 활동 내용을 입력해 주세요.', 'error');
+    const msg = type === '말씀데이트' ? '진행 완료로 저장하려면 말씀데이트 ‘3. 내용’ 또는 진행한 활동 내용을 입력해 주세요.' : '진행 완료로 저장하려면 진행한 활동 내용을 입력해 주세요.';
+    if (err) { err.hidden = false; err.textContent = msg; }
+    toast(msg, 'error');
     return;
   }
   const payload = {
     id: form.dataset.id || undefined,
-    type, title: String(fd.get('title') || '').trim(), date: String(fd.get('date') || '').trim(),
+    type, title, date: String(fd.get('date') || '').trim(),
     start_time: String(fd.get('start_time') || '').trim(), end_time: String(fd.get('end_time') || '').trim(),
     student_ids, memo: String(fd.get('memo') || '').trim(), status, activity,
-    is_shared: !!(document.getElementById('cal-shared') && document.getElementById('cal-shared').checked)
+    word_date_report,
+    is_shared: isShared
   };
   const btn = form.querySelector('button[type="submit"]');
   if (btn && btn.disabled) return;
@@ -11003,6 +11926,7 @@ async function handleCalendarSave(form) {
   try {
     const data = await Api.saveCalendarEvent(state.token, payload);
     applyDataPayload(data);
+    if (state.view === 'profile' && state.currentStudentId) state.profileOpen[state.currentStudentId] = { ...(state.profileOpen[state.currentStudentId] || {}), activity: true };
     closeModal();
     toast(status === CAL_STATUS_DONE ? `일정을 진행 완료로 저장했습니다. 완료 표시가 활성화됩니다.${STAGE_MEETING_TYPES.includes(type) && student_ids.length ? ' 학생 성장 추이의 만남 횟수에 자동 반영됩니다.' : ''}` : '일정을 저장했습니다.', 'success');
     render();
@@ -11029,14 +11953,14 @@ function handleCalendarDelete(id) {
   }, '삭제');
 }
 
-async function handleCalReportCopy() {
-  const el = document.querySelector('[data-testid="cal-report-text"]');
-  const text = el ? el.textContent : '';
-  if (!text) return;
+async function copyTextToClipboard(text, okMsg) {
+  if (!text) return false;
+  const okText = okMsg || '복사했습니다.';
   try {
     if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
     await navigator.clipboard.writeText(text);
-    toast('주간보고서 전체 텍스트를 복사했습니다.', 'success');
+    toast(okText, 'success');
+    return true;
   } catch (e) {
     try {
       const ta = document.createElement('textarea');
@@ -11044,10 +11968,48 @@ async function handleCalReportCopy() {
       document.body.appendChild(ta); ta.focus(); ta.select();
       const ok = document.execCommand('copy');
       ta.remove();
-      toast(ok ? '주간보고서 전체 텍스트를 복사했습니다.' : '복사하지 못했습니다. 텍스트를 길게 눌러 복사해 주세요.', ok ? 'success' : 'error');
+      toast(ok ? okText : '복사하지 못했습니다. 텍스트를 길게 눌러 복사해 주세요.', ok ? 'success' : 'error');
+      return ok;
     } catch (e2) {
       toast('복사하지 못했습니다. 텍스트를 길게 눌러 복사해 주세요.', 'error');
+      return false;
     }
+  }
+}
+
+async function handleCalReportCopy() {
+  const el = document.querySelector('[data-testid="cal-report-text"]');
+  const text = el ? el.textContent : '';
+  if (!text) return;
+  await copyTextToClipboard(text, '주간보고서 전체 텍스트를 복사했습니다.');
+}
+
+async function handleWordDateCopy(eventId) {
+  const ev = (state.calendar || []).find(x => x.id === eventId);
+  if (!ev) return;
+  const rep = wordDateReportOf(ev);
+  if (!rep) { toast('저장된 말씀데이트 양식이 없습니다.', 'info'); return; }
+  await copyTextToClipboard(buildWordDateTemplate(ev, rep), '🪴말씀데이트🪴 양식을 복사했습니다.');
+}
+
+async function handleWordDateStageToggle(item) {
+  const d = state.calWordDraft;
+  if (!d || !d.studentId || !item) return;
+  const month = todayMonth();
+  const map = stageCheckedMap(d.studentId, month);
+  map[item.id] = item.checked === true;
+  const trueMap = stageTrueMap(map);
+  const snapshot = applyLocalStageRecord(d.studentId, month, trueMap);
+  try {
+    const data = await Api.saveStageCheck(state.token, { student_id: d.studentId, month, checked_items: trueMap });
+    applyDataPayload(data);
+  } catch (err) {
+    item.checked = !item.checked;
+    const list = state.stageChecks || [];
+    if (snapshot.before) Object.assign(snapshot.rec, snapshot.before);
+    else { const idx = list.indexOf(snapshot.rec); if (idx >= 0) list.splice(idx, 1); }
+    refreshWordDateBox();
+    handleApiError(err, '성장 체크리스트를 저장하지 못했습니다.');
   }
 }
 
@@ -11061,12 +12023,15 @@ function renderStudentActivitySection(student) {
     titleHtml: `${icon('calendar', 17)} 활동 이력`,
     badge: `${list.length}건`,
     bodyHtml: `<p class="profile-acc-desc">말씀데이트 · 심방 · 상담을 진행 완료로 저장하면 작성자 직책과 무관하게 해당 학생에게 귀속되어 자동으로 기록됩니다. · ${esc(student.name)}</p>
-    ${list.length ? `<ul class="activity-list">${list.map(ev => `
+    ${list.length ? `<ul class="activity-list">${list.map(ev => {
+      const wdCard = (ev.type === '말씀데이트' && wordDateReportOf(ev)) ? wordDateCardHTML(ev, { compact: true }) : '';
+      return `
       <li class="activity-item activity-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${me && ev.teacher_id !== me.id ? 'is-other-author' : ''}" data-testid="activity-item-${escAttr(ev.id)}" data-type="${escAttr(ev.type)}" data-author="${escAttr(ev.teacher_name || '')}">
         <div class="activity-item-head">${calTypeBadge(ev.type)} <b>${esc(ev.title)}</b> <span class="activity-date">${esc(ev.date)}${ev.start_time ? ` ${esc(ev.start_time)}` : ''}</span></div>
-        <div class="activity-item-meta">담당 <span class="cal-author-badge" data-testid="activity-author-${escAttr(ev.id)}">${esc(calAuthorLabel(ev))}</span></div>
-        ${ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : ''}
-      </li>`).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}`
+        <div class="activity-item-meta">담당 <span class="cal-author-badge" data-testid="activity-author-${escAttr(ev.id)}">${esc(calAuthorLabel(ev))}</span>${wdCard ? ` · <span class="wd-mini-summary" data-testid="activity-worddate-summary-${escAttr(ev.id)}">${esc(wordDateSummaryLine(ev))}</span>` : ''}</div>
+        ${wdCard || (ev.activity ? `<p class="activity-item-body">${esc(ev.activity)}</p>` : '')}
+      </li>`;
+    }).join('')}</ul>` : `<p class="att-empty" data-testid="activity-empty">아직 진행 완료된 활동 기록이 없습니다.</p>`}`
   });
 }
 
@@ -11087,7 +12052,7 @@ function stageGroupCollapsed(studentId, stage, curStage) {
   return curStage !== null ? stage > curStage + 1 : stage > 0;
 }
 
-function renderStudentStagesSection(student) {
+function studentStagesInnerHTML(student) {
   const month = stageMonthValue();
   const st = stageMonthStatus(student.id, month);
   const change = stageChangeOf(student.id, month);
@@ -11121,13 +12086,7 @@ function renderStudentStagesSection(student) {
   }).join('');
   const series = stageTrendSeries(student.id, month, 6);
   const rec = st.rec;
-  return profileAccSectionHtml(student.id, 'stages', {
-    sectionClass: 'stage-section',
-    sectionTestid: 'student-stages',
-    sectionAttrs: ` data-student-id="${escAttr(student.id)}" data-month="${escAttr(month)}"`,
-    titleHtml: `${icon('listCheck', 17)} 0~8단계 성장 체크리스트`,
-    badge: curStage === null ? '미측정' : `현재 ${curStage}단계`,
-    bodyHtml: `<div class="profile-acc-subhead"><p class="profile-acc-desc">한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 현재 단계는 달성한 단계 중 가장 높은 단계이며, 체크는 자동 저장됩니다.</p><span class="att-scope-chip">${esc(student.name)} · ${esc(monthLabel(month))}</span></div>
+  return `<div class="profile-acc-subhead"><p class="profile-acc-desc">한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 현재 단계는 달성한 단계 중 가장 높은 단계이며, 체크는 자동 저장됩니다.</p><span class="att-scope-chip">${esc(student.name)} · ${esc(monthLabel(month))}</span></div>
     <div class="stage-summary" data-testid="stage-summary">
       <span class="stage-summary-item"><small>현재 단계</small><b class="stage-badge" data-testid="profile-stage-badge" data-stage="${curStage === null ? '' : curStage}">${curStage === null ? '미측정' : curStage + '단계'}</b></span>
       <span class="stage-summary-item"><small>전월 대비</small>${changeHtml}</span>
@@ -11151,15 +12110,104 @@ function renderStudentStagesSection(student) {
       <h3>${icon('trendUp', 15)} ${esc(student.name)} 단계향상 추이</h3>
       ${buildStageTrendSvg(series, { testid: 'stage-trend-svg', studentId: student.id, label: `${student.name} 단계향상 추이` })}
     </div>
-    <p class="stage-foot-note">${icon('info', 13)} 교사 캘린더에서 <b>말씀데이트</b>·<b>심방</b> 일정을 <b>진행 완료</b>로 저장하면 이번 달 만남·최근 만남일에 자동 반영됩니다.</p>`
+    <p class="stage-foot-note">${icon('info', 13)} 교사 캘린더에서 <b>말씀데이트</b>·<b>심방</b> 일정을 <b>진행 완료</b>로 저장하면 이번 달 만남·최근 만남일에 자동 반영됩니다.</p>`;
+}
+function renderStudentStagesSection(student) {
+  const month = stageMonthValue();
+  const curStage = stageMonthStatus(student.id, month).stage;
+  return profileAccSectionHtml(student.id, 'stages', {
+    sectionClass: 'stage-section',
+    sectionTestid: 'student-stages',
+    sectionAttrs: ` data-student-id="${escAttr(student.id)}" data-month="${escAttr(month)}"`,
+    titleHtml: `${icon('listCheck', 17)} 0~8단계 성장 체크리스트`,
+    badge: curStage === null ? '미측정' : `현재 ${curStage}단계`,
+    bodyHtml: studentStagesInnerHTML(student)
   });
+}
+/* ---------- 프로필 수정: 외적 단계(A~G) 선택 + 기준표 · 내적 0~8단계 체크리스트 ---------- */
+function renderExtStageDetailHTML(code) {
+  const ext = normalizeExternalStage(code);
+  const def = externalStageDef(ext);
+  if (!def) return `<p class="wd-empty ext-stage-detail-empty" data-testid="ext-stage-detail-empty">단계를 선택하면 해당 외적 단계의 기준표를 보여 줍니다.</p>`;
+  const list = arr => (arr || []).map(x => `<li>${esc(x)}</li>`).join('');
+  return `<table class="ext-stage-table" data-testid="ext-stage-table">
+    <tbody>
+      <tr><th>대상</th><td data-testid="ext-detail-label"><span class="ext-badge" data-stage="${escAttr(def.code)}">${esc(def.code)}</span> ${esc(def.label)}</td></tr>
+      <tr><th>1. 활동기준</th><td data-testid="ext-detail-activity"><ul>${list(def.activity)}</ul></td></tr>
+      <tr><th>2. 만남/말씀데이트 기준</th><td data-testid="ext-detail-meet"><ul>${list(def.meet)}</ul></td></tr>
+      <tr><th>분기 평가 기준</th><td data-testid="ext-detail-quarter">${esc(def.quarter)}</td></tr>
+      <tr><th>목표</th><td data-testid="ext-detail-goal">${esc(def.goal)}</td></tr>
+    </tbody>
+  </table>`;
+}
+function renderExternalStageEditSection(draft) {
+  const ext = externalStageOf(draft);
+  const btn = def => {
+    const on = def.code === ext;
+    return `<button type="button" class="ext-stage-btn ${on ? 'selected' : ''}" data-action="ext-stage-pick" data-stage="${escAttr(def.code)}" data-testid="ext-stage-btn-${escAttr(def.code)}" aria-pressed="${on ? 'true' : 'false'}"><b>${esc(def.code)}</b><span>${esc(def.label)}</span></button>`;
+  };
+  return `<section class="ext-stage-edit-section" data-testid="ext-stage-edit-section">
+    <header class="ext-stage-edit-head">
+      <h2>🌱 외적 부분 — 외적 단계 (A~G) <span class="count-badge" data-testid="ext-stage-selected">${esc(ext || '미설정')}</span></h2>
+      <p class="field-hint">학생의 현재 외적 단계를 선택하세요. 선택한 단계의 활동기준 · 만남/말씀데이트 기준 · 분기 평가 · 목표를 함께 보여 줍니다. (D는 D-1 주일 / D-2 월,화)</p>
+    </header>
+    <div class="ext-stage-picker" data-testid="ext-stage-picker">
+      ${EXTERNAL_STAGE_DEFS.map(btn).join('')}
+      <button type="button" class="ext-stage-btn ext-stage-none ${ext ? '' : 'selected'}" data-action="ext-stage-pick" data-stage="" data-testid="ext-stage-btn-none" aria-pressed="${ext ? 'false' : 'true'}"><b>–</b><span>미설정</span></button>
+    </div>
+    <div class="ext-stage-detail" data-testid="ext-stage-detail" data-stage="${escAttr(ext)}">${renderExtStageDetailHTML(ext)}</div>
+  </section>`;
+}
+function refreshExtStageEditDom() {
+  if (!state.draft) return;
+  const ext = externalStageOf(state.draft);
+  document.querySelectorAll('.ext-stage-btn').forEach(b => {
+    const bs = normalizeExternalStage(b.dataset.stage || '');
+    const on = bs && bs === ext;
+    b.classList.toggle('selected', !!on || (!bs && !ext));
+    b.setAttribute('aria-pressed', on || (!bs && !ext) ? 'true' : 'false');
+  });
+  const sel = document.querySelector('[data-testid="ext-stage-selected"]');
+  if (sel) sel.textContent = ext || '미설정';
+  const det = document.querySelector('[data-testid="ext-stage-detail"]');
+  if (det) { det.dataset.stage = ext; det.innerHTML = renderExtStageDetailHTML(ext); }
+}
+function renderInternalStageEditSection(draft) {
+  if (!draft || !draft.id) {
+    return `<section class="int-stage-edit-section" data-testid="int-stage-edit-section">
+      <header class="int-stage-edit-head">
+        <h2>🔸 내적 부분 — 0~8단계 성장 체크리스트</h2>
+        <p class="field-hint" data-testid="int-stage-edit-new-hint">학생을 먼저 저장하면 이 화면에서 0~8단계 성장 체크리스트(월별 체크 · 지난달 불러오기)를 입력할 수 있습니다.</p>
+      </header>
+    </section>`;
+  }
+  const month = stageMonthValue();
+  const curStage = stageMonthStatus(draft.id, month).stage;
+  const student = state.students.find(x => x.id === draft.id) || draft;
+  return `<section class="int-stage-edit-section" data-testid="int-stage-edit-section">
+    <header class="int-stage-edit-head">
+      <h2>🔸 내적 부분 — 0~8단계 성장 체크리스트 <span class="count-badge" data-testid="int-stage-edit-badge">${curStage === null ? '미측정' : `현재 ${curStage}단계`}</span></h2>
+      <p class="field-hint">한 단계의 항목을 모두 체크하면 이 단계를 달성합니다. 체크 · 월 이동은 자동 저장됩니다.</p>
+    </header>
+    <div class="student-stages-editor" data-testid="student-stages-editor" data-student-id="${escAttr(draft.id)}" data-month="${escAttr(month)}">${studentStagesInnerHTML(student)}</div>
+  </section>`;
 }
 
 function refreshStudentStagesDom(studentId) {
   const s = state.students.find(x => x.id === studentId);
-  const host = document.querySelector('[data-testid="student-stages"]');
-  if (!s || !host) return;
+  if (!s) return;
   const y = window.scrollY || 0;
+  const ed = document.querySelector('[data-testid="student-stages-editor"]');
+  if (ed) {
+    ed.innerHTML = studentStagesInnerHTML(s);
+    ed.setAttribute('data-month', stageMonthValue());
+    const badge = document.querySelector('[data-testid="int-stage-edit-badge"]');
+    if (badge) { const cur = stageMonthStatus(studentId, stageMonthValue()).stage; badge.textContent = cur === null ? '미측정' : `현재 ${cur}단계`; }
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
+    return;
+  }
+  const host = document.querySelector('[data-testid="student-stages"]');
+  if (!host) return;
   host.outerHTML = renderStudentStagesSection(s);
   if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
 }
@@ -11242,7 +12290,10 @@ function renderStagesDynamic() {
     trendId = filtered[0] ? filtered[0].id : '';
     state.stageTrendStudentId = trendId;
   }
-  const rowsHtml = filtered.length ? filtered.map(s => {
+  const stagePageSize = PAGE_SIZE_STAGE;
+  state.stagePage = clampPage(state.stagePage, filtered.length, stagePageSize);
+  const pageRows = filtered.slice((state.stagePage - 1) * stagePageSize, state.stagePage * stagePageSize);
+  const rowsHtml = filtered.length ? pageRows.map(s => {
     const cells = months.map(m => {
       const st = stageMonthStatus(s.id, m);
       const ch = stageChangeOf(s.id, m);
@@ -11254,14 +12305,16 @@ function renderStagesDynamic() {
     }).join('');
     const change = stageChangeOf(s.id, anchor);
     const meet = stageMeetingSummary(s.id, anchor);
+    const extCode = externalStageOf(s);
     return `<tr class="stage-table-row ${trendId === s.id ? 'is-selected' : ''}" data-action="stage-pick-student" data-id="${escAttr(s.id)}" data-testid="stage-table-row-${escAttr(s.id)}">
       <td class="stage-name-cell"><b>${esc(s.name)}</b></td>
       <td class="stage-scope-cell"><span class="mini-chip">${esc(s.grade)}</span> <span class="mini-chip">${esc(s.department)}</span></td>
+      <td class="stage-ext-cell" data-testid="stage-row-ext-${escAttr(s.id)}" data-stage="${escAttr(extCode)}">${extCode ? `<span class="ext-badge" data-stage="${escAttr(extCode)}" title="${escAttr(externalStageTitle(extCode))}">${esc(extCode)}</span>` : '<span class="stage-blank">–</span>'}</td>
       ${cells}
       <td data-testid="stage-row-change-${escAttr(s.id)}"><span class="stage-change stage-change-${stageChangeClass(change)}">${change ? stageChangeLabel(change) : '–'}</span></td>
       <td data-testid="stage-row-last-${escAttr(s.id)}">${meet.lastDate ? `${esc(meet.lastDate)} <small>(${meet.elapsed}일 전)</small>` : '<span class="stage-blank">–</span>'}</td>
     </tr>`;
-  }).join('') : `<tr><td colspan="${months.length + 4}" class="att-empty">조건에 맞는 학생이 없습니다.</td></tr>`;
+  }).join('') : `<tr><td colspan="${months.length + 5}" class="att-empty">조건에 맞는 학생이 없습니다.</td></tr>`;
   const dist = [];
   for (let n = 0; n <= STAGE_MAX; n++) dist.push(filtered.filter(s => stageMonthStatus(s.id, anchor).stage === n).length);
   const unmeasured = filtered.filter(s => stageMonthStatus(s.id, anchor).stage === null).length;
@@ -11270,6 +12323,14 @@ function renderStagesDynamic() {
       <span class="stage-dist-no">${n}단계</span>
       <b class="stage-dist-count">${c}<small>명</small></b>
       <span class="stage-dist-bar"><i style="width:${Math.round((c / maxDist) * 100)}%"></i></span>
+    </div>`).join('');
+  const extDist = EXTERNAL_STAGE_CODES.map(code => ({ code, count: filtered.filter(s => externalStageOf(s) === code).length }));
+  const extUnset = filtered.filter(s => !externalStageOf(s)).length;
+  const maxExtDist = Math.max(1, ...extDist.map(x => x.count));
+  const extDistHtml = extDist.map(x => `<div class="stage-dist-card ext-dist-card ${x.count ? '' : 'is-empty'}" data-testid="stage-ext-dist-${escAttr(x.code)}" data-count="${x.count}">
+      <span class="stage-dist-no"><span class="ext-badge" data-stage="${escAttr(x.code)}">${esc(x.code)}</span> ${esc((externalStageDef(x.code) || {}).label || '')}</span>
+      <b class="stage-dist-count">${x.count}<small>명</small></b>
+      <span class="stage-dist-bar"><i style="width:${Math.round((x.count / maxExtDist) * 100)}%"></i></span>
     </div>`).join('');
   const trendStudent = state.students.find(s => s.id === trendId) || null;
   const trendSeries = trendId ? stageTrendSeries(trendId, anchor, 6) : [];
@@ -11286,17 +12347,23 @@ function renderStagesDynamic() {
   return `<div class="stage-table-wrap" data-testid="stage-table-wrap">
     <table class="stage-table" data-testid="stage-table">
       <thead><tr>
-        <th rowspan="2">학생</th><th rowspan="2">학년·부서</th>
+        <th rowspan="2">학생</th><th rowspan="2">학년·부서</th><th rowspan="2">외적 단계</th>
         ${months.map(m => `<th class="stage-month-th" data-testid="stage-month-th-${escAttr(m)}">${esc(monthLabel(m))}</th>`).join('')}
         <th rowspan="2">전월 대비</th><th rowspan="2">최근 만남일</th>
       </tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
   </div>
+  ${pagerHTML({ scope: 'stage', total: filtered.length, page: state.stagePage, size: stagePageSize, testid: 'stage-pager', label: '성장 추이 표 페이지' })}
   <section class="stage-dist-section" data-testid="stage-dist-section">
     <h3>${icon('students', 15)} ${esc(monthLabel(anchor))} 현재 단계별 학생 수</h3>
     <div class="stage-dist-grid">${distHtml}</div>
     ${unmeasured ? `<p class="stage-foot-note" data-testid="stage-dist-unmeasured">미측정 ${unmeasured}명 (체크·만남 기록 없음)</p>` : ''}
+  </section>
+  <section class="stage-dist-section stage-ext-dist-section" data-testid="stage-ext-dist-section">
+    <h3>🌱 외적 단계(A~G)별 학생 수 <small>내적 단계와 함께 표시 · 외적 단계는 프로필 수정에서 입력</small></h3>
+    <div class="stage-dist-grid stage-ext-dist-grid">${extDistHtml}</div>
+    ${extUnset ? `<p class="stage-foot-note" data-testid="stage-ext-dist-unset">외적 단계 미설정 ${extUnset}명</p>` : ''}
   </section>
   ${trendHtml}`;
 }
@@ -11315,21 +12382,24 @@ function renderStagesView() {
   const filtered = stageFilteredStudents();
   const gradeOpts = state.org.grades.filter(g => (state.students || []).some(s => s.grade === g));
   const deptOpts = state.stageGrade ? gradeDepts(state.stageGrade) : state.org.departments;
+  const missedPageSize = PAGE_SIZE_MISSED;
+  state.stageMissedPage = clampPage(state.stageMissedPage, sum.missed.length, missedPageSize);
+  const missedPage = sum.missed.slice((state.stageMissedPage - 1) * missedPageSize, state.stageMissedPage * missedPageSize);
   const missedHtml = sum.missed.length ? `<div class="stage-table-wrap"><table class="stage-table stage-missed-table" data-testid="stage-missed-table">
     <thead><tr><th>학생</th><th>학년·부서</th><th>최근 만남일</th><th>경과일</th><th>이번 달 만남</th></tr></thead>
-    <tbody>${sum.missed.map(x => `<tr data-testid="stage-missed-row-${escAttr(x.student.id)}" data-elapsed="${x.meet.elapsed === null ? '' : x.meet.elapsed}">
+    <tbody>${missedPage.map(x => `<tr data-testid="stage-missed-row-${escAttr(x.student.id)}" data-elapsed="${x.meet.elapsed === null ? '' : x.meet.elapsed}">
       <td><b>${esc(x.student.name)}</b></td>
       <td>${esc(x.student.grade)} · ${esc(x.student.department)}</td>
       <td data-testid="stage-missed-last-${escAttr(x.student.id)}">${x.meet.lastDate ? esc(x.meet.lastDate) : '–'}</td>
       <td data-testid="stage-missed-days-${escAttr(x.student.id)}">${x.meet.elapsed !== null ? `${x.meet.elapsed}일` : '–'}</td>
       <td><span class="stage-meet-zero">0회</span></td>
-    </tr>`).join('')}</tbody></table></div>`
+    </tr>`).join('')}</tbody></table></div>${pagerHTML({ scope: 'stage-missed', total: sum.missed.length, page: state.stageMissedPage, size: missedPageSize, testid: 'stage-missed-pager', label: '두 달 연속 미만남 페이지' })}`
     : `<p class="att-empty" data-testid="stage-missed-empty">${icon('check', 14)} 두 달 연속 미만남 학생이 없습니다.</p>`;
   return `<div class="page stages-page" data-testid="stages-view">
     <div class="page-head">
       <div>
         <h1>${icon('trendUp', 22)} 성장 추이</h1>
-        <p>학생별 0~8단계 성장 체크리스트 달성 단계와 <b>교사 캘린더의 말씀데이트·심방 완료 일정</b>을 자동 집계합니다. 내 권한 범위 학생 ${sum.list.length}명 기준이며, 두 달 연속 만남이 없는 학생을 함께 살펴볼 수 있습니다.</p>
+        <p>학생별 <b>내적 0~8단계 성장 체크리스트</b> 달성 단계와 <b>교사 캘린더의 말씀데이트·심방 완료 일정</b>, <b>외적 단계(A~G)</b> 분포를 함께 집계합니다. 내 권한 범위 학생 ${sum.list.length}명 기준이며, 두 달 연속 만남이 없는 학생을 함께 살펴볼 수 있습니다.</p>
       </div>
       <div class="stage-anchor-nav" data-testid="stage-anchor-nav">
         <button type="button" class="icon-btn" data-action="stage-anchor-prev" data-testid="stage-anchor-prev" aria-label="이전 달">${icon('back', 18)}</button>
@@ -12005,7 +13075,7 @@ document.addEventListener('click', (e) => {
       case 'cancel-edit': e.preventDefault(); cancelEdit(); break;
       case 'ask-delete-student': askDeleteStudent(); break;
       case 'set-score': onScoreClick(el); break;
-      case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; render(); break;
+      case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; state.listPage = 1; render(); break;
       case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
       case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name, grade: el.dataset.grade || '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
@@ -12015,8 +13085,8 @@ document.addEventListener('click', (e) => {
       case 'role-rename-save': handleRoleRename(el.dataset.old); break;
       case 'role-delete': handleRoleDelete(el.dataset.name); break;
       /* 출결·회비 필터 초기화 */
-      case 'att-filter-reset': state.attGrade = ''; state.attDept = ''; render(); break;
-      case 'dues-filter-reset': state.duesGrade = ''; state.duesDept = ''; render(); break;
+      case 'att-filter-reset': state.attGrade = ''; state.attDept = ''; state.attPage = 1; render(); break;
+      case 'dues-filter-reset': state.duesGrade = ''; state.duesDept = ''; state.duesPage = 1; render(); break;
       case 'org-dept-grade': state.orgDeptGrade = el.dataset.grade || ''; state.orgEditing = null; render(); break;
       case 'org-add-next-dept': handleOrgAddNextDept(el.dataset.grade || ''); break;
       case 'staff-new': openStaffModal(null); break;
@@ -12030,8 +13100,8 @@ document.addEventListener('click', (e) => {
       case 'sheet-demo-modal': handleSheetDemo(); break;
       case 'demo-reset': handleDemoReset(); break;
       /* 출결 */
-      case 'att-chip': state.attDate = el.dataset.date; state.attService = el.dataset.service; render(); break;
-      case 'att-service': state.attService = el.dataset.service; render(); break;
+      case 'att-chip': state.attDate = el.dataset.date; state.attService = el.dataset.service; state.attPage = 1; render(); break;
+      case 'att-service': state.attService = el.dataset.service; state.attPage = 1; render(); break;
       case 'att-period': state.attPeriod = el.dataset.period; render(); break;
       case 'att-status': handleAttStatusClick(el.dataset.studentId, el.dataset.status); break;
       case 'att-reason-pick': pickAttReason(el.dataset.reason); break;
@@ -12047,10 +13117,10 @@ document.addEventListener('click', (e) => {
       /* 회비 관리 */
       case 'dues-month-prev': {
         const m = shiftMonth(state.duesMonth || duesDefaultMonth(), -1);
-        if (m >= DUES_START_MONTH) { state.duesMonth = m; render(); }
+        if (m >= DUES_START_MONTH) { state.duesMonth = m; state.duesPage = 1; render(); }
         break;
       }
-      case 'dues-month-next': state.duesMonth = shiftMonth(state.duesMonth || duesDefaultMonth(), 1); render(); break;
+      case 'dues-month-next': state.duesMonth = shiftMonth(state.duesMonth || duesDefaultMonth(), 1); state.duesPage = 1; render(); break;
       case 'dues-status': handleDuesStatusClick(el.dataset.studentId, el.dataset.status); break;
       case 'dues-detail': openDuesModal(el.dataset.studentId); break;
       /* 교사 캘린더 */
@@ -12066,8 +13136,70 @@ document.addEventListener('click', (e) => {
       case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
       case 'cal-report-last': state.calReportAnchor = addDaysYmd(todayYmd(), -7); render(); break;
       case 'cal-report-copy': handleCalReportCopy(); break;
+      /* 말씀데이트 작성 양식 */
+      case 'worddate-copy': handleWordDateCopy(el.dataset.id); break;
+      case 'wd-goal-add': {
+        syncWordDateDraftFromDom();
+        const d = state.calWordDraft;
+        if (d) {
+          d.goals.push({ text: '', done: false });
+          refreshWordDateBox();
+          const inp = document.querySelector(`[data-wd-goal-input="${d.goals.length - 1}"]`);
+          if (inp) { try { inp.focus(); } catch (err) {} }
+        }
+        break;
+      }
+      case 'wd-goal-remove': {
+        syncWordDateDraftFromDom();
+        const d = state.calWordDraft;
+        const i = Number(el.dataset.index);
+        if (d && i >= 0 && i < d.goals.length) { d.goals.splice(i, 1); refreshWordDateBox(); }
+        break;
+      }
+      case 'wd-goal-toggle': {
+        syncWordDateDraftFromDom();
+        const d = state.calWordDraft;
+        const i = Number(el.dataset.index);
+        if (d && d.goals[i]) { d.goals[i].done = !d.goals[i].done; refreshWordDateBox(); }
+        break;
+      }
+      case 'wd-understanding': {
+        syncWordDateDraftFromDom();
+        const d = state.calWordDraft;
+        if (d) { d.understanding = el.dataset.value || ''; refreshWordDateBox(); }
+        break;
+      }
+      case 'wd-stage-toggle': {
+        syncWordDateDraftFromDom();
+        const d = state.calWordDraft;
+        const i = Number(el.dataset.index);
+        const it = d && d.stage_items ? d.stage_items[i] : null;
+        if (it) { it.checked = !it.checked; refreshWordDateBox(); handleWordDateStageToggle(it); }
+        break;
+      }
+      /* 페이지네이션 */
+      case 'pager-prev': {
+        const key = PAGER_SCOPE_STATE[el.dataset.scope];
+        if (key) handlePagerClick(el.dataset.scope, (Number(state[key]) || 1) - 1);
+        break;
+      }
+      case 'pager-next': {
+        const key = PAGER_SCOPE_STATE[el.dataset.scope];
+        if (key) handlePagerClick(el.dataset.scope, (Number(state[key]) || 1) + 1);
+        break;
+      }
+      case 'pager-go': handlePagerClick(el.dataset.scope, Number(el.dataset.page) || 1); break;
+      /* 외적 단계 (프로필 수정) */
+      case 'ext-stage-pick': {
+        if (!state.draft) break;
+        if (state.editing) collectDraftFromForm();
+        state.draft.external_stage = normalizeExternalStage(el.dataset.stage || '');
+        refreshExtStageEditDom();
+        break;
+      }
       /* 0~8단계 성장 체크리스트 · 성장 추이 */
       case 'stage-toggle': {
+        if (state.editing) collectDraftFromForm();
         const stg = Number(el.dataset.stage);
         const sid = state.currentStudentId || '';
         if (!Number.isNaN(stg)) {
@@ -12077,15 +13209,15 @@ document.addEventListener('click', (e) => {
         }
         break;
       }
-      case 'stage-month-prev': state.stageMonth = shiftMonth(stageMonthValue(), -1); rerenderKeepScroll(); break;
-      case 'stage-month-next': state.stageMonth = shiftMonth(stageMonthValue(), 1); rerenderKeepScroll(); break;
-      case 'stage-month-now': state.stageMonth = todayMonth(); rerenderKeepScroll(); break;
+      case 'stage-month-prev': if (state.editing) collectDraftFromForm(); state.stageMonth = shiftMonth(stageMonthValue(), -1); rerenderKeepScroll(); break;
+      case 'stage-month-next': if (state.editing) collectDraftFromForm(); state.stageMonth = shiftMonth(stageMonthValue(), 1); rerenderKeepScroll(); break;
+      case 'stage-month-now': if (state.editing) collectDraftFromForm(); state.stageMonth = todayMonth(); rerenderKeepScroll(); break;
       case 'stage-copy-prev': handleStageCopyPrev(); break;
-      case 'stage-anchor-prev': state.stageAnchor = shiftMonth(stageAnchorValue(), -1); rerenderKeepScroll(); break;
-      case 'stage-anchor-next': state.stageAnchor = shiftMonth(stageAnchorValue(), 1); rerenderKeepScroll(); break;
-      case 'stage-anchor-now': state.stageAnchor = todayMonth(); rerenderKeepScroll(); break;
+      case 'stage-anchor-prev': state.stageAnchor = shiftMonth(stageAnchorValue(), -1); state.stagePage = 1; state.stageMissedPage = 1; rerenderKeepScroll(); break;
+      case 'stage-anchor-next': state.stageAnchor = shiftMonth(stageAnchorValue(), 1); state.stagePage = 1; state.stageMissedPage = 1; rerenderKeepScroll(); break;
+      case 'stage-anchor-now': state.stageAnchor = todayMonth(); state.stagePage = 1; state.stageMissedPage = 1; rerenderKeepScroll(); break;
       case 'stage-pick-student': state.stageTrendStudentId = el.dataset.id || ''; rerenderKeepScroll(); break;
-      case 'stage-filter-reset': state.stageGrade = ''; state.stageDept = ''; state.stageQ = ''; rerenderKeepScroll(); break;
+      case 'stage-filter-reset': state.stageGrade = ''; state.stageDept = ''; state.stageQ = ''; state.stagePage = 1; rerenderKeepScroll(); break;
       /* 룸 신청 */
       case 'room-date-prev': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), -1); render(); break;
       case 'room-date-next': state.roomDate = addDaysYmd(state.roomDate || todayYmd(), 1); render(); break;
@@ -12138,6 +13270,7 @@ document.addEventListener('input', (e) => {
   }
   if (e.target && e.target.id === 'placement-search') {
     state.placement.q = e.target.value;
+    state.placementPage = 1;
     updatePlacementList();
   }
   if (e.target && e.target.id === 'placement-effective-date') {
@@ -12146,7 +13279,29 @@ document.addEventListener('input', (e) => {
   }
   if (e.target && e.target.id === 'stage-search') {
     state.stageQ = e.target.value;
+    state.stagePage = 1;
     updateStagesDynamic();
+  }
+  if (e.target && e.target.id === 'cal-stu-q') {
+    state.calStudentFilter.q = e.target.value;
+    refreshCalStudentList();
+  }
+  if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-wd-goal-input')) {
+    const d = state.calWordDraft;
+    if (d) {
+      const i = Number(e.target.getAttribute('data-wd-goal-input'));
+      if (d.goals[i]) d.goals[i].text = e.target.value;
+      const host = document.getElementById('cal-worddate-achievements-list');
+      if (host) host.innerHTML = wordDateAchievementsInnerHTML();
+    }
+  }
+  if (e.target && e.target.id === 'cal-wd-title') {
+    const d = state.calWordDraft;
+    if (d) {
+      d.titleInput = e.target.value;
+      const host = document.getElementById('cal-worddate-title-list');
+      if (host) host.innerHTML = wordDateTitleListInnerHTML();
+    }
   }
 });
 
@@ -12197,6 +13352,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'filter-grade') {
     state.filters.grade = t.value;
     if (!gradeHasDept(state.filters.grade, state.filters.dept)) state.filters.dept = '';
+    state.listPage = 1;
     render();
   }
   else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
@@ -12206,23 +13362,26 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'att-filter-grade') {
     state.attGrade = t.value;
     if (!gradeHasDept(state.attGrade, state.attDept)) state.attDept = '';
+    state.attPage = 1;
     render();
   }
-  else if (t.id === 'att-filter-dept') { state.attDept = t.value; render(); }
+  else if (t.id === 'att-filter-dept') { state.attDept = t.value; state.attPage = 1; render(); }
   else if (t.id === 'dues-filter-grade') {
     state.duesGrade = t.value;
     if (!gradeHasDept(state.duesGrade, state.duesDept)) state.duesDept = '';
+    state.duesPage = 1;
     render();
   }
-  else if (t.id === 'dues-filter-dept') { state.duesDept = t.value; render(); }
+  else if (t.id === 'dues-filter-dept') { state.duesDept = t.value; state.duesPage = 1; render(); }
   /* 조직 배치 */
   else if (t.id === 'placement-filter-grade') {
     state.placement.grade = t.value;
     if (!gradeHasDept(state.placement.grade, state.placement.dept)) state.placement.dept = '';
+    state.placementPage = 1;
     refreshPlacementDeptSelects();
     updatePlacementList();
   }
-  else if (t.id === 'placement-filter-dept') { state.placement.dept = t.value; updatePlacementList(); }
+  else if (t.id === 'placement-filter-dept') { state.placement.dept = t.value; state.placementPage = 1; updatePlacementList(); }
   else if (t.id === 'placement-target-grade') {
     state.placement.targetGrade = t.value;
     if (!gradeHasDept(state.placement.targetGrade, state.placement.targetDepartment)) state.placement.targetDepartment = '';
@@ -12244,6 +13403,7 @@ document.addEventListener('change', (e) => {
     if (!parseYmd(v)) return;
     if (v < ATT_START_DATE) { toast('출결 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.attDate = v;
+    state.attPage = 1;
     const d = parseYmd(v);
     if (d && d.getDay() === 0) state.attService = '주일';
     else if (d && d.getDay() === 3) state.attService = '수요';
@@ -12268,26 +13428,58 @@ document.addEventListener('change', (e) => {
     const v = t.value;
     if (!isValidMonth(v)) return;
     if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
-    state.duesMonth = v; render();
+    state.duesMonth = v; state.duesPage = 1; render();
   }
   else if (t.id === 'cal-type' || t.id === 'cal-shared') {
     syncCalStudentsField();
   }
+  else if (t.id === 'cal-date') {
+    if (state.calWordDraft) { syncWordDateDraftFromDom(); state.calWordDraft.date = t.value; refreshWordDateBox(); }
+  }
+  else if (t.id === 'cal-wd-round') {
+    syncWordDateDraftFromDom();
+    const d = state.calWordDraft;
+    if (d) {
+      const r = Number(t.value);
+      if (Number.isFinite(r) && r >= 1) {
+        d.round = Math.min(999, Math.floor(r));
+        if (d.studentId) d.prevTitles = wordDatePrevTitles(d.studentId, '', d.round);
+        refreshWordDateBox();
+      }
+    }
+  }
+  else if (t.id === 'cal-stu-grade') {
+    state.calStudentFilter.grade = t.value || '';
+    if (!state.calStudentFilter.grade || !state.students.some(s => s.grade === state.calStudentFilter.grade && s.department === state.calStudentFilter.dept)) state.calStudentFilter.dept = '';
+    refreshCalStudentList();
+  }
+  else if (t.id === 'cal-stu-dept') {
+    state.calStudentFilter.dept = t.value || '';
+    refreshCalStudentList();
+  }
   else if (t.name === 'student_ids' && t.closest && t.closest('.cal-stu-check')) {
+    const sid = String(t.value || '');
+    const list = state.calSelectedIds || (state.calSelectedIds = []);
+    if (t.checked) { if (!list.includes(sid)) list.push(sid); }
+    else { const i = list.indexOf(sid); if (i >= 0) list.splice(i, 1); }
     t.closest('.cal-stu-check').classList.toggle('selected', t.checked);
+    const cnt = document.querySelector('[data-testid="cal-student-selected-count"] b');
+    if (cnt) cnt.textContent = String(list.length);
+    if (state.calWordDraft) { syncWordDateDraftFromDom(); syncWordDateForStudentChange(); }
   }
   else if (t.id === 'cal-report-date') {
     if (parseYmd(t.value)) { state.calReportAnchor = t.value; render(); }
   }
   else if (t.id === 'stage-month-input') {
-    if (isValidMonth(t.value)) { state.stageMonth = t.value; rerenderKeepScroll(); }
+    if (isValidMonth(t.value)) { if (state.editing) collectDraftFromForm(); state.stageMonth = t.value; rerenderKeepScroll(); }
   }
   else if (t.id === 'stage-filter-grade') {
     state.stageGrade = t.value;
     if (!gradeHasDept(state.stageGrade, state.stageDept)) state.stageDept = '';
+    state.stagePage = 1;
     rerenderKeepScroll();
   }
-  else if (t.id === 'stage-filter-dept') { state.stageDept = t.value; rerenderKeepScroll(); }
+  else if (t.id === 'stage-filter-dept') { state.stageDept = t.value; state.stagePage = 1; rerenderKeepScroll(); }
   else if (t.id === 'stage-trend-select') { state.stageTrendStudentId = t.value; updateStagesDynamic(); }
   else if (t.hasAttribute && t.hasAttribute('data-stage-item')) { handleStageItemToggle(t.getAttribute('data-stage-item'), t.checked); }
   else if (t.id === 'room-date-input') {
