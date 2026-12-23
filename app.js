@@ -5153,6 +5153,41 @@ function fmtRate(rate) {
 }
 function attPctWidth(p) { return Math.max(0, Math.min(100, Number(p) || 0)).toFixed(1) + '%'; }
 
+/* 예배 구분(주일·수요)별 출석률 — 학생 카드·프로필용 (본예배 / 전체 기록, 기록 없으면 rate = null) */
+function attServiceRate(records, serviceType) {
+  const st = attStats(records.filter(r => r.service_type === serviceType));
+  return { total: st.total, main: st.counts[ATT_MAIN_STATUS], rate: st.total ? st.mainRate : null };
+}
+function attRateTone(rate) {
+  if (rate === null || rate === undefined) return 'none';
+  if (rate >= 80) return 'good';
+  if (rate >= 50) return 'mid';
+  return 'low';
+}
+function attRatePctText(rate) {
+  return (rate === null || rate === undefined) ? '-' : `${Math.round(rate)}%`;
+}
+/* 학생 카드의 주일·수요 출석률 필 (색: ≥80 초록 · 50~79 노랑 · <50 빨강 · 기록 없음 회색) */
+function attServicePillHtml(id, key, label, r) {
+  const pct = r.rate === null ? '' : String(Math.round(r.rate));
+  return `<span class="student-att-pill ${attRateTone(r.rate)}" data-testid="student-card-att-${key}-${escAttr(id)}" data-rate="${escAttr(pct)}" data-total="${r.total}" data-main="${r.main}" title="${escAttr(`${label} 출석률 · 본예배 ${r.main} / 전체 ${r.total}건`)}">${esc(label)} <b>${attRatePctText(r.rate)}</b></span>`;
+}
+/* 학생 프로필 출석 현황 안의 예배 구분별 출석률 카드 */
+function renderStudentServiceRates(recs, prefix) {
+  return `<div class="att-service-rates" data-testid="${prefix}-service-rates">
+    ${ATT_SERVICE_TYPES.map(t => {
+      const r = attServiceRate(recs, t);
+      const key = t === '주일' ? 'sun' : 'wed';
+      const pct = r.rate === null ? '' : String(Math.round(r.rate));
+      return `<div class="att-service-rate ${attRateTone(r.rate)}" data-testid="${prefix}-service-rate-${key}" data-rate="${escAttr(pct)}" data-total="${r.total}" data-main="${r.main}">
+        <span class="att-service-rate-label">${esc(t)} 출석률</span>
+        <b class="att-service-rate-value">${attRatePctText(r.rate)}</b>
+        <small class="att-service-rate-sub">본예배 ${r.main} / 전체 ${r.total}건</small>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 /* 학생 조회 — 출결 집계는 기록 스냅샷(r.grade / r.department) 기준.
  * 학기 중 이동 후에도 이전 부서·학년의 과거 출결 통계가 그대로 유지된다. */
 function studentById(id) { return state.students.find(s => s.id === id) || null; }
@@ -8571,6 +8606,9 @@ function renderStudentCards(list) {
     const duties = dutiesOf(s);
     const ext = externalStageOf(s);
     const intStage = stageMonthStatus(s.id, todayMonth()).stage;
+    const recs = attRecordsByStudent(s.id);
+    const sunRate = attServiceRate(recs, '주일');
+    const wedRate = attServiceRate(recs, '수요');
     return `
     <button class="student-card" data-action="open-student" data-id="${escAttr(s.id)}" data-testid="student-card-${escAttr(s.id)}" aria-label="${escAttr(s.name)} 프로필 카드 열기">
       <span class="student-card-top">
@@ -8589,6 +8627,10 @@ function renderStudentCards(list) {
       <span class="student-card-bottom student-card-stages" data-testid="student-card-stages-${escAttr(s.id)}">
         <span class="student-stage-pill ext ${ext ? '' : 'unset'}" data-testid="student-card-ext-${escAttr(s.id)}" data-stage="${escAttr(ext)}" title="${escAttr(ext ? externalStageTitle(ext) : '외적 단계 미설정')}">외적 <b>${esc(ext || '-')}</b></span>
         <span class="student-stage-pill int ${intStage === null ? 'unset' : ''}" data-testid="student-card-int-${escAttr(s.id)}" data-stage="${intStage === null ? '' : escAttr(String(intStage))}" title="${escAttr(intStage === null ? '내적 단계 미측정' : `내적 ${intStage}단계`)}">내적 <b>${intStage === null ? '-' : esc(String(intStage))}</b></span>
+      </span>
+      <span class="student-card-bottom student-card-att" data-testid="student-card-att-${escAttr(s.id)}">
+        ${attServicePillHtml(s.id, 'sun', '주일', sunRate)}
+        ${attServicePillHtml(s.id, 'wed', '수요', wedRate)}
       </span>
     </button>`;
   }).join('');
@@ -10431,6 +10473,7 @@ function renderStudentAttendanceSection(student) {
     titleHtml: `${icon('checkSquare', 17)} 출석 현황`,
     badge,
     bodyHtml: `<p class="profile-acc-desc">출석률 = 본예배 / 전체 기록 · 기준일 ${esc(anchor)} · ${esc(student.name)}</p>
+    ${renderStudentServiceRates(recs, 'stu')}
     ${renderRateCards('stu', recs, anchor)}
     <div class="att-history" data-testid="student-att-history">
       <h3>최근 주일·수요 출결 내역 <span class="count-badge">${recs.length}</span></h3>
