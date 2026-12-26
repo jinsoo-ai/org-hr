@@ -4902,6 +4902,9 @@ const state = {
   calMode: 'month',          /* 'month' | 'week' | 'report' */
   calAnchor: '',             /* 달력 기준일 (YYYY-MM-DD) */
   calReportAnchor: '',       /* 주간보고서 기준일 (그 주의 날짜) */
+  calRepMode: '',            /* 주간보고서 보기: ''(기본) | 'grade' 학년 취합 | 'teacher' 개별 교사 */
+  calRepGrade: '',           /* 관리자용 주간보고서 선택 학년 */
+  calRepTeacherId: '',       /* 개별 교사 보기 선택 교사 id */
   calModal: null,
   calSelectedIds: [],        /* 일정 모달 대상 학생 선택 (필터를 바꿔도 선택 유지) */
   calStudentFilter: { grade: '', dept: '', q: '' },
@@ -7670,6 +7673,9 @@ function applyAuth(data) {
   state.calMode = 'month';
   state.calAnchor = todayYmd();
   state.calReportAnchor = todayYmd();
+  state.calRepMode = '';
+  state.calRepGrade = '';
+  state.calRepTeacherId = '';
   state.calModal = null;
   state.stageChecks = data.stageChecks || [];
   state.stageMonth = todayMonth();
@@ -11405,21 +11411,593 @@ function renderCalendarEventList(events, rangeLabel) {
   }).join('')}</div>`;
 }
 
+/* =========================================================
+   4-2-2. 외적단계 주간보고서 (5종 네모 그래프 + 항목별 표 + 사유출석 3단)
+   - ① 말씀데이트 · ② 심방 · ③ 상담 · ④ 주일예배 출결 · ⑤ 수요예배 출결
+   - 칸 색: 진한 색 = 완료/본예배 · 빗금 중간 톤 = 사유출석 · 옅은 실선 = 미진행/결석 · 옅은 점선 = 미기록
+   ========================================================= */
+const CAL_REP_STAGE_ORDER = ['A', 'B', 'C', 'D-1', 'D-2', 'E', 'F', 'G', ''];
+const CAL_REP_STAGE_PALETTE = {
+  'A': { lt: '#CDEFD3', dk: '#2E7D32', ink: '#1B5E20' },
+  'B': { lt: '#BCE8E3', dk: '#00796B', ink: '#004D40' },
+  'C': { lt: '#C5E0FC', dk: '#1565C0', ink: '#0D47A1' },
+  'D-1': { lt: '#DCD1F3', dk: '#5E35B1', ink: '#311B92' },
+  'D-2': { lt: '#ECCEF2', dk: '#8E24AA', ink: '#4A148C' },
+  'E': { lt: '#FFE2B8', dk: '#EF6C00', ink: '#BF360C' },
+  'F': { lt: '#FFD0D5', dk: '#C62828', ink: '#8E0000' },
+  'G': { lt: '#FBC8DA', dk: '#AD1457', ink: '#880E4F' },
+  '': { lt: '#E5E7EB', dk: '#4B5563', ink: '#374151' }
+};
+const CAL_REP_STAGE_SHORT = { 'A': '사명자', 'B': '예배·활동', 'C': '예배만', 'D-1': '사유(주일)', 'D-2': '사유(월화)', 'E': '습관결석', 'F': '장기결석', 'G': '선입교자', '': '미설정' };
+const CAL_REP_METRICS = [
+  { key: '말씀데이트', short: '말씀데이트', label: '말씀데이트', num: '①', kind: 'activity', cls: 'worddate' },
+  { key: '심방', short: '심방', label: '심방', num: '②', kind: 'activity', cls: 'visit' },
+  { key: '상담', short: '상담', label: '상담', num: '③', kind: 'activity', cls: 'counsel' },
+  { key: '주일', short: '주일예배 출결', label: '주일예배 출결', num: '④', kind: 'service', svc: '주일', cls: 'sun' },
+  { key: '수요', short: '수요예배 출결', label: '수요예배 출결', num: '⑤', kind: 'service', svc: '수요', cls: 'wed' }
+];
+const CAL_REP_REASON_STATUSES = ['당일 회관 교사대체', '이외 교사 대체', '영상'];
+const CAL_REP_REASON_GROUP_LABEL = { '당일 회관 교사대체': '회관', '이외 교사 대체': '이외', '영상': '영상' };
+const CAL_REP_CHIP_CLASS = { '본예배': 'c-main', '당일 회관 교사대체': 'c-hall', '이외 교사 대체': 'c-other', '영상': 'c-video', '결석': 'c-absent' };
+
+function calRepMixHex(a, b, t) {
+  const pa = parseInt(String(a).slice(1), 16), pb = parseInt(String(b).slice(1), 16);
+  const ar = (pa >> 16) & 255, ag = (pa >> 8) & 255, ab = pa & 255;
+  const br = (pb >> 16) & 255, bg = (pb >> 8) & 255, bb = pb & 255;
+  const r = Math.round(ar + (br - ar) * t), g = Math.round(ag + (bg - ag) * t), bl = Math.round(ab + (bb - ab) * t);
+  return '#' + [r, g, bl].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function calRepStageColors(code) {
+  const c = normalizeExternalStage(code) || '';
+  const p = CAL_REP_STAGE_PALETTE[c] || CAL_REP_STAGE_PALETTE[''];
+  return { lt: p.lt, dk: p.dk, ink: p.ink, mid: calRepMixHex(p.lt, p.dk, 0.55) };
+}
+function calRepStageRank(code) { const i = CAL_REP_STAGE_ORDER.indexOf(normalizeExternalStage(code) || ''); return i < 0 ? CAL_REP_STAGE_ORDER.length - 1 : i; }
+function calRepFmtDate(ymd) {
+  const d = parseYmd(ymd);
+  return d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : String(ymd || '');
+}
+function calRepStateText(st) {
+  if (!st) return '';
+  if (st.state === 'done') return '진행 완료';
+  if (st.state === 'none') return '미진행';
+  if (st.state === 'main') return '본예배';
+  if (st.state === 'reason') return st.record ? st.record.status : '사유출석';
+  if (st.state === 'absent') return '결석';
+  if (st.state === 'norecord') return '미기록';
+  return '';
+}
+function calRepStateRank(state) {
+  const map = { done: 0, main: 0, reason: 1, none: 2, absent: 2, norecord: 3 };
+  return Object.prototype.hasOwnProperty.call(map, state) ? map[state] : 4;
+}
+
+/* 한 주(월~일)의 학생별 활동(완료·예정) · 예배 출결 기록 인덱스 */
+function calRepWeekCtx(weekStart, weekEnd) {
+  const byStudent = {}, planned = {}, attByStudent = {};
+  const events = [];
+  (state.calendar || []).forEach(ev => {
+    if (!ev || ev.is_shared) return;
+    if (!CAL_REPORT_TYPES.includes(ev.type)) return;
+    const d = String(ev.date || '');
+    if (!d || d < weekStart || d > weekEnd) return;
+    const done = ev.status === CAL_STATUS_DONE;
+    if (done) events.push(ev);
+    (Array.isArray(ev.student_ids) ? ev.student_ids : []).forEach(sid => {
+      if (done) {
+        if (!byStudent[sid]) byStudent[sid] = { '말씀데이트': [], '심방': [], '상담': [] };
+        if (byStudent[sid][ev.type]) byStudent[sid][ev.type].push(ev);
+      } else {
+        if (!planned[sid]) planned[sid] = { '말씀데이트': 0, '심방': 0, '상담': 0 };
+        if (planned[sid][ev.type] !== undefined) planned[sid][ev.type] += 1;
+      }
+    });
+  });
+  Object.keys(byStudent).forEach(sid => {
+    Object.keys(byStudent[sid]).forEach(t => byStudent[sid][t].sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || '')))));
+  });
+  (state.attendance || []).forEach(rec => {
+    if (!rec || rec.archived === true) return;
+    if (rec.service_type !== '주일' && rec.service_type !== '수요') return;
+    const d = String(rec.date || '');
+    if (!d || d < weekStart || d > weekEnd) return;
+    if (!attByStudent[rec.student_id]) attByStudent[rec.student_id] = {};
+    const prev = attByStudent[rec.student_id][rec.service_type];
+    if (!prev || String(rec.updated_at || '') >= String(prev.updated_at || '')) attByStudent[rec.student_id][rec.service_type] = rec;
+  });
+  return { weekStart, weekEnd, events, byStudent, planned, attByStudent };
+}
+
+function calRepMetricState(ctx, student, metric) {
+  if (!student || !metric) return { state: 'norecord', record: null, events: [], planned: 0 };
+  if (metric.kind === 'activity') {
+    const evs = (ctx.byStudent[student.id] && ctx.byStudent[student.id][metric.key]) || [];
+    const pl = (ctx.planned[student.id] && ctx.planned[student.id][metric.key]) || 0;
+    return { state: evs.length ? 'done' : 'none', events: evs, planned: pl };
+  }
+  const rec = (ctx.attByStudent[student.id] || {})[metric.key] || null;
+  if (!rec) return { state: 'norecord', record: null, events: [], planned: 0 };
+  if (rec.status === ATT_MAIN_STATUS) return { state: 'main', record: rec, events: [], planned: 0 };
+  if (CAL_REP_REASON_STATUSES.includes(rec.status)) return { state: 'reason', record: rec, events: [], planned: 0 };
+  if (rec.status === '결석') return { state: 'absent', record: rec, events: [], planned: 0 };
+  return { state: 'norecord', record: null, events: [], planned: 0 };
+}
+
+function calRepSortStudents(students, ctx, metric) {
+  return (students || []).slice().sort((a, b) => {
+    const ra = calRepStageRank(a.external_stage), rb = calRepStageRank(b.external_stage);
+    if (ra !== rb) return ra - rb;
+    const sa = calRepStateRank(calRepMetricState(ctx, a, metric).state), sb = calRepStateRank(calRepMetricState(ctx, b, metric).state);
+    if (sa !== sb) return sa - sb;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+  });
+}
+
+function calRepSummarize(ctx, students, metric) {
+  const out = { total: 0, done: 0, main: 0, reason: 0, absent: 0, norecord: 0, on: 0, pct: 0,
+    groups: { '당일 회관 교사대체': 0, '이외 교사 대체': 0, '영상': 0 }, reasons7: {}, reasonTotal: 0, byStage: {} };
+  ATT_REASONS.forEach(r => { out.reasons7[r] = 0; });
+  (students || []).forEach(s => {
+    out.total += 1;
+    const stg = normalizeExternalStage(s.external_stage) || '';
+    if (!out.byStage[stg]) out.byStage[stg] = { on: 0, total: 0 };
+    out.byStage[stg].total += 1;
+    const st = calRepMetricState(ctx, s, metric);
+    if (st.state === 'done') { out.done += 1; out.byStage[stg].on += 1; }
+    else if (st.state === 'main') { out.main += 1; out.byStage[stg].on += 1; }
+    else if (st.state === 'reason') { out.reason += 1; out.groups[st.record.status] = (out.groups[st.record.status] || 0) + 1; }
+    else if (st.state === 'absent') out.absent += 1;
+    else out.norecord += 1;
+    if (st.record && st.state !== 'main' && ATT_REASONS.includes(st.record.reason)) out.reasons7[st.record.reason] += 1;
+  });
+  out.on = metric.kind === 'activity' ? out.done : out.main;
+  out.pct = out.total ? Math.round(out.on / out.total * 100) : 0;
+  out.reasonTotal = ATT_REASONS.reduce((a, r) => a + out.reasons7[r], 0);
+  return out;
+}
+
+/* ---------- 보고서 대상 범위 ---------- */
+function calRepViewerKind(me) {
+  if (!me) return 'none';
+  if (isManagerUp(me)) return 'manager';
+  if (isLeadTeacherRole(me.role)) return 'lead';
+  if (isTeacherRole(me.role)) return 'teacher';
+  return 'none';
+}
+function calRepViewerStudents(me) {
+  if (!me) return [];
+  const list = state.students || [];
+  if (isManagerUp(me)) return list.slice();
+  if (isLeadTeacherRole(me.role)) return list.filter(s => !!me.grade && s.grade === me.grade);
+  if (isTeacherRole(me.role)) return list.filter(s => teacherScopeMatches(me, s.grade, s.department) || (!!me.club && s.club === me.club));
+  return [];
+}
+function calRepTeacherStudents(staff) {
+  if (!staff) return [];
+  const list = state.students || [];
+  if (staff.department) return list.filter(s => teacherScopeMatches(staff, s.grade, s.department) || (!!staff.club && s.club === staff.club));
+  if (staff.club) return list.filter(s => s.club === staff.club);
+  return [];
+}
+function calRepGradeStudents(grade) { return (state.students || []).filter(s => s.grade === grade); }
+function calRepDeptTeacher(grade, dept) {
+  const list = (state.staff || []).filter(m => m && m.grade === grade && m.department === dept && isTeacherRole(m.role));
+  if (!list.length) return null;
+  return list.slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko'))[0];
+}
+function calRepGradeTeacherOptions(grade, includeClub) {
+  const out = [];
+  gradeDepts(grade).forEach(dept => {
+    const t = calRepDeptTeacher(grade, dept);
+    if (t) out.push({ id: t.id, staff: t, label: `${dept} · ${t.name}` });
+  });
+  if (includeClub) {
+    (state.staff || []).filter(m => m && isTeacherRole(m.role) && m.club).sort((a, b) => String(a.club || '').localeCompare(String(b.club || ''), 'ko') || String(a.name).localeCompare(String(b.name), 'ko')).forEach(m => {
+      out.push({ id: m.id, staff: m, label: `${m.club} · ${m.name}` });
+    });
+  }
+  return out;
+}
+function calRepLeadTeacherOf(grade) {
+  return (state.staff || []).find(m => m && isLeadTeacherRole(m.role) && m.grade === grade) || null;
+}
+function calRepIndividualTitle(staff) {
+  if (!staff) return '';
+  if (staff.department) return `${staff.grade ? staff.grade + ' ' : ''}${staff.department} 주간보고서`;
+  if (staff.club) return `${staff.club} 주간보고서`;
+  return `${staff.name} 교사 주간보고서`;
+}
+
+/* ---------- 공통 조각 ---------- */
+function calRepLegendHtml() {
+  const items = EXTERNAL_STAGE_DEFS.map(d => {
+    const c = calRepStageColors(d.code);
+    return `<span class="cal-rep-legend-item" data-stage="${escAttr(d.code)}" style="--sq-lt:${c.lt};--sq-dk:${c.dk}"><i></i>${esc(d.code)} ${esc(CAL_REP_STAGE_SHORT[d.code] || d.label)}</span>`;
+  }).join('');
+  return `<div class="cal-rep-legend" data-testid="cal-rep-legend">
+    <b class="cal-rep-legend-title">외적단계 범례</b>
+    <span class="cal-rep-legend-note">진한 색 = 완료·본예배 · 빗금 = 사유출석 · 옅은 실선 = 미진행·결석 · 옅은 점선 = 미기록</span>
+    <div class="cal-rep-legend-items">${items}<span class="cal-rep-legend-item" data-stage="" style="--sq-lt:#E5E7EB;--sq-dk:#4B5563"><i></i>미설정</span></div>
+  </div>`;
+}
+
+function calRepTilesHtml(ctx, students) {
+  const tiles = CAL_REP_METRICS.map(m => {
+    const sm = calRepSummarize(ctx, students, m);
+    const label = m.kind === 'service' ? `${m.num} ${m.svc}예배 출결` : `${m.num} ${m.label} 완료`;
+    const val = m.kind === 'service' ? `본예배 ${sm.main} / ${sm.total}명` : `${sm.done} / ${sm.total}명`;
+    const pill = m.kind === 'service' ? `본예배 ${sm.pct}%` : `완료율 ${sm.pct}%`;
+    return `<div class="cal-rep-tile t-${m.cls}" data-testid="cal-rep-tile-${m.cls}" data-metric="${escAttr(m.key)}" data-on="${sm.on}" data-total="${sm.total}" data-pct="${sm.pct}" data-done="${sm.done}" data-main="${sm.main}" data-reason="${sm.reason}" data-absent="${sm.absent}" data-norecord="${sm.norecord}">
+      <div class="cal-rep-tile-top"><small>${esc(label)}</small><span class="pct">${esc(pill)}</span></div>
+      <b>${esc(val)}</b>
+    </div>`;
+  }).join('');
+  return `<div class="cal-rep-tiles" data-testid="cal-rep-tiles">${tiles}</div>`;
+}
+
+function calRepAttSummaryHtml(sm, metric, prefix) {
+  const g = sm.groups || {};
+  const hall = g['당일 회관 교사대체'] || 0, other = g['이외 교사 대체'] || 0, video = g['영상'] || 0;
+  return `<div class="cal-rep-att-sum" data-testid="cal-rep-att-sum-${prefix}-${metric.cls}" data-main="${sm.main}" data-reason="${sm.reason}" data-hall="${hall}" data-other="${other}" data-video="${video}" data-absent="${sm.absent}" data-norecord="${sm.norecord}" data-reason-total="${sm.reasonTotal}">
+    <div class="cal-rep-att-counts">
+      <span class="cal-rep-att-kv kv-main">본예배 <b>${sm.main}</b></span>
+      <span class="cal-rep-att-kv kv-reason">사유출석 <b>${sm.reason}</b> <small>(회관 ${hall} · 이외 ${other} · 영상 ${video})</small></span>
+      <span class="cal-rep-att-kv kv-absent">결석 <b>${sm.absent}</b></span>
+      <span class="cal-rep-att-kv kv-norecord">미기록 <b>${sm.norecord}</b></span>
+    </div>
+    <div class="cal-rep-reason-chips" data-testid="cal-rep-reason-chips-${prefix}-${metric.cls}">
+      <span class="cal-rep-reason-title">사유 7종 <b>${sm.reasonTotal}건</b></span>
+      ${ATT_REASONS.map(r => `<span class="cal-rep-reason-chip ${sm.reasons7[r] ? '' : 'is-zero'}" data-reason="${escAttr(r)}" data-count="${sm.reasons7[r]}" data-testid="cal-rep-reason-${prefix}-${metric.cls}-${escAttr(r)}">${esc(r)} <b>${sm.reasons7[r]}</b></span>`).join('')}
+    </div>
+  </div>`;
+}
+
+function calRepStageTotalsInner(sm) {
+  const tags = CAL_REP_STAGE_ORDER.filter(stg => sm.byStage[stg]).map(stg => {
+    const x = sm.byStage[stg]; const c = calRepStageColors(stg);
+    return `<span class="cal-rep-stg-tag" data-stage="${escAttr(stg)}" data-on="${x.on}" data-total="${x.total}" style="--sq-dk:${c.dk}"><i></i>${esc(stg || '미설정')} ${x.on}/${x.total}</span>`;
+  });
+  return tags.length ? tags.join('') : '<span class="cal-rep-stg-tag">학생 없음</span>';
+}
+
+function calRepAttChipHtml(rec) {
+  if (!rec) return '<span class="cal-rep-chip c-norecord" data-status="미기록">미기록</span>';
+  const cls = CAL_REP_CHIP_CLASS[rec.status] || 'c-norecord';
+  return `<span class="cal-rep-chip ${cls}" data-status="${escAttr(rec.status)}">${esc(rec.status)}</span>`;
+}
+function calRepAttNote(sun, wed) {
+  const parts = [];
+  [['주일', sun], ['수요', wed]].forEach(pair => {
+    const rec = pair[1];
+    if (!rec) return;
+    const t = [rec.reason, rec.memo].filter(Boolean).join(' · ');
+    if (t) parts.push(`${pair[0]} ${t}`);
+  });
+  return parts.length ? parts.join(' / ') : '—';
+}
+
+function calRepCellHtml(s, metric, st, opts) {
+  const ext = normalizeExternalStage(s.external_stage) || '';
+  const col = calRepStageColors(ext);
+  const cls = ['cal-rep-sq'];
+  if (st.state === 'done' || st.state === 'main') cls.push('is-on');
+  else if (st.state === 'reason') cls.push('is-reason');
+  else if (st.state === 'absent') cls.push('is-absent');
+  else if (st.state === 'norecord') cls.push('is-norecord');
+  else cls.push('is-off');
+  let extra = '';
+  if (st.state === 'none' && st.planned) extra += ` · 예정 ${st.planned}건`;
+  if (st.record && st.record.reason) extra += ` · ${st.record.reason}`;
+  if (st.record && st.record.memo) extra += ` · ${st.record.memo}`;
+  const label = `${s.name} · 외적 ${ext || '미설정'}(${CAL_REP_STAGE_SHORT[ext] || '미설정'}) · ${metric.label} ${calRepStateText(st)}${extra}`;
+  return `<button type="button" class="${cls.join(' ')}" data-action="cal-rep-cell" data-student="${escAttr(s.id)}" data-metric="${escAttr(metric.key)}" data-metric-cls="${escAttr(metric.cls)}" data-state="${escAttr(st.state)}" data-stage="${escAttr(ext)}" data-testid="cal-rep-cell-${escAttr(metric.cls)}-${escAttr(s.id)}" style="--sq-lt:${col.lt};--sq-dk:${col.dk};--sq-mid:${col.mid};--sq-ink:${col.ink}" title="${escAttr(label)}" aria-label="${escAttr(label)}">${(opts && opts.showCode) ? `<span class="sq-code">${esc(ext || '-')}</span>` : ''}</button>`;
+}
+
+function calRepEventDetail(ev) {
+  if (!ev) return { head: '', body: '', notes: '' };
+  if (ev.type === '말씀데이트') {
+    const rep = wordDateReportOf(ev);
+    const parts = [];
+    if (rep) {
+      if (rep.round) parts.push(`${rep.round}회차`);
+      const t = wordDateRoundTitle(rep);
+      if (t) parts.push(t);
+      const goals = (rep.goals || []).filter(g => g && String(g.text || '').trim());
+      if (goals.length) parts.push(`목표 ${goals.filter(g => g.done).length}/${goals.length} 달성`);
+      if (rep.understanding) parts.push(`이해도 ${rep.understanding}`);
+      if (rep.next_date) parts.push(`다음 ${rep.next_date.slice(5).replace('-', '/')}`);
+    }
+    return { head: parts.join(' · '), body: (rep && rep.content) || ev.activity || ev.memo || '', notes: (rep && rep.notes) || '' };
+  }
+  return { head: '', body: ev.activity || ev.memo || ev.title || '', notes: '' };
+}
+
+/* ---------- 교사용 개별 보고서 ---------- */
+function calRepIndividualViewHtml(staff, students, ctx) {
+  const tiles = calRepTilesHtml(ctx, students);
+  const legend = calRepLegendHtml();
+  const blocks = CAL_REP_METRICS.map(m => {
+    const sm = calRepSummarize(ctx, students, m);
+    const sorted = calRepSortStudents(students, ctx, m);
+    const cells = sorted.map(s => calRepCellHtml(s, m, calRepMetricState(ctx, s, m), { showCode: true })).join('');
+    const cnt = m.kind === 'service'
+      ? `<b>본예배 ${sm.main} / ${sm.total}명</b><small>(${sm.pct}%) · 사유 ${sm.reason}</small>`
+      : `<b>${sm.done} / ${sm.total}명</b><small>(${sm.pct}%)</small>`;
+    return `<div class="cal-rep-ind-metric m-${m.cls}" data-testid="cal-rep-ind-metric-${m.cls}" data-metric="${escAttr(m.key)}" data-on="${sm.on}" data-total="${sm.total}" data-pct="${sm.pct}" data-done="${sm.done}" data-main="${sm.main}" data-reason="${sm.reason}" data-absent="${sm.absent}" data-norecord="${sm.norecord}">
+      <div class="cal-rep-ind-row" data-testid="cal-rep-ind-row-${m.cls}">
+        <div class="cal-rep-ind-label"><span class="num">${m.num}</span><div><b>${esc(m.short)}</b><small>${m.kind === 'service' ? '본예배 · 사유 · 결석 · 미기록' : '진행 완료'}</small></div></div>
+        <div class="cal-rep-squares" data-testid="cal-rep-ind-squares-${m.cls}">${cells || '<span class="att-empty">담당 학생이 없습니다.</span>'}</div>
+        <div class="cal-rep-ind-count" data-testid="cal-rep-ind-count-${m.cls}">${cnt}</div>
+      </div>
+      ${m.kind === 'service' ? `<div class="cal-rep-ind-att">${calRepAttSummaryHtml(sm, m, 'ind')}</div>` : ''}
+    </div>`;
+  }).join('');
+  const scopeLabel = staff.department ? [staff.grade, staff.department].filter(Boolean).join(' ') : (staff.club || staff.name);
+  const tables = CAL_REP_METRICS.slice(0, 3).map(m => calRepActivityTableHtml(m, students, ctx)).join('') + calRepAttTableHtml(students, ctx);
+  return `${tiles}${legend}
+    <section class="cal-rep-ind" data-testid="cal-rep-individual">
+      <header class="cal-rep-ind-head"><h3>한눈에 보는 ${esc(scopeLabel)} 항목별 현황 <small>(학생 1칸 = 1명)</small></h3><span>외적단계 코드가 각 네모 칸에 표시됩니다</span></header>
+      ${blocks}
+    </section>
+    ${tables}`;
+}
+
+function calRepActivityTableHtml(metric, students, ctx) {
+  const sm = calRepSummarize(ctx, students, metric);
+  const rows = [];
+  (students || []).forEach(s => {
+    const evs = (ctx.byStudent[s.id] && ctx.byStudent[s.id][metric.key]) || [];
+    evs.forEach(ev => rows.push({ s, ev }));
+  });
+  rows.sort((a, b) => calRepStageRank(a.s.external_stage) - calRepStageRank(b.s.external_stage)
+    || String((a.ev.date || '') + ' ' + (a.ev.start_time || '')).localeCompare(String((b.ev.date || '') + ' ' + (b.ev.start_time || ''))));
+  const body = rows.length ? rows.map(({ s, ev }) => {
+    const ext = normalizeExternalStage(s.external_stage) || '';
+    const col = calRepStageColors(ext);
+    const d = calRepEventDetail(ev);
+    return `<tr data-testid="cal-rep-act-row-${escAttr(metric.cls)}-${escAttr(ev.id)}">
+      <td data-label="대상 이름"><b>${esc(s.name)}</b></td>
+      <td data-label="외적단계"><span class="cal-rep-ext-badge" data-stage="${escAttr(ext)}" style="--sq-lt:${col.lt};--sq-dk:${col.dk};--sq-ink:${col.ink}">${esc(ext || '미설정')}</span></td>
+      <td data-label="일자">${esc(calRepFmtDate(ev.date))}</td>
+      <td data-label="구분"><span class="cal-rep-type-badge t-${CAL_TYPE_CLASS[ev.type] || 'etc'}">${esc(ev.type)}</span></td>
+      <td data-label="진행한 내용"><div class="cal-rep-content">${d.head ? `<b>${esc(d.head)}</b>` : ''}${d.body ? `<span>${esc(d.body)}</span>` : ''}${d.notes ? `<small>특이사항: ${esc(d.notes)}</small>` : ''}${!d.head && !d.body && !d.notes ? '<span>—</span>' : ''}</div></td>
+    </tr>`;
+  }).join('') : `<tr class="cal-rep-empty-row"><td colspan="5">이 주에 진행 완료된 ${esc(metric.label)} 내역이 없습니다.</td></tr>`;
+  return `<section class="cal-rep-table-sec" data-testid="cal-rep-table-${metric.cls}">
+    <header class="cal-rep-table-head"><h3><span class="num">${metric.num}</span> ${esc(metric.label)} 내역</h3><span class="cal-rep-pill" data-testid="cal-rep-table-pill-${metric.cls}">${sm.done} / ${sm.total}명 완료 · ${rows.length}건</span></header>
+    <div class="cal-rep-table-wrap"><table class="cal-rep-table">
+      <thead><tr><th>대상 이름</th><th>외적단계</th><th>일자</th><th>구분</th><th>진행한 내용</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>
+  </section>`;
+}
+
+function calRepAttTableHtml(students, ctx) {
+  const sorted = (students || []).slice().sort((a, b) => calRepStageRank(a.external_stage) - calRepStageRank(b.external_stage)
+    || String(a.department || '').localeCompare(String(b.department || ''), 'ko') || String(a.name || '').localeCompare(String(b.name || ''), 'ko'));
+  const multiDept = new Set((students || []).map(x => `${x.grade || ''}|${x.department || ''}`)).size > 1;
+  const sunSm = calRepSummarize(ctx, students, CAL_REP_METRICS[3]);
+  const wedSm = calRepSummarize(ctx, students, CAL_REP_METRICS[4]);
+  const rowsHtml = sorted.length ? sorted.map(s => {
+    const ext = normalizeExternalStage(s.external_stage) || '';
+    const col = calRepStageColors(ext);
+    const recs = ctx.attByStudent[s.id] || {};
+    const sun = recs['주일'] || null, wed = recs['수요'] || null;
+    return `<tr data-testid="cal-rep-att-row-${escAttr(s.id)}" data-stage="${escAttr(ext)}" data-sun="${escAttr(sun ? sun.status : '미기록')}" data-wed="${escAttr(wed ? wed.status : '미기록')}">
+      <td data-label="대상 이름"><b>${esc(s.name)}</b>${multiDept ? `<small class="cal-rep-td-sub">${esc(s.grade || '')} ${esc(s.department || '')}</small>` : ''}</td>
+      <td data-label="외적단계"><span class="cal-rep-ext-badge" data-stage="${escAttr(ext)}" style="--sq-lt:${col.lt};--sq-dk:${col.dk};--sq-ink:${col.ink}">${esc(ext || '미설정')}</span></td>
+      <td data-label="주일 예배">${calRepAttChipHtml(sun)}</td>
+      <td data-label="수요 예배">${calRepAttChipHtml(wed)}</td>
+      <td data-label="비고 (사유·메모)" class="cal-rep-note-cell">${esc(calRepAttNote(sun, wed))}</td>
+    </tr>`;
+  }).join('') : '<tr class="cal-rep-empty-row"><td colspan="5">담당 학생이 없습니다.</td></tr>';
+  return `<section class="cal-rep-table-sec" data-testid="cal-rep-table-att">
+    <header class="cal-rep-table-head"><h3><span class="num">④</span> 예배출결 내역 <small>(담당 학생 전체 ${sorted.length}명 · 주일·수요 3단 구분)</small></h3><span class="cal-rep-pill" data-testid="cal-rep-table-pill-att" data-sun-main="${sunSm.main}" data-wed-main="${wedSm.main}">주일 본예배 ${sunSm.main} · 수요 본예배 ${wedSm.main} / ${sorted.length}명</span></header>
+    <div class="cal-rep-table-wrap"><table class="cal-rep-table cal-rep-att-table">
+      <thead><tr><th>대상 이름</th><th>외적단계</th><th>주일 예배</th><th>수요 예배</th><th>비고 (사유·메모)</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table></div>
+  </section>`;
+}
+
+/* ---------- 주교사·관리자 학년 취합 보고서 ---------- */
+function calRepGradePanelHtml(metric, grade, students, depts, ctx) {
+  const sm = calRepSummarize(ctx, students, metric);
+  const rows = depts.map(dept => {
+    const ds = students.filter(s => s.department === dept);
+    if (!ds.length) return '';
+    const dsm = calRepSummarize(ctx, ds, metric);
+    const sorted = calRepSortStudents(ds, ctx, metric);
+    const teacher = calRepDeptTeacher(grade, dept);
+    const cells = sorted.map(s => calRepCellHtml(s, metric, calRepMetricState(ctx, s, metric), { showCode: false })).join('');
+    const cnt = metric.kind === 'activity'
+      ? `<b>${dsm.done}/${dsm.total}</b>`
+      : `<b>${dsm.main}/${dsm.total}</b><small>사 ${dsm.reason} · 결 ${dsm.absent}</small>`;
+    return `<div class="cal-rep-dept-row" data-testid="cal-rep-dept-${metric.cls}-${escAttr(dept)}" data-dept="${escAttr(dept)}" data-total="${dsm.total}" data-done="${dsm.done}" data-main="${dsm.main}" data-reason="${dsm.reason}" data-absent="${dsm.absent}" data-norecord="${dsm.norecord}">
+      <div class="cal-rep-dept-name"><b>${esc(dept)}</b>${teacher ? `<small>${esc(teacher.name)}</small>` : '<small class="muted">교사 미배정</small>'}</div>
+      <div class="cal-rep-squares" data-testid="cal-rep-squares-${metric.cls}-${escAttr(dept)}">${cells}</div>
+      <div class="cal-rep-dept-count">${cnt}</div>
+    </div>`;
+  }).join('');
+  const noteText = metric.kind === 'service' ? '진한=본예배 · 빗금=사유출석 · 실선=결석 · 점선=미기록' : '진한=완료 · 옅은=미진행';
+  return `<section class="cal-rep-panel cal-rep-panel-${metric.cls}" data-testid="cal-rep-panel-${metric.cls}" data-metric="${escAttr(metric.key)}" data-on="${sm.on}" data-total="${sm.total}" data-pct="${sm.pct}" data-done="${sm.done}" data-main="${sm.main}" data-reason="${sm.reason}" data-absent="${sm.absent}" data-norecord="${sm.norecord}">
+    <header class="cal-rep-panel-head">
+      <h3><span class="num">${metric.num}</span> ${esc(metric.label)} <small>${metric.kind === 'service' ? '주일·수요 3단 구분' : '진행 완료'}</small></h3>
+      <span class="cal-rep-pill" data-testid="cal-rep-pill-${metric.cls}">학년 ${sm.on}/${sm.total} (${sm.pct}%)</span>
+    </header>
+    <div class="cal-rep-cols"><span>부서 · 교사</span><span>외적단계별 학생 ${students.length}명 (${esc(noteText)})</span><span>${metric.kind === 'service' ? '본예배/전체' : '완료/전체'}</span></div>
+    <div class="cal-rep-dept-rows">${rows || '<p class="att-empty">이 학년에 배치된 학생이 없습니다.</p>'}</div>
+    <div class="cal-rep-panel-foot">
+      <div class="cal-rep-stage-total" data-testid="cal-rep-stage-total-${metric.cls}"><b>단계별 합계</b> ${calRepStageTotalsInner(sm)}</div>
+      ${metric.kind === 'service' ? calRepAttSummaryHtml(sm, metric, 'grade') : ''}
+    </div>
+  </section>`;
+}
+
+function calRepSummaryPanelHtml(grade, students, ctx) {
+  const stageCounts = {}; CAL_REP_STAGE_ORDER.forEach(stg => { stageCounts[stg] = 0; });
+  students.forEach(s => { const stg = normalizeExternalStage(s.external_stage) || ''; stageCounts[stg] = (stageCounts[stg] || 0) + 1; });
+  const chips = CAL_REP_STAGE_ORDER.filter(stg => stageCounts[stg] > 0).map(stg => {
+    const c = calRepStageColors(stg);
+    return `<span class="cal-rep-stg-chip" data-stage="${escAttr(stg)}" data-count="${stageCounts[stg]}" style="--sq-lt:${c.lt};--sq-dk:${c.dk};--sq-ink:${c.ink}"><i></i>${esc(stg || '미설정')} <small>${esc(CAL_REP_STAGE_SHORT[stg] || '')}</small> <b>${stageCounts[stg]}</b>명</span>`;
+  }).join('');
+  const block = (m) => {
+    const sm = calRepSummarize(ctx, students, m);
+    return `<div class="cal-rep-sum-block" data-testid="cal-rep-sum-${m.cls}">
+      <h4>${m.num} ${esc(m.label)}</h4>
+      ${calRepAttSummaryHtml(sm, m, 'sum')}
+      <div class="cal-rep-stage-total"><b>단계별 합계</b> ${calRepStageTotalsInner(sm)}</div>
+    </div>`;
+  };
+  return `<section class="cal-rep-panel cal-rep-summary" data-testid="cal-rep-panel-summary">
+    <header class="cal-rep-panel-head"><h3><span class="num">⑥</span> 단계별 합계 · 사유출석 요약</h3><span class="cal-rep-pill">${esc(grade)} ${students.length}명</span></header>
+    <div class="cal-rep-sum-block"><h4>외적단계별 학생 수</h4><div class="cal-rep-stg-chips" data-testid="cal-rep-stage-counts">${chips || '학생 없음'}</div></div>
+    ${block(CAL_REP_METRICS[3])}
+    ${block(CAL_REP_METRICS[4])}
+  </section>`;
+}
+
+function calRepGradeViewHtml(grade, students, depts, ctx) {
+  const tiles = calRepTilesHtml(ctx, students);
+  const legend = calRepLegendHtml();
+  const panels = CAL_REP_METRICS.map(m => calRepGradePanelHtml(m, grade, students, depts, ctx)).join('');
+  return `${tiles}${legend}<div class="cal-rep-grid" data-testid="cal-rep-grid">${panels}${calRepSummaryPanelHtml(grade, students, ctx)}</div>`;
+}
+
+function calRepControlsHtml(kind, gradeSel, mode, teacherOpts, teacherId) {
+  const isManager = kind === 'manager';
+  const grades = (state.org && state.org.grades) || [];
+  const seg = `<div class="cal-rep-seg" role="tablist" aria-label="주간보고서 보기 전환">
+      <button type="button" class="cal-rep-seg-btn ${mode === 'grade' ? 'active' : ''}" role="tab" aria-selected="${mode === 'grade'}" data-action="cal-rep-mode" data-mode="grade" data-testid="cal-rep-mode-grade">학년 취합 보기</button>
+      <button type="button" class="cal-rep-seg-btn ${mode === 'teacher' ? 'active' : ''}" role="tab" aria-selected="${mode === 'teacher'}" data-action="cal-rep-mode" data-mode="teacher" data-testid="cal-rep-mode-teacher">개별 교사 보기</button>
+    </div>`;
+  const gradeSelHtml = isManager
+    ? `<label class="cal-rep-sel"><span>학년</span><select id="cal-rep-grade" class="text-input" data-testid="cal-rep-grade-select">${grades.map(g => `<option value="${escAttr(g)}"${g === gradeSel ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`
+    : `<span class="cal-rep-fixed-grade" data-testid="cal-rep-fixed-grade">${icon('students', 14)} ${esc(gradeSel)} 담당</span>`;
+  const teacherSelHtml = `<label class="cal-rep-sel"><span>부서 · 교사</span><select id="cal-rep-teacher" class="text-input" data-testid="cal-rep-teacher-select"${teacherOpts.length ? '' : ' disabled'}>${teacherOpts.length ? teacherOpts.map(o => `<option value="${escAttr(o.id)}"${o.id === teacherId ? ' selected' : ''}>${esc(o.label)}</option>`).join('') : '<option value="">담당 교사 없음</option>'}</select></label>`;
+  return `<div class="cal-rep-controls" data-testid="cal-rep-controls">${gradeSelHtml}${seg}${teacherSelHtml}</div>`;
+}
+
+/* ---------- 네모 칸 클릭 상세 모달 ---------- */
+function calRepEventModalHtml(ev) {
+  const d = calRepEventDetail(ev);
+  return `<small>${esc(calRepFmtDate(ev.date))}${ev.start_time ? ` ${esc(ev.start_time)}` : ''} · ${esc(ev.type)} · 작성 ${esc(ev.teacher_name || '')}</small>
+    <b>${esc(ev.title || ev.type)}</b>
+    ${d.head ? `<span class="cal-rep-ev-head">${esc(d.head)}</span>` : ''}
+    ${d.body ? `<span>${esc(d.body)}</span>` : ''}
+    ${d.notes ? `<small>특이사항: ${esc(d.notes)}</small>` : ''}`;
+}
+function openCalRepCellModal(sid, mkey) {
+  const s = studentById(sid);
+  const metric = CAL_REP_METRICS.find(m => m.key === mkey);
+  if (!s || !metric) return;
+  const anchor = state.calReportAnchor || todayYmd();
+  const range = calWeekRange(anchor);
+  const ctx = calRepWeekCtx(range.start, range.end);
+  const st = calRepMetricState(ctx, s, metric);
+  const ext = normalizeExternalStage(s.external_stage) || '';
+  const col = calRepStageColors(ext);
+  const onState = (st.state === 'done' || st.state === 'main');
+  let body = '';
+  if (metric.kind === 'activity') {
+    if (st.events.length) {
+      body = `<ul class="cal-rep-modal-list" data-testid="cal-rep-modal-list">${st.events.map(ev => `<li data-testid="cal-rep-modal-ev-${escAttr(ev.id)}">${calRepEventModalHtml(ev)}</li>`).join('')}</ul>`;
+    } else {
+      body = `<p class="cal-rep-modal-empty" data-testid="cal-rep-modal-empty">이 주(${esc(range.start)} ~ ${esc(range.end)})에 진행 완료된 ${esc(metric.label)} 기록이 없습니다.${st.planned ? ` 예정 일정 ${st.planned}건이 있습니다.` : ''}</p>`;
+    }
+  } else {
+    const rec = st.record;
+    if (!rec) body = `<p class="cal-rep-modal-empty" data-testid="cal-rep-modal-empty">${esc(metric.svc)}예배 출결 기록이 없습니다 (미기록).</p>`;
+    else body = `<dl class="cal-rep-modal-dl">
+        <dt>출결 상태</dt><dd data-testid="cal-rep-modal-status">${calRepAttChipHtml(rec)}</dd>
+        <dt>사유</dt><dd data-testid="cal-rep-modal-reason">${esc(rec.reason || '—')}</dd>
+        <dt>메모</dt><dd data-testid="cal-rep-modal-memo">${esc(rec.memo || '—')}</dd>
+        <dt>기록</dt><dd>${esc(rec.recorded_by || '—')}${rec.updated_at ? ` · ${esc(formatDateTime(rec.updated_at))}` : ''}</dd>
+      </dl>`;
+  }
+  const statesHtml = CAL_REP_METRICS.map(m => {
+    const x = calRepMetricState(ctx, s, m);
+    const on = x.state === 'done' || x.state === 'main';
+    return `<span class="cal-rep-modal-state ${on ? 'is-on' : ''}" data-metric="${escAttr(m.key)}" data-state="${escAttr(x.state)}">${esc(m.num)} ${esc(m.short)} · ${esc(calRepStateText(x))}</span>`;
+  }).join('');
+  modalOpen(`
+    <div class="modal-head"><h2>주간보고서 상세</h2><button type="button" class="icon-btn" data-action="modal-close" data-testid="cal-rep-modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <div class="cal-rep-modal" data-testid="cal-rep-modal">
+      <div class="cal-rep-modal-who">
+        <b data-testid="cal-rep-modal-name">${esc(s.name)}</b>
+        <span class="cal-rep-ext-badge" data-stage="${escAttr(ext)}" data-testid="cal-rep-modal-stage" style="--sq-lt:${col.lt};--sq-dk:${col.dk};--sq-ink:${col.ink}">외적 ${esc(ext || '미설정')}</span>
+        <small data-testid="cal-rep-modal-scope">${esc(s.grade || '')} ${esc(s.department || '')}${s.club ? ` · ${esc(s.club)}` : ''}</small>
+      </div>
+      <div class="cal-rep-modal-metric"><span>${esc(metric.num)} ${esc(metric.label)}</span><span class="cal-rep-modal-state ${onState ? 'is-on' : ''}" data-testid="cal-rep-modal-state">${esc(calRepStateText(st))}</span></div>
+      ${body}
+      <div class="cal-rep-modal-states" data-testid="cal-rep-modal-states">${statesHtml}</div>
+      <p class="cal-rep-modal-foot">대상 기간: ${esc(range.start)} ~ ${esc(range.end)}</p>
+    </div>`);
+}
+
 function renderCalendarReportPanel() {
   const me = state.me;
   const anchor = state.calReportAnchor || todayYmd();
   const range = calWeekRange(anchor);
   const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
-  const text = buildWeeklyReportText(data);
+  const viewerStudents = calRepViewerStudents(me);
+  const text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end);
   const startD = parseYmd(range.start), endD = parseYmd(range.end);
   const rangeLabel = `${startD ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())}(${CAL_DOW_KO[startD.getDay()]})` : range.start} ~ ${endD ? `${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}(${CAL_DOW_KO[endD.getDay()]})` : range.end}`;
+  const ctx = calRepWeekCtx(range.start, range.end);
+  const kind = calRepViewerKind(me);
+  const isManager = kind === 'manager';
+  const isTeacherOnly = kind === 'teacher';
+  const grades = (state.org && state.org.grades) || [];
+  let mode = 'grade', gradeSel = '', staffSel = null, teacherOpts = [];
+  if (isTeacherOnly) {
+    mode = 'teacher'; staffSel = me;
+  } else if (isManager || kind === 'lead') {
+    gradeSel = isManager ? (grades.includes(state.calRepGrade) ? state.calRepGrade : (grades[0] || '')) : (me.grade || grades[0] || '');
+    teacherOpts = calRepGradeTeacherOptions(gradeSel, isManager);
+    mode = state.calRepMode === 'teacher' ? 'teacher' : 'grade';
+    if (mode === 'teacher') {
+      const pick = teacherOpts.find(o => o.id === state.calRepTeacherId) || teacherOpts[0];
+      if (pick) staffSel = pick.staff; else mode = 'grade';
+    }
+  }
+  const viewMode = (isTeacherOnly || (mode === 'teacher' && staffSel)) ? 'individual' : 'grade';
+  let heroTitle = '', heroSub = '', bodyHtml = '', controlsHtml = '';
+  if (viewMode === 'individual' && staffSel) {
+    const students = calRepTeacherStudents(staffSel);
+    heroTitle = calRepIndividualTitle(staffSel);
+    const scopeNote = staffSel.department ? [staffSel.grade, staffSel.department].filter(Boolean).join(' ') : (staffSel.club || '');
+    heroSub = `대상 기간: ${rangeLabel} · 담당 교사: ${staffSel.name}${scopeNote ? ` (${scopeNote})` : ''} · 담당 학생: ${students.length}명`;
+    bodyHtml = calRepIndividualViewHtml(staffSel, students, ctx);
+  } else if (viewMode === 'grade') {
+    const students = calRepGradeStudents(gradeSel);
+    const lead = calRepLeadTeacherOf(gradeSel);
+    const depts = gradeDepts(gradeSel).filter(d => students.some(s => s.department === d));
+    const deptRange = depts.length > 1 ? `${depts[0]}~${depts[depts.length - 1]}` : (depts[0] || '');
+    heroTitle = `${gradeSel} 주교사 주간보고서`;
+    heroSub = `대상 기간: ${rangeLabel} · 학년 담당: ${lead ? `${lead.name} 주교사` : '미배정'} · ${gradeSel} 전체 ${students.length}명${deptRange ? ` (${deptRange})` : ''}`;
+    bodyHtml = calRepGradeViewHtml(gradeSel, students, depts, ctx);
+  } else {
+    bodyHtml = '<p class="att-empty">주간보고서를 볼 수 있는 권한이 없습니다.</p>';
+  }
+  if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'individual' ? 'teacher' : 'grade', teacherOpts, staffSel ? staffSel.id : '');
+  const heroCls = viewMode === 'individual' ? 'cal-rep-hero is-individual' : 'cal-rep-hero is-grade';
+  const kicker = viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서';
   return `
-  <section class="cal-report" data-testid="cal-report-panel">
-    <header class="cal-report-head">
-      <div>
-        <h2>${icon('copy', 17)} 주간보고서 취합</h2>
-        <p>선택한 주에 <b>진행 완료</b>된 말씀데이트 · 심방 · 상담만 유형별 · 학생별 · 교사별로 취합합니다. (예정·미진행 일정 제외)</p>
+  <section class="cal-report cal-rep" data-testid="cal-report-panel" data-view="${viewMode}">
+    <header class="${heroCls}">
+      <div class="cal-rep-hero-text">
+        <div class="cal-rep-kicker">조직 인사·출결 시스템 | ${kicker}</div>
+        <h2 data-testid="cal-rep-title">${esc(heroTitle)}</h2>
+        <p data-testid="cal-rep-subtitle">${esc(heroSub)}</p>
       </div>
+      <div class="cal-rep-actions">
+        <button type="button" class="cal-rep-act-btn is-primary" data-action="cal-rep-print" data-testid="cal-rep-print">${icon('calendar', 14)} 인쇄 / PDF</button>
+        <button type="button" class="cal-rep-act-btn" data-action="cal-report-copy" data-testid="cal-rep-copy">${icon('copy', 14)} 텍스트 복사</button>
+      </div>
+    </header>
+    <div class="cal-rep-navrow">
+      <div class="cal-report-period" data-testid="cal-report-period">${icon('calendar', 14)} ${esc(rangeLabel)}</div>
       <div class="cal-report-nav">
         <button type="button" class="icon-btn" data-action="cal-report-prev" data-testid="cal-report-prev" aria-label="지난 주">${icon('back', 18)}</button>
         <input type="date" id="cal-report-date" class="text-input cal-report-date" value="${escAttr(anchor)}" aria-label="주간보고서 기준일" data-testid="cal-report-date">
@@ -11427,41 +12005,71 @@ function renderCalendarReportPanel() {
         <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-this" data-testid="cal-report-this">이번 주</button>
         <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-last" data-testid="cal-report-last">지난 주</button>
       </div>
-    </header>
-    <div class="cal-report-period" data-testid="cal-report-period">${icon('calendar', 14)} ${esc(rangeLabel)}</div>
-    <div class="cal-report-tiles" data-testid="cal-report-tiles">
-      ${CAL_REPORT_TYPES.map(t => `<div class="cal-report-tile cal-tile-${CAL_TYPE_CLASS[t]}" data-testid="cal-report-count-${escAttr(t)}"><small>${esc(t)}</small><b>${data.byType[t] || 0}<span>건</span></b></div>`).join('')}
-      <div class="cal-report-tile total" data-testid="cal-report-total"><small>합계</small><b>${data.total}<span>건</span></b></div>
     </div>
-    <div class="cal-report-grids">
-      <div class="cal-report-box" data-testid="cal-report-students">
-        <h3>학생별 취합 <span class="count-badge">${data.studentList.length}</span></h3>
-        ${data.studentList.length ? `<ul class="cal-report-people">${data.studentList.map(s => `<li data-testid="cal-report-student-${escAttr(s.name)}"><b>${esc(s.name)}</b> <span>${s.total}건</span> <small>${esc(calTypeSummaryText(s.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 학생 활동이 없습니다.</p>'}
+    ${controlsHtml}
+    ${bodyHtml}
+    <details class="cal-rep-legacy" data-testid="cal-rep-legacy" open>
+      <summary>기존 주간보고서 요약 · 전체 텍스트 <small>(유형별 건수 · 학생별 · 교사별 · 복사용 텍스트)</small></summary>
+      <div class="cal-rep-legacy-body">
+        <div class="cal-report-tiles" data-testid="cal-report-tiles">
+          ${CAL_REPORT_TYPES.map(t => `<div class="cal-report-tile cal-tile-${CAL_TYPE_CLASS[t]}" data-testid="cal-report-count-${escAttr(t)}"><small>${esc(t)}</small><b>${data.byType[t] || 0}<span>건</span></b></div>`).join('')}
+          <div class="cal-report-tile total" data-testid="cal-report-total"><small>합계</small><b>${data.total}<span>건</span></b></div>
+        </div>
+        <div class="cal-report-grids">
+          <div class="cal-report-box" data-testid="cal-report-students">
+            <h3>학생별 취합 <span class="count-badge">${data.studentList.length}</span></h3>
+            ${data.studentList.length ? `<ul class="cal-report-people">${data.studentList.map(s => `<li data-testid="cal-report-student-${escAttr(s.name)}"><b>${esc(s.name)}</b> <span>${s.total}건</span> <small>${esc(calTypeSummaryText(s.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 학생 활동이 없습니다.</p>'}
+          </div>
+          <div class="cal-report-box" data-testid="cal-report-teachers">
+            <h3>교사별 취합 <span class="count-badge">${data.teacherList.length}</span></h3>
+            ${data.teacherList.length ? `<ul class="cal-report-people">${data.teacherList.map(t => `<li data-testid="cal-report-teacher-${escAttr(t.name)}"><b>${esc(t.name)}</b> <span>${t.total}건</span> <small>${esc(calTypeSummaryText(t.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 활동이 없습니다.</p>'}
+          </div>
+        </div>
+        ${data.wordDates.length ? `<section class="cal-report-box cal-report-worddates" data-testid="cal-report-worddates">
+          <h3>말씀데이트 기록 <span class="count-badge">${data.wordDates.length}</span></h3>
+          <ul class="cal-report-wd-list">${data.wordDates.map(x => {
+            const ev = x.event, rep = x.report;
+            return `<li data-testid="cal-report-worddate-${escAttr(ev.id)}" data-round="${escAttr(String(rep.round || ''))}">
+              <b>${esc((ev.student_names || []).join(', ') || rep.name || '')}</b> <small>${esc(ev.date)} · ${esc(calAuthorLabel(ev))}</small>
+              <span class="cal-report-wd-brief">${esc(x.summary || '')}</span>
+              ${rep.understanding ? `<span class="wd-und-badge und-${escAttr(rep.understanding)}">이해도 ${esc(rep.understanding)}</span>` : ''}
+            </li>`;
+          }).join('')}</ul>
+        </section>` : ''}
+        <div class="cal-report-output">
+          <div class="cal-report-output-head">
+            <h3>보고서 전체 텍스트</h3>
+            <button type="button" class="btn btn-primary btn-sm" data-action="cal-report-copy" data-testid="cal-report-copy">${icon('copy', 14)} 전체 텍스트 복사</button>
+          </div>
+          <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
+        </div>
       </div>
-      <div class="cal-report-box" data-testid="cal-report-teachers">
-        <h3>교사별 취합 <span class="count-badge">${data.teacherList.length}</span></h3>
-        ${data.teacherList.length ? `<ul class="cal-report-people">${data.teacherList.map(t => `<li data-testid="cal-report-teacher-${escAttr(t.name)}"><b>${esc(t.name)}</b> <span>${t.total}건</span> <small>${esc(calTypeSummaryText(t.byType))}</small></li>`).join('')}</ul>` : '<p class="att-empty">이 주에 진행 완료된 활동이 없습니다.</p>'}
-      </div>
-    </div>
-    ${data.wordDates.length ? `<section class="cal-report-box cal-report-worddates" data-testid="cal-report-worddates">
-      <h3>🪴 말씀데이트 기록 <span class="count-badge">${data.wordDates.length}</span></h3>
-      <ul class="cal-report-wd-list">${data.wordDates.map(x => {
-        const ev = x.event, rep = x.report;
-        return `<li data-testid="cal-report-worddate-${escAttr(ev.id)}" data-round="${escAttr(String(rep.round || ''))}">
-          <b>${esc((ev.student_names || []).join(', ') || rep.name || '')}</b> <small>${esc(ev.date)} · ${esc(calAuthorLabel(ev))}</small>
-          <span class="cal-report-wd-brief">${esc(x.summary || '')}</span>
-          ${rep.understanding ? `<span class="wd-und-badge und-${escAttr(rep.understanding)}">이해도 ${esc(rep.understanding)}</span>` : ''}
-        </li>`;
-      }).join('')}</ul>
-    </section>` : ''}
-    <div class="cal-report-output">
-      <div class="cal-report-output-head">
-        <h3>보고서 전체 텍스트</h3>
-        <button type="button" class="btn btn-primary btn-sm" data-action="cal-report-copy" data-testid="cal-report-copy">${icon('copy', 14)} 전체 텍스트 복사</button>
-      </div>
-      <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
-    </div>
+    </details>
   </section>`;
+}
+
+/* 주간보고서 텍스트에 붙는 주일·수요예배 출결 요약 (건수 + 사유 7종 계수) */
+function buildWeeklyReportAttText(students, weekStart, weekEnd) {
+  const ctx = calRepWeekCtx(weekStart, weekEnd);
+  const lines = [];
+  [CAL_REP_METRICS[3], CAL_REP_METRICS[4]].forEach(m => {
+    const sm = calRepSummarize(ctx, students, m);
+    const g = sm.groups || {};
+    lines.push(`■ 예배출결 · ${m.svc}예배`);
+    lines.push(`- 본예배 ${sm.main}명 · 사유출석 ${sm.reason}명 (${CAL_REP_REASON_STATUSES.map(st => `${CAL_REP_REASON_GROUP_LABEL[st]} ${g[st] || 0}`).join(' · ')}) · 결석 ${sm.absent}명 · 미기록 ${sm.norecord}명 (전체 ${sm.total}명)`);
+    lines.push(`- 사유 7종: ${ATT_REASONS.map(r => `${r} ${sm.reasons7[r]}`).join(' · ')} (합계 ${sm.reasonTotal}건)`);
+    if (students.length > 0 && students.length <= 40) {
+      const names = [];
+      students.slice().sort((a, b) => calRepStageRank(a.external_stage) - calRepStageRank(b.external_stage) || String(a.name).localeCompare(String(b.name), 'ko')).forEach(s => {
+        const st = calRepMetricState(ctx, s, m);
+        if (st.state === 'reason') names.push(`${s.name}(${st.record.status}${st.record.reason ? '·' + st.record.reason : ''})`);
+        else if (st.state === 'absent') names.push(`${s.name}(결석${st.record.reason ? '·' + st.record.reason : ''})`);
+      });
+      lines.push(`- 사유출석·결석 명단: ${names.length ? names.join(', ') : '없음'}`);
+    }
+    lines.push('');
+  });
+  return lines.join('\n');
 }
 
 function renderCalendarView() {
@@ -13100,6 +13708,9 @@ document.addEventListener('click', (e) => {
       case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
       case 'cal-report-last': state.calReportAnchor = addDaysYmd(todayYmd(), -7); render(); break;
       case 'cal-report-copy': handleCalReportCopy(); break;
+      case 'cal-rep-mode': state.calRepMode = el.dataset.mode === 'teacher' ? 'teacher' : 'grade'; render(); break;
+      case 'cal-rep-cell': openCalRepCellModal(el.dataset.student, el.dataset.metric); break;
+      case 'cal-rep-print': try { window.print(); } catch (err) { toast('인쇄 창을 열지 못했습니다.', 'error'); } break;
       /* 말씀데이트 작성 양식 */
       case 'worddate-copy': handleWordDateCopy(el.dataset.id); break;
       case 'wd-goal-add': {
@@ -13433,6 +14044,16 @@ document.addEventListener('change', (e) => {
   }
   else if (t.id === 'cal-report-date') {
     if (parseYmd(t.value)) { state.calReportAnchor = t.value; render(); }
+  }
+  else if (t.id === 'cal-rep-grade') {
+    state.calRepGrade = t.value || '';
+    state.calRepTeacherId = '';
+    render();
+  }
+  else if (t.id === 'cal-rep-teacher') {
+    state.calRepTeacherId = t.value || '';
+    state.calRepMode = 'teacher';
+    render();
   }
   else if (t.id === 'stage-month-input') {
     if (isValidMonth(t.value)) { if (state.editing) collectDraftFromForm(); state.stageMonth = t.value; rerenderKeepScroll(); }
