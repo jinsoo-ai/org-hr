@@ -91,8 +91,10 @@ const DUES_STATUSES = ['완납', '미납', '면제'];
 const DUES_STATUS_CLASS = { '완납': 'paid', '미납': 'unpaid', '면제': 'exempt' };
 
 /* ---------- 교사 캘린더 · 활동 기록 · 주간보고서 ---------- */
-const CAL_TYPES = ['말씀데이트', '심방', '상담', '자기개발', '개인업무', '기타'];
-const CAL_TYPE_CLASS = { '말씀데이트': 'worddate', '심방': 'visit', '상담': 'counsel', '자기개발': 'growth', '개인업무': 'work', '기타': 'etc' };
+const CAL_TYPES = ['말씀데이트', '심방', '상담', '행사', '자기개발', '개인업무', '기타'];
+const CAL_TYPE_CLASS = { '말씀데이트': 'worddate', '심방': 'visit', '상담': 'counsel', '행사': 'event', '자기개발': 'growth', '개인업무': 'work', '기타': 'etc' };
+const CAL_TYPE_SHORT = { '말씀데이트': '말', '심방': '심', '상담': '상', '행사': '행', '자기개발': '자', '개인업무': '개', '기타': '기' };
+const CAL_EVENT_PLAN_TYPES = ['행사', '기타'];   /* 차주 계획의 행사(이벤트) 섹션에 끌어오는 유형 */
 const CAL_STUDENT_TYPES = ['말씀데이트', '심방', '상담'];   /* 학생 연결 · 활동 이력 자동 저장 대상 유형 */
 const CAL_REPORT_TYPES = ['말씀데이트', '심방', '상담'];
 const CAL_STATUS_PLANNED = '예정';   /* 미진행 (빗금 표시) */
@@ -3336,7 +3338,7 @@ const DEMO_SEED = {
       "date": "2026-12-21",
       "start_time": "18:30",
       "end_time": "20:00",
-      "type": "기타",
+      "type": "행사",
       "title": "12월 전체 교사 회의",
       "student_ids": [],
       "student_names": [],
@@ -3355,7 +3357,7 @@ const DEMO_SEED = {
       "date": "2026-12-19",
       "start_time": "14:00",
       "end_time": "16:00",
-      "type": "기타",
+      "type": "행사",
       "title": "성탄절 연합예배 준비",
       "student_ids": [],
       "student_names": [],
@@ -5455,6 +5457,25 @@ const CAL_DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
 function calTypeBadge(type) {
   const cls = CAL_TYPE_CLASS[type] || 'etc';
   return `<span class="cal-type-badge cal-type-${cls}" data-type="${escAttr(type)}">${esc(type)}</span>`;
+}
+function calTypeShort(type) { return CAL_TYPE_SHORT[type] || '기'; }
+/* 캘린더 칸 안 칩 라벨 — 학생 이름 우선(여러 명이면 '김하은 외1'), 학생이 없으면 짧은 제목 */
+function calChipLabel(ev) {
+  const names = Array.isArray(ev && ev.student_names) ? ev.student_names.filter(Boolean) : [];
+  if (names.length) return { text: names.length > 1 ? `${names[0]} 외${names.length - 1}` : names[0], isStudent: true };
+  return { text: String((ev && ev.title) || (ev && ev.type) || ''), isStudent: false };
+}
+/* 교사 부서(학년·부서 또는 동아리) — 상세 모달의 작성/담당 교사 정보에 표시 */
+function calAuthorStaff(ev) {
+  if (!ev) return null;
+  return (state.staff || []).find(x => (ev.teacher_id && x.id === ev.teacher_id) || (!ev.teacher_id && ev.teacher_name && x.name === ev.teacher_name)) || null;
+}
+function calAuthorDept(ev) {
+  const staff = calAuthorStaff(ev);
+  if (!staff) return '';
+  if (staff.department) return [staff.grade, staff.department].filter(Boolean).join(' ');
+  if (staff.club) return staff.club;
+  return staff.grade || '';
 }
 function calEventDone(ev) { return !!ev && ev.status === CAL_STATUS_DONE; }
 /* 전체 공유 일정 배지 라벨 — 예: '전체 · 총무' */
@@ -11363,13 +11384,14 @@ function calMonthInfo(anchorYmd) {
   return { year: y, month: m + 1, grid, start: grid[0][0], end: grid[grid.length - 1][6] };
 }
 function calEventChipHTML(ev, compact) {
-  const me = state.me;
   const planned = ev.status !== CAL_STATUS_DONE;
   const shared = ev.is_shared === true;
-  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${shared ? 'is-shared cal-ev-shared' : ''} ${me && ev.teacher_id !== me.id ? 'is-other-author' : ''}`;
-  const who = (ev.student_names || []).join(', ');
-  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${shared ? '1' : '0'}" data-author="${escAttr(ev.teacher_name || '')}" title="${escAttr(ev.title)}${ev.start_time ? ' ' + escAttr(ev.start_time) : ''} · ${escAttr(ev.status)}${shared ? ' · ' + escAttr(calSharedLabel(ev)) : ''} · 작성 ${escAttr(calAuthorLabel(ev))}">
-    <span class="cal-ev-dot"></span><span class="cal-ev-title">${esc(ev.title)}</span>${shared ? `<span class="cal-ev-shared-tag">📢 ${esc(calSharedLabel(ev))}</span>` : ''}${planned ? '<span class="cal-ev-planned-tag">예정</span>' : ''}${calAuthorBadgeHTML(ev, me, 'cal-ev-author-' + ev.id)}${(!compact && who) ? `<span class="cal-ev-who">${esc(who)}</span>` : ''}
+  const cls = `cal-ev cal-ev-${CAL_TYPE_CLASS[ev.type] || 'etc'} ${planned ? 'is-planned cal-hatched' : 'is-done'} ${shared ? 'is-shared cal-ev-shared' : ''}`;
+  const lab = calChipLabel(ev);
+  const tip = `${ev.title || ev.type}${ev.start_time ? ' ' + ev.start_time : ''} · ${ev.status}${shared ? ' · ' + calSharedLabel(ev) : ''} · 작성 ${calAuthorLabel(ev)}${lab.isStudent ? ' · ' + ev.type : ''}`;
+  /* 날짜 칸 안: 1글자 유형 배지 + 학생 이름(없으면 제목) · 작성 교사 배지는 넣지 않음(상세 모달에서 확인) · data-author 속성은 호환성 유지 */
+  return `<button type="button" class="${cls}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-event-${escAttr(ev.id)}" data-status="${escAttr(ev.status)}" data-shared="${shared ? '1' : '0'}" data-author="${escAttr(ev.teacher_name || '')}" data-type="${escAttr(ev.type)}" title="${escAttr(tip)}" aria-label="${escAttr(`${ev.type} ${lab.text} · ${ev.status}`)}">
+    <span class="cal-ev-badge" aria-hidden="true">${esc(calTypeShort(ev.type))}</span><span class="cal-ev-title">${esc(lab.text)}</span>${shared ? `<span class="cal-ev-shared-tag">${esc(calSharedLabel(ev))}</span>` : ''}${(!compact && planned) ? '<span class="cal-ev-planned-tag">예정</span>' : ''}
   </button>`;
 }
 function calStatusBadge(ev) {
@@ -11935,13 +11957,131 @@ function openCalRepCellModal(sid, mkey) {
     </div>`);
 }
 
+/* ---------- 차주 계획 (주간보고서 하단 · 다음 주 월~일) ---------- */
+function calRepNextWeekRange(range) {
+  return { start: addDaysYmd(range.start, 7), end: addDaysYmd(range.end, 7) };
+}
+function calRepNextWeekPlan(students, staffSel, gradeSel, nextStart, nextEnd) {
+  const stuById = {};
+  (state.students || []).forEach(s => { stuById[s.id] = s; });
+  const scopeIds = new Set((students || []).map(s => s.id));
+  const gradeStaff = gradeSel ? new Set((state.staff || []).filter(x => x && x.grade === gradeSel).map(x => x.id)) : new Set();
+  const inRange = (state.calendar || []).filter(ev => ev && ev.date && ev.date >= nextStart && ev.date <= nextEnd);
+  const bySort = (a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || '')));
+  /* 학생 활동 예정 — 말씀데이트·심방·상담 중 상태가 '예정'이고 보고서 대상 학생이 연결된 일정 */
+  const activities = inRange
+    .filter(ev => !ev.is_shared && CAL_STUDENT_TYPES.includes(ev.type) && ev.status !== CAL_STATUS_DONE)
+    .filter(ev => (Array.isArray(ev.student_ids) ? ev.student_ids : []).some(id => scopeIds.has(id)))
+    .map(ev => {
+      const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+      const names = Array.isArray(ev.student_names) ? ev.student_names.slice() : [];
+      const matched = ids.map((id, i) => ({ id, s: stuById[id] || null, name: names[i] || (stuById[id] || {}).name || id }))
+        .filter(x => x.s && scopeIds.has(x.id));
+      return { ev, matched };
+    })
+    .filter(x => x.matched.length)
+    .sort((a, b) => bySort(a.ev, b.ev));
+  /* 예정 행사(이벤트) — 유형 '행사'·'기타' 또는 전체 공유 일정, 상태와 무관(예정/완료 배지로 구분) */
+  const events = inRange.filter(ev => {
+    const isEventType = CAL_EVENT_PLAN_TYPES.includes(ev.type);
+    if (!isEventType && ev.is_shared !== true) return false;
+    if (ev.is_shared === true) return true;
+    const sids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+    if (staffSel) return ev.teacher_id === staffSel.id || sids.some(id => scopeIds.has(id));
+    if (gradeSel) return gradeStaff.has(ev.teacher_id) || sids.some(id => { const s = stuById[id]; return s && s.grade === gradeSel; });
+    return true;
+  }).sort(bySort);
+  const counts = { '말씀데이트': 0, '심방': 0, '상담': 0, '행사': events.length };
+  activities.forEach(x => { if (Object.prototype.hasOwnProperty.call(counts, x.ev.type)) counts[x.ev.type] += 1; });
+  return { nextStart, nextEnd, activities, events, counts };
+}
+function calEventKindLabel(ev) {
+  const shared = ev && ev.is_shared === true;
+  if (ev && ev.type === '행사') return shared ? '행사 · 전체' : '행사';
+  if (shared) return '전체';
+  return (ev && ev.type) || '';
+}
+function calRepNextWeekHtml(plan) {
+  const fmtShort = ymd => { const d = parseYmd(ymd); return d ? `${d.getMonth() + 1}/${d.getDate()}` : ymd; };
+  const titleRange = `다음 주 ${fmtShort(plan.nextStart)}~${fmtShort(plan.nextEnd)}`;
+  const chipDefs = [['말씀데이트', 'worddate'], ['심방', 'visit'], ['상담', 'counsel'], ['행사', 'event']];
+  const chips = chipDefs.map(([t, cls]) => `<span class="cal-rep-nw-chip t-${cls}" data-type="${escAttr(t)}" data-count="${plan.counts[t] || 0}" data-testid="cal-rep-nw-count-${escAttr(t)}">${esc(t)}${t === '행사' ? '' : ' 예정'} <b>${plan.counts[t] || 0}</b>건</span>`).join('');
+  const empty = !plan.activities.length && !plan.events.length;
+  const actRows = plan.activities.map(x => {
+    const ev = x.ev;
+    const names = x.matched.map(m => m.name).join(', ');
+    const stageBadges = x.matched.map(m => {
+      const ext = normalizeExternalStage(m.s.external_stage) || '';
+      const col = calRepStageColors(ext);
+      return `<span class="cal-rep-ext-badge" data-stage="${escAttr(ext)}" style="--sq-lt:${col.lt};--sq-dk:${col.dk};--sq-ink:${col.ink}">${esc(ext || '미설정')}</span>`;
+    }).join(' ');
+    const note = ev.memo || ev.activity || ev.title || '—';
+    return `<tr class="cal-rep-nw-row" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-rep-nw-act-${escAttr(ev.id)}" tabindex="0">
+      <td data-label="일자">${esc(calRepFmtDate(ev.date))}${ev.start_time ? `<small class="cal-rep-td-sub">${esc(ev.start_time)}</small>` : ''}</td>
+      <td data-label="구분"><span class="cal-rep-type-badge t-${CAL_TYPE_CLASS[ev.type] || 'etc'}">${esc(ev.type)}</span></td>
+      <td data-label="대상 이름"><b>${esc(names)}</b></td>
+      <td data-label="외적단계">${stageBadges || '—'}</td>
+      <td data-label="내용/메모">${esc(note)}</td>
+    </tr>`;
+  }).join('');
+  const evRows = plan.events.map(ev => {
+    const planned = ev.status !== CAL_STATUS_DONE;
+    const note = ev.memo || ev.activity || '—';
+    return `<tr class="cal-rep-nw-row" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="cal-rep-nw-ev-${escAttr(ev.id)}" tabindex="0">
+      <td data-label="일자·시간">${esc(calRepFmtDate(ev.date))}${ev.start_time ? `<small class="cal-rep-td-sub">${esc(ev.start_time)}${ev.end_time ? '~' + esc(ev.end_time) : ''}</small>` : ''}</td>
+      <td data-label="구분"><span class="cal-rep-nw-kind">${esc(calEventKindLabel(ev))}</span> <span class="cal-rep-nw-status ${planned ? 'is-planned' : 'is-done'}">${planned ? '예정' : '완료'}</span></td>
+      <td data-label="행사명"><b>${esc(ev.title || ev.type)}</b></td>
+      <td data-label="내용/메모">${esc(note)}</td>
+    </tr>`;
+  }).join('');
+  return `<section class="cal-rep-nextweek" data-testid="cal-rep-nextweek" data-next-start="${escAttr(plan.nextStart)}" data-next-end="${escAttr(plan.nextEnd)}">
+    <header class="cal-rep-nw-head">
+      <h3>차주 계획 <small data-testid="cal-rep-nw-range">(${esc(titleRange)} · ${esc(plan.nextStart)} ~ ${esc(plan.nextEnd)})</small></h3>
+      <div class="cal-rep-nw-chips" data-testid="cal-rep-nw-chips">${chips}</div>
+    </header>
+    ${empty ? '<p class="cal-rep-nw-empty" data-testid="cal-rep-nw-empty">다음 주 등록된 예정 일정이 없습니다.</p>' : `
+    <section class="cal-rep-nw-block" data-testid="cal-rep-nw-activities">
+      <h4>학생 활동 예정 <span class="cal-rep-pill">${plan.activities.length}건</span></h4>
+      ${plan.activities.length ? `<div class="cal-rep-table-wrap"><table class="cal-rep-table cal-rep-nw-table">
+        <thead><tr><th>일자</th><th>구분</th><th>대상 이름</th><th>외적단계</th><th>내용/메모</th></tr></thead>
+        <tbody>${actRows}</tbody>
+      </table></div>` : '<p class="cal-rep-nw-sub-empty">다음 주 예정된 학생 활동(말씀데이트·심방·상담)이 없습니다.</p>'}
+    </section>
+    <section class="cal-rep-nw-block" data-testid="cal-rep-nw-events">
+      <h4>예정 행사(이벤트) <span class="cal-rep-pill">${plan.events.length}건</span></h4>
+      ${plan.events.length ? `<div class="cal-rep-table-wrap"><table class="cal-rep-table cal-rep-nw-table cal-rep-nw-evtable">
+        <thead><tr><th>일자·시간</th><th>구분</th><th>행사명</th><th>내용/메모</th></tr></thead>
+        <tbody>${evRows}</tbody>
+      </table></div>` : '<p class="cal-rep-nw-sub-empty">다음 주 등록된 행사·이벤트가 없습니다.</p>'}
+    </section>`}
+  </section>`;
+}
+function buildNextWeekPlanText(plan) {
+  const lines = [];
+  lines.push(`■ 차주 계획 (다음 주 ${plan.nextStart} ~ ${plan.nextEnd})`);
+  lines.push(`- 요약: 말씀데이트 예정 ${plan.counts['말씀데이트']}건 · 심방 예정 ${plan.counts['심방']}건 · 상담 예정 ${plan.counts['상담']}건 · 행사 ${plan.counts['행사']}건`);
+  if (!plan.activities.length && !plan.events.length) { lines.push('- 다음 주 등록된 예정 일정이 없습니다.'); return lines.join('\n'); }
+  lines.push('- 학생 활동 예정: ' + (plan.activities.length ? '' : '없음'));
+  plan.activities.forEach(x => {
+    const ev = x.ev;
+    const who = x.matched.map(m => `${m.name}(외적 ${normalizeExternalStage(m.s.external_stage) || '미설정'})`).join(', ');
+    const note = ev.memo || ev.activity || '';
+    lines.push(`  · ${calRepFmtDate(ev.date)}${ev.start_time ? ' ' + ev.start_time : ''} [${ev.type}] ${who}${note ? ' — ' + note : ''}`);
+  });
+  lines.push('- 예정 행사·이벤트: ' + (plan.events.length ? '' : '없음'));
+  plan.events.forEach(ev => {
+    const note = ev.memo || ev.activity || '';
+    lines.push(`  · ${calRepFmtDate(ev.date)}${ev.start_time ? ' ' + ev.start_time : ''} [${calEventKindLabel(ev)}] ${ev.title || ev.type} (${ev.status})${note ? ' — ' + note : ''}`);
+  });
+  return lines.join('\n');
+}
+
 function renderCalendarReportPanel() {
   const me = state.me;
   const anchor = state.calReportAnchor || todayYmd();
   const range = calWeekRange(anchor);
   const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
   const viewerStudents = calRepViewerStudents(me);
-  const text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end);
   const startD = parseYmd(range.start), endD = parseYmd(range.end);
   const rangeLabel = `${startD ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())}(${CAL_DOW_KO[startD.getDay()]})` : range.start} ~ ${endD ? `${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}(${CAL_DOW_KO[endD.getDay()]})` : range.end}`;
   const ctx = calRepWeekCtx(range.start, range.end);
@@ -11963,14 +12103,17 @@ function renderCalendarReportPanel() {
   }
   const viewMode = (isTeacherOnly || (mode === 'teacher' && staffSel)) ? 'individual' : 'grade';
   let heroTitle = '', heroSub = '', bodyHtml = '', controlsHtml = '';
+  let reportStudents = [];
   if (viewMode === 'individual' && staffSel) {
     const students = calRepTeacherStudents(staffSel);
+    reportStudents = students;
     heroTitle = calRepIndividualTitle(staffSel);
     const scopeNote = staffSel.department ? [staffSel.grade, staffSel.department].filter(Boolean).join(' ') : (staffSel.club || '');
     heroSub = `대상 기간: ${rangeLabel} · 담당 교사: ${staffSel.name}${scopeNote ? ` (${scopeNote})` : ''} · 담당 학생: ${students.length}명`;
     bodyHtml = calRepIndividualViewHtml(staffSel, students, ctx);
   } else if (viewMode === 'grade') {
     const students = calRepGradeStudents(gradeSel);
+    reportStudents = students;
     const lead = calRepLeadTeacherOf(gradeSel);
     const depts = gradeDepts(gradeSel).filter(d => students.some(s => s.department === d));
     const deptRange = depts.length > 1 ? `${depts[0]}~${depts[depts.length - 1]}` : (depts[0] || '');
@@ -11980,6 +12123,12 @@ function renderCalendarReportPanel() {
   } else {
     bodyHtml = '<p class="att-empty">주간보고서를 볼 수 있는 권한이 없습니다.</p>';
   }
+  /* 차주 계획 (다음 주 월~일) — 학생 활동 예정 + 예정 행사(이벤트) */
+  const nextRange = calRepNextWeekRange(range);
+  const nextPlan = viewMode === 'individual' && staffSel
+    ? calRepNextWeekPlan(reportStudents, staffSel, '', nextRange.start, nextRange.end)
+    : (viewMode === 'grade' ? calRepNextWeekPlan(reportStudents, null, gradeSel, nextRange.start, nextRange.end) : null);
+  const text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end) + (nextPlan ? '\n\n' + buildNextWeekPlanText(nextPlan) : '');
   if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'individual' ? 'teacher' : 'grade', teacherOpts, staffSel ? staffSel.id : '');
   const heroCls = viewMode === 'individual' ? 'cal-rep-hero is-individual' : 'cal-rep-hero is-grade';
   const kicker = viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서';
@@ -12008,6 +12157,7 @@ function renderCalendarReportPanel() {
     </div>
     ${controlsHtml}
     ${bodyHtml}
+    ${nextPlan ? calRepNextWeekHtml(nextPlan) : ''}
     <details class="cal-rep-legacy" data-testid="cal-rep-legacy" open>
       <summary>기존 주간보고서 요약 · 전체 텍스트 <small>(유형별 건수 · 학생별 · 교사별 · 복사용 텍스트)</small></summary>
       <div class="cal-rep-legacy-body">
@@ -12135,7 +12285,7 @@ function renderCalendarView() {
     <div class="page-head">
       <div>
         <h1>교사 캘린더</h1>
-        <p>말씀데이트 · 심방 · 상담 · 자기개발 · 개인업무 · 기타 일정을 기록합니다. <b>등록한 일정은 기본 '예정(미진행)'으로 빗금 표시</b>되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장됩니다.</p>
+        <p>말씀데이트 · 심방 · 상담 · 행사 · 자기개발 · 개인업무 · 기타 일정을 기록합니다. <b>등록한 일정은 기본 '예정(미진행)'으로 빗금 표시</b>되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장됩니다.</p>
       </div>
       <div class="stat-chips">
         <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>
@@ -12152,7 +12302,7 @@ function renderCalendarView() {
     <section class="cal-main" data-testid="cal-main">
       ${renderCalendarWeekNav(mode, anchor, labelText)}
       <div class="cal-legend" data-testid="cal-legend">
-        ${CAL_TYPES.map(t => calTypeBadge(t)).join('')}
+        ${CAL_TYPES.map(t => `<span class="cal-legend-item lg-${CAL_TYPE_CLASS[t] || 'etc'}" data-type="${escAttr(t)}" data-testid="cal-legend-${escAttr(t)}"><i class="cal-legend-badge">${esc(calTypeShort(t))}</i>${esc(t)}</span>`).join('')}
         <span class="cal-legend-rule"><span class="cal-legend-swatch cal-hatched">예정</span> ${icon('chevron', 11)} <span class="cal-legend-swatch done">완료</span></span>
       </div>
       ${gridHtml}
@@ -12194,7 +12344,8 @@ function openCalendarModal(eventId, opts) {
         <h3>${esc(ev.title)}</h3>
         <dl class="cal-detail-meta">
           <div><dt>일시</dt><dd>${esc(ev.date)}${d ? ` (${CAL_DOW_KO[d.getDay()]})` : ''}${calTimeText(ev) ? ` ${esc(calTimeText(ev))}` : ''}</dd></div>
-          <div><dt>작성 · 담당</dt><dd>${esc(calAuthorLabel(ev))}</dd></div>
+          <div><dt>작성 · 담당</dt><dd data-testid="cal-modal-author-info">${esc(calAuthorLabel(ev))}${calAuthorDept(ev) ? ` · ${esc(calAuthorDept(ev))}` : ''}</dd></div>
+          ${calAuthorDept(ev) ? `<div><dt>부서</dt><dd data-testid="cal-modal-author-dept">${esc(calAuthorDept(ev))}</dd></div>` : ''}
           <div><dt>대상 학생</dt><dd>${(ev.student_names || []).length ? esc((ev.student_names || []).join(', ')) : '없음'}</dd></div>
           ${ev.memo ? `<div><dt>메모</dt><dd>${esc(ev.memo)}</dd></div>` : ''}
         </dl>
@@ -12215,8 +12366,9 @@ function openCalendarModal(eventId, opts) {
   modalOpen(`
     <div class="modal-head"><h2>${ev ? '일정 수정 · 진행 기록' : '일정 등록'}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
     <form class="modal-form" data-form="calendar-save" data-id="${ev ? escAttr(ev.id) : ''}" data-testid="cal-form" novalidate>
-      ${ev && ev.is_shared === true ? `<div class="cal-shared-owner">${calSharedBadgeHTML(ev, 'cal-form-shared-badge')} <small>작성자 ${esc(calAuthorLabel(ev))} · 전체 교사 공유 일정</small></div>` : ''}
-      ${ev && ev.teacher_id !== me.id ? `<div class="cal-shared-owner" data-testid="cal-edit-author"><span class="cal-author-badge">${esc(calAuthorLabel(ev))}</span> <small>작성자 ${esc(ev.teacher_name || '')}의 일정을 서무가 수정 중입니다. 저장해도 작성자는 유지됩니다.</small></div>` : ''}
+      ${ev && ev.is_shared === true ? `<div class="cal-shared-owner">${calSharedBadgeHTML(ev, 'cal-form-shared-badge')} <small>작성자 ${esc(calAuthorLabel(ev))}${calAuthorDept(ev) ? ` · ${esc(calAuthorDept(ev))}` : ''} · 전체 교사 공유 일정</small></div>` : ''}
+      ${ev && ev.teacher_id !== me.id ? `<div class="cal-shared-owner" data-testid="cal-edit-author"><span class="cal-author-badge">${esc(calAuthorLabel(ev))}</span> <small>작성자 ${esc(ev.teacher_name || '')}의 일정을 서무가 수정 중입니다. 저장해도 작성자는 유지됩니다.${calAuthorDept(ev) ? ` (${esc(calAuthorDept(ev))})` : ''}</small></div>` : ''}
+      ${ev && ev.teacher_id === me.id && ev.is_shared !== true ? `<div class="cal-form-author" data-testid="cal-form-author"><span class="cal-author-badge">${esc(calAuthorLabel(ev))}</span> <small>작성 · 담당${calAuthorDept(ev) ? ` · ${esc(calAuthorDept(ev))}` : ''}</small></div>` : ''}
       <div class="field-row">
         <div class="field"><label for="cal-type">일정 유형 <span class="req">*</span></label>
           <select id="cal-type" name="type" data-testid="cal-input-type">${CAL_TYPES.map(t => `<option value="${escAttr(t)}" ${data.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
