@@ -4857,7 +4857,7 @@ const state = {
   gatePassed: false,
   gateToken: null,
   listCtx: null,
-  filters: { q: '', grade: '', dept: '' },
+  filters: { q: '', grade: '', dept: '', ext: '', int: '', duty: false },
   currentStudentId: null,
   currentStaffId: null,
   currentDept: '',
@@ -4872,6 +4872,7 @@ const state = {
   attGrade: '', attDept: '',
   duesGrade: '', duesDept: '',
   orgZoom: 'fit',   /* 모바일 조직도: fit(한눈에 보기) | zoom(확대 보기) */
+  orgGradeFilter: '',   /* 조직도 학년 빠른 필터: '' 전체 | 학년명 | '__club__' 동아리부 */
   /* 서무 전용 — 학생 일괄 진급·조직 배치 */
   placement: defaultPlacementState(),
   /* 이전 학년 기록 아카이브 · 학기 중 이동 이력 */
@@ -4916,6 +4917,7 @@ const state = {
   stageMonth: '',            /* 학생 프로필 체크리스트 선택 월 (YYYY-MM) */
   stageCollapsed: {},        /* 단계 접기 상태 키: `${studentId}:${stage}` */
   stageAnchor: '',           /* 성장 추이 기준 월 (YYYY-MM) */
+  stageMissedOpen: false,    /* 성장 추이 두 달 연속 미만남 접힘 상태 */
   stageGrade: '', stageDept: '', stageQ: '',
   stageTrendStudentId: '',   /* 성장 추이 그래프 선택 학생 */
   /* 룸 신청 · 문화부 협조 */
@@ -6168,7 +6170,7 @@ function stageTrendSeries(studentId, anchor, maxCount) {
 /* 월별 단계 추이 SVG 꺾은선 그래프 */
 function buildStageTrendSvg(series, opts) {
   const o = opts || {};
-  const W = 560, H = 220, padL = 58, padR = 26, padT = 28, padB = 38;
+  const W = 560, H = 220, padL = 74, padR = 44, padT = 34, padB = 38;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = Math.max(1, series.length);
   const xOf = i => n === 1 ? padL + innerW / 2 : padL + (innerW * i) / (n - 1);
@@ -6177,7 +6179,7 @@ function buildStageTrendSvg(series, opts) {
   for (let v = 0; v <= STAGE_MAX; v++) {
     const y = yOf(v).toFixed(1);
     grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${v === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
-    grid += `<text x="${padL - 8}" y="${Number(y) + 3.5}" text-anchor="end" class="stage-trend-tick">${v}</text>`;
+    grid += `<text x="${padL - 10}" y="${Number(y) + 3.5}" text-anchor="end" class="stage-trend-tick">${v}</text>`;
   }
   let labels = '';
   series.forEach((p, i) => {
@@ -6203,7 +6205,10 @@ function buildStageTrendSvg(series, opts) {
     }
     const y = yOf(p.stage);
     cur.push({ x, y });
-    dots += `<g class="stage-trend-pt" data-month="${escAttr(p.month)}" data-stage="${p.stage}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/><text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" text-anchor="middle" class="stage-trend-val">${p.stage}단계</text></g>`;
+    /* 첫·마지막 데이터 라벨은 바깥쪽 정렬해 Y축 눈금 숫자·그래프 밖으로 넘치지 않게 한다 (2단계↔2 겹침 방지) */
+    const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+    const lx = i === 0 ? x + 2 : (i === n - 1 ? x - 2 : x);
+    dots += `<g class="stage-trend-pt" data-month="${escAttr(p.month)}" data-stage="${p.stage}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/><text x="${lx.toFixed(1)}" y="${(y - 12).toFixed(1)}" text-anchor="${anchor}" class="stage-trend-val">${p.stage}단계</text></g>`;
   });
   flush();
   return `<svg class="stage-trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(o.label || '단계향상 추이')}" data-testid="${escAttr(o.testid || 'stage-trend-svg')}"${o.studentId ? ` data-student-id="${escAttr(o.studentId)}"` : ''}>${grid}${labels}${paths}${dots}${blanks}</svg>`;
@@ -7609,10 +7614,7 @@ function renderInternalStageSummaryCard(student) {
       </div>
     </div>
     <p class="stage-card-meta" data-testid="profile-internal-card-meta">${esc(monthLabel(s.month))} 기준 · 이번 달 만남 <b data-testid="profile-internal-card-meetings">${s.meetings}회</b></p>
-    <div class="stage-card-foot">
-      <span class="stage-card-note">${icon('info', 13)} 0~8단계 체크 입력은 <b>정보 수정</b>에서 합니다.</span>
-      <button type="button" class="btn btn-outline btn-sm" data-action="edit-student" data-testid="profile-internal-card-edit">${icon('edit', 14)} 정보 수정</button>
-    </div>
+    <p class="stage-card-note stage-card-foot-note">${icon('info', 13)} 0~8단계 체크 입력은 상단 <b>정보 수정</b>에서 합니다.</p>
   </section>`;
 }
 function renderExternalStageSummaryCard(student) {
@@ -7667,7 +7669,8 @@ function applyAuth(data) {
   state.cultureRequests = data.cultureRequests || [];
   state.view = 'org';
   state.listCtx = null;
-  state.filters = { q: '', grade: '', dept: '' };
+  state.filters = { q: '', grade: '', dept: '', ext: '', int: '', duty: false };
+  state.orgGradeFilter = '';
   state.currentStudentId = null;
   state.currentStaffId = null;
   state.currentDept = '';
@@ -7784,6 +7787,15 @@ function routeFromHash() {
   } else if (p0 === 'calendar') {
     if (!state.calAnchor) state.calAnchor = todayYmd();
     if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
+    /* #/calendar 로 새로 진입하면 월간 달력부터 — 주간보고서는 #/report 또는 서브탭으로 연다 */
+    state.calMode = 'month';
+    state.view = 'calendar';
+    render();
+  } else if (p0 === 'report') {
+    /* #/report — 일정·보고 → 주간보고서 탭 바로 열기 */
+    if (!state.calAnchor) state.calAnchor = todayYmd();
+    if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
+    state.calMode = 'report';
     state.view = 'calendar';
     render();
   } else if (p0 === 'stages') {
@@ -8151,24 +8163,61 @@ function applyOrgChartScale() {
   }
 }
 
+/* 통합 내비게이션 모델 — 6개 이하 그룹 (조직도 · 학생 · 출결·회비 · 일정·보고 · 협조·룸/문화부 · 관리)
+   기존 해시 라우트(#/dues, #/stages, #/rooms, #/culture, #/approvals, #/report, #/calendar)는 그대로 진입 가능. */
+function navModel() {
+  const me = state.me;
+  const canRooms = canViewRoomsMenu(me);
+  const canAp = canAccessApprovals(me);
+  const ap = approvalPendingCounts();
+  const collabOnlyCulture = !canRooms && !canAp;
+  const items = [
+    { id: 'org', label: '조직도', short: '조직도', icon: 'org', href: '#/org', active: ['org', 'deptProfile', 'gradeProfile', 'staffProfile'].includes(state.view) },
+    { id: 'students', label: '학생', short: '학생', icon: 'students', href: '#/students', active: ['list', 'profile', 'stages'].includes(state.view) },
+    { id: 'attendance', label: '출결·회비', short: '출결·회비', icon: 'checkSquare', href: '#/attendance', active: ['attendance', 'dues'].includes(state.view) },
+    { id: 'calendar', label: '일정·보고', short: '일정·보고', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
+    { id: 'collab', label: collabOnlyCulture ? '문화부 협조' : '협조·룸', short: collabOnlyCulture ? '문화부' : '협조·룸', icon: 'megaphone',
+      href: canRooms ? '#/rooms' : (canAp ? '#/approvals' : '#/culture'), active: ['rooms', 'culture', 'approvals'].includes(state.view), badge: canAp ? ap.total : 0 }
+  ];
+  if (isAdmin(me)) items.push({ id: 'admin', label: '관리', short: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin', admin: true });
+  return items;
+}
+
+/* 통합 탭 안의 상단 서브탭(학생 목록↔성장 추이 · 출결↔회비 · 룸↔문화부↔승인 관리) */
+function renderSectionSubtabs(kind) {
+  const me = state.me;
+  const badge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
+  if (kind === 'students') {
+    const inStages = state.view === 'stages';
+    return `<nav class="subtabs section-subtabs" role="tablist" aria-label="학생 보기 전환" data-testid="students-subtabs">
+      <a class="subtab ${!inStages ? 'active' : ''}" href="#/students" role="tab" aria-selected="${!inStages}" data-testid="students-subtab-list">${icon('students', 15)} 학생 목록</a>
+      <a class="subtab ${inStages ? 'active' : ''}" href="#/stages" role="tab" aria-selected="${inStages}" data-testid="students-subtab-stages">${icon('trendUp', 15)} 성장 추이</a>
+    </nav>`;
+  }
+  if (kind === 'attendance') {
+    const inDues = state.view === 'dues';
+    return `<nav class="subtabs section-subtabs" role="tablist" aria-label="출결·회비 보기 전환" data-testid="attendance-subtabs">
+      <a class="subtab ${!inDues ? 'active' : ''}" href="#/attendance" role="tab" aria-selected="${!inDues}" data-testid="attendance-subtab-att">${icon('checkSquare', 15)} 출결</a>
+      <a class="subtab ${inDues ? 'active' : ''}" href="#/dues" role="tab" aria-selected="${inDues}" data-testid="attendance-subtab-dues">${icon('wallet', 15)} 회비</a>
+    </nav>`;
+  }
+  if (kind === 'collab') {
+    const canRooms = canViewRoomsMenu(me);
+    const canAp = canAccessApprovals(me);
+    const ap = approvalPendingCounts();
+    return `<nav class="subtabs section-subtabs" role="tablist" aria-label="협조·룸 보기 전환" data-testid="collab-subtabs">
+      ${canRooms ? `<a class="subtab ${state.view === 'rooms' ? 'active' : ''}" href="#/rooms" role="tab" aria-selected="${state.view === 'rooms'}" data-testid="collab-subtab-rooms">${icon('door', 15)} 룸 신청</a>` : ''}
+      <a class="subtab ${state.view === 'culture' ? 'active' : ''}" href="#/culture" role="tab" aria-selected="${state.view === 'culture'}" data-testid="collab-subtab-culture">${icon('megaphone', 15)} 문화부 협조</a>
+      ${canAp ? `<a class="subtab ${state.view === 'approvals' ? 'active' : ''}" href="#/approvals" role="tab" aria-selected="${state.view === 'approvals'}" data-testid="collab-subtab-approvals">${icon('checkSquare', 15)} 승인 관리${badge(ap.total, 'collab-approvals-badge')}</a>` : ''}
+    </nav>`;
+  }
+  return '';
+}
+
 function renderShell() {
   const me = state.me;
   const mode = state.mode;
-  const navItems = [
-    { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: ['org', 'deptProfile', 'gradeProfile', 'staffProfile'].includes(state.view) },
-    { id: 'students', label: '학생', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' },
-    { id: 'attendance', label: '출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' },
-    { id: 'dues', label: '회비', icon: 'wallet', href: '#/dues', active: state.view === 'dues' },
-    { id: 'calendar', label: '교사 캘린더', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
-    { id: 'stages', label: '성장 추이', icon: 'trendUp', href: '#/stages', active: state.view === 'stages' },
-    ...(canViewRoomsMenu(me) ? [{ id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' }] : []),
-    { id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' }
-  ];
-  if (canAccessApprovals(me)) {
-    const ap = approvalPendingCounts();
-    navItems.push({ id: 'approvals', label: '승인 관리', icon: 'checkSquare', href: '#/approvals', active: state.view === 'approvals', badge: ap.total });
-  }
-  if (isAdmin(me)) navItems.push({ id: 'admin', label: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin', admin: true });
+  const navItems = navModel();
   const navBadge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
   const viewHtml =
     state.view === 'org' ? renderOrgView() :
@@ -8194,10 +8243,10 @@ function renderShell() {
         <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
       </a>
       <nav class="topnav" aria-label="주요 메뉴">
-        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ''}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge')}</a>`).join('')}
+        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ''}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, n.id === 'collab' ? 'approvals-badge' : `nav-badge-${n.id}`)}</a>`).join('')}
       </nav>
       <div class="topbar-right">
-        <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
+        <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span class="mode-full">${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span><span class="mode-short">${mode === 'sheet' ? '시트' : '데모'}</span></button>
         <span class="user-chip" data-testid="user-chip">
           <span class="user-chip-text"><b>${esc(me.name)}</b><span class="role-badge role-${roleClass(me.role)}">${esc(me.role)}${scopeLabel}</span></span>
         </span>
@@ -8208,7 +8257,7 @@ function renderShell() {
   </header>
   <main class="main" id="main">${viewHtml}</main>
   <nav class="bottomnav" aria-label="하단 메뉴">
-    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.label}</span>${navBadge(n.badge || 0, 'approvals-badge-m')}</a>`).join('')}
+    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.short}</span>${navBadge(n.badge || 0, n.id === 'collab' ? 'approvals-badge-m' : `nav-badge-m-${n.id}`)}</a>`).join('')}
   </nav>`;
 }
 
@@ -8378,7 +8427,14 @@ function renderOrgView() {
   const me = state.me;
   const visibleCount = state.students.length;
   const connector = (n) => `<div class="org-connector" data-testid="org-connector-${n}" aria-hidden="true"></div>`;
-  const tiersHtml = roleTiers().map(tier => {
+  /* 학년 빠른 필터: 전체 | 중1~고3 | 동아리 — 고른 학년/동아리만 크게 본다 */
+  const allBranches = orgGradeBranches();
+  const gradeNames = allBranches.filter(b => b.grade).map(b => b.grade);
+  const hasClub = orgClubListWithStaff().length > 0;
+  const rawFilter = state.orgGradeFilter || '';
+  const activeFilter = (rawFilter === '__club__' && hasClub) || (rawFilter && gradeNames.includes(rawFilter)) ? rawFilter : '';
+  const showCore = !activeFilter;
+  const tiersHtml = showCore ? roleTiers().map(tier => {
     /* 동적 role_defs 기준으로 해당 tier 직책을 가진 구성원을 모은다 (이름 변경·추가 직책도 자동 표시) */
     const members = state.staff.filter(s => roleTierOf(s.role) === tier.tier).sort(sortStaff);
     return `
@@ -8386,17 +8442,17 @@ function renderOrgView() {
       <div class="tier-cards org-branch ${members.length > 1 ? 'multi' : 'single'}">${members.length ? members.map(renderPersonCard).join('') : '<div class="tier-empty">등록된 구성원이 없습니다.</div>'}</div>
     </section>
     ${connector(tier.step)}`;
-  }).join('');
+  }).join('') : '';
 
   /* 4·5단계: 과장 아래에서 학년(주교사)별 산하 교사 브랜치로 좌우 분기 */
-  const branches = orgGradeBranches();
+  const branches = !activeFilter ? allBranches : (activeFilter === '__club__' ? [] : allBranches.filter(b => b.grade === activeFilter));
   const branchesHtml = branches.length
     ? `<div class="grade-branches ${branches.length > 1 ? 'multi' : 'single'}" data-testid="grade-branches">${branches.map(renderGradeBranch).join('')}</div>`
-    : `<div class="grade-branches-empty" data-testid="grade-branches-empty">등록된 학년 · 주교사 · 교사가 없습니다.</div>`;
+    : (activeFilter === '__club__' ? '' : `<div class="grade-branches-empty" data-testid="grade-branches-empty">등록된 학년 · 주교사 · 교사가 없습니다.</div>`);
   /* 문화과장 산하 동아리부 브랜치 — 학년과 별개로 동아리에 가입한 학생들을 동아리 담당 교사가 관리 */
-  const clubBranchHtml = renderOrgClubBranch();
+  const clubBranchHtml = (showCore || activeFilter === '__club__') ? renderOrgClubBranch() : '';
 
-  const studentTier = `
+  const studentTier = showCore ? `
   <section class="tier org-tier tier-students tone-6" data-testid="tier-6">
     <div class="tier-cards org-branch single">
       <button class="student-summary-card org-node-empty" data-action="go-students" data-testid="all-students-card">
@@ -8405,11 +8461,18 @@ function renderOrgView() {
         ${icon('chevron', 18)}
       </button>
     </div>
-  </section>`;
+  </section>` : '';
+
+  const filterChipsHtml = `<div class="org-grade-filter" data-testid="org-grade-filter" role="group" aria-label="학년 빠른 필터">
+    <button type="button" class="org-filter-chip ${!activeFilter ? 'active' : ''}" data-action="org-grade-filter" data-grade="" aria-pressed="${!activeFilter}" data-testid="org-grade-chip-all">전체</button>
+    ${gradeNames.map(g => `<button type="button" class="org-filter-chip ${activeFilter === g ? 'active' : ''}" data-action="org-grade-filter" data-grade="${escAttr(g)}" aria-pressed="${activeFilter === g}" data-testid="org-grade-chip-${escAttr(g)}">${esc(g)}</button>`).join('')}
+    ${hasClub ? `<button type="button" class="org-filter-chip ${activeFilter === '__club__' ? 'active' : ''}" data-action="org-grade-filter" data-grade="__club__" aria-pressed="${activeFilter === '__club__'}" data-testid="org-grade-chip-club">동아리</button>` : ''}
+  </div>`;
 
   let scopeCard = '';
   /* 조직도는 도형 트리만 깔끔하게 보여 준다 — 하단의 학년·부서 빠른 탐색/출석 프로필 카드는 제거(필요한 기능은 출결 탭·학생 목록 필터에서 사용) */
 
+  const zoomHint = state.orgZoom === 'zoom' ? '좌우로 스크롤해 확대된 조직도를 볼 수 있어요.' : (activeFilter ? '선택한 학년만 크게 볼 수 있어요. 확대 보기로 더 크게 볼 수 있어요.' : '화면 폭에 맞춘 전체 조직도예요. 확대 보기로 크게 볼 수 있어요.');
   return `
   <div class="page" data-testid="org-view">
     <div class="page-head">
@@ -8427,10 +8490,11 @@ function renderOrgView() {
         <button type="button" class="org-zoom-btn ${(state.orgZoom || 'fit') === 'fit' ? 'active' : ''}" data-action="org-zoom" data-mode="fit" data-testid="org-zoom-fit" aria-pressed="${(state.orgZoom || 'fit') === 'fit'}">${icon('grid', 13)} 한눈에 보기</button>
         <button type="button" class="org-zoom-btn ${state.orgZoom === 'zoom' ? 'active' : ''}" data-action="org-zoom" data-mode="zoom" data-testid="org-zoom-zoom" aria-pressed="${state.orgZoom === 'zoom'}">${icon('search', 13)} 확대 보기</button>
       </div>
-      <span class="org-zoom-hint">${state.orgZoom === 'zoom' ? '좌우로 스크롤해 확대된 조직도를 볼 수 있어요.' : '화면 폭에 맞춘 전체 조직도예요. 확대 보기로 크게 볼 수 있어요.'}</span>
+      ${filterChipsHtml}
+      <span class="org-zoom-hint">${zoomHint}</span>
     </div>
     <div class="org-chart-scroll ${state.orgZoom === 'zoom' ? 'is-zoom' : 'is-fit'}" data-testid="org-chart-scroll" data-zoom="${state.orgZoom === 'zoom' ? 'zoom' : 'fit'}">
-      <div class="org-chart" data-testid="org-chart">${tiersHtml}${branchesHtml}${clubBranchHtml}${connector(6)}${studentTier}</div>
+      <div class="org-chart ${activeFilter ? 'is-filtered' : ''}" data-testid="org-chart" data-grade-filter="${escAttr(activeFilter)}">${tiersHtml}${branchesHtml}${clubBranchHtml}${showCore ? connector(6) + studentTier : ''}</div>
     </div>
   </div>`;
 }
@@ -8603,17 +8667,26 @@ function filterStudents() {
   const me = state.me;
   const ctx = resolveListCtx();
   const f = state.filters;
-  return state.students.filter(s =>
-    canViewStudent(me, s) && ctx.filterFn(s) &&
-    (!f.grade || s.grade === f.grade) &&
-    (!f.dept || s.department === f.dept) &&
-    matchesQuery(s, f.q)
-  );
+  const month = todayMonth();
+  return state.students.filter(s => {
+    if (!(canViewStudent(me, s) && ctx.filterFn(s))) return false;
+    if (f.grade && s.grade !== f.grade) return false;
+    if (f.dept && s.department !== f.dept) return false;
+    if (f.ext && externalStageOf(s) !== f.ext) return false;
+    if (f.int) {
+      const st = stageMonthStatus(s.id, month).stage;
+      if (st === null || st === undefined || String(st) !== String(f.int)) return false;
+    }
+    if (f.duty && !dutiesOf(s).length) return false;
+    return matchesQuery(s, f.q);
+  });
 }
+function listFiltersActive(f) { return !!(f && (f.q || f.grade || f.dept || f.ext || f.int || f.duty)); }
+function resetListFilters() { state.filters = { q: '', grade: '', dept: '', ext: '', int: '', duty: false }; state.listPage = 1; }
 
 function renderStudentCards(list) {
   if (!list.length) {
-    const hasFilter = !!(state.filters.q || state.filters.grade || state.filters.dept);
+    const hasFilter = listFiltersActive(state.filters);
     if (hasFilter) {
       return `<div class="empty-state" data-testid="empty-filtered">
         <span class="empty-icon">${icon('search', 24)}</span>
@@ -8701,11 +8774,24 @@ function renderListView() {
     : isTeacherRole(me.role) ? (me.department
       ? `<span class="filter-chip">${icon('lock', 12)} ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)} 담당${me.club ? ` · ${esc(me.club)}` : ''}</span>`
       : `<span class="filter-chip">${icon('lock', 12)} ${esc(me.club || me.role)} 담당</span>`) : '';
+  const extSelect = `
+    <select class="filter-select" id="filter-ext" aria-label="외적 단계 필터" data-testid="filter-ext">
+      <option value="">외적 단계 전체</option>
+      ${EXTERNAL_STAGE_DEFS.map(d => `<option value="${escAttr(d.code)}" ${f.ext === d.code ? 'selected' : ''}>외적 ${esc(d.code)} · ${esc(d.label)}</option>`).join('')}
+    </select>`;
+  const intSelect = `
+    <select class="filter-select" id="filter-int" aria-label="내적 단계 필터" data-testid="filter-int">
+      <option value="">내적 단계 전체</option>
+      ${Array.from({ length: STAGE_MAX + 1 }, (_, n) => `<option value="${n}" ${String(f.int) === String(n) ? 'selected' : ''}>내적 ${n}단계</option>`).join('')}
+    </select>`;
+  const dutyCheck = `<label class="filter-check ${f.duty ? 'is-on' : ''}" data-testid="filter-duty-wrap"><input type="checkbox" id="filter-duty" data-testid="filter-duty" ${f.duty ? 'checked' : ''}><span>📜 사명자만</span></label>`;
+  const filterResetBtn = `<button type="button" class="btn btn-ghost btn-sm filter-reset-btn" data-action="filter-reset" data-testid="list-filter-reset">${icon('refresh', 13)} 초기화</button>`;
 
   return `
   <div class="page" data-testid="list-view">
     <div class="list-head">
       <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
+      ${renderSectionSubtabs('students')}
       <div class="list-head-row">
         <div>
           <h1 data-testid="list-title">${esc(ctx.title)}</h1>
@@ -8718,7 +8804,7 @@ function renderListView() {
       </div>
       <div class="filter-bar">
         <label class="search-box">${icon('search', 16)}<input id="search-input" type="search" placeholder="이름 · 동아리 검색" value="${escAttr(f.q)}" data-testid="search-input" autocomplete="off" aria-label="학생 검색"></label>
-        ${fixedChip}${gradeSelect}${deptSelect}
+        ${fixedChip}${gradeSelect}${deptSelect}${extSelect}${intSelect}${dutyCheck}${filterResetBtn}
       </div>
     </div>
     ${teacherBanner}
@@ -10611,6 +10697,7 @@ function renderAttendanceView() {
         <span class="stat-chip">${icon('checkSquare', 15)} 기록 완료 <b data-testid="att-saved-count">${savedCount}</b> / ${visible.length}명</span>
       </div>
     </div>
+    ${renderSectionSubtabs('attendance')}
     ${scopeLinks.length ? `<div class="att-scope-links" data-testid="att-scope-links">${scopeLinks.map(l => `<a class="att-scope-link" href="#/${l.type}/${encodeURIComponent(l.name)}" data-testid="att-scope-link-${l.type}-${escAttr(l.name)}">${icon(l.type === 'dept' ? 'org' : 'students', 13)} ${esc(l.name)} ${l.type === 'dept' ? '부서' : '학년'} 프로필</a>`).join('')}</div>` : ''}
 
     ${attFilterBar}
@@ -10797,6 +10884,7 @@ function renderStaffProfileView() {
     <div class="profile-topbar">
       <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
       <div class="profile-actions">
+        ${weeklyReportJumpBtn(target, 'teacher')}
         <button type="button" class="btn btn-outline btn-sm" data-action="staff-to-students" data-id="${escAttr(target.id)}" data-testid="staff-students-btn">${icon('students', 15)} 담당 학생 목록</button>
       </div>
     </div>
@@ -10934,7 +11022,10 @@ function renderLeadTeacherProfile(target, info) {
   <div class="page att-scope-page staff-person-page" data-testid="staff-profile-view" data-staff-id="${escAttr(target.id)}">
     <div class="profile-topbar">
       <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
-      <span class="group-badge internal">인원 프로필</span>
+      <div class="profile-actions">
+        ${weeklyReportJumpBtn(target, 'grade')}
+        <span class="group-badge internal">인원 프로필</span>
+      </div>
     </div>
     ${staffPersonCardHtml(target, info, `${esc(info.scope || target.role)} 주교사 — 담당 학년의 데이터·교사 프로필·학생 목록을 아래에서 확인할 수 있습니다.`)}
     ${gradeBlock}
@@ -11238,6 +11329,7 @@ function renderDuesView() {
         <span class="stat-chip">${icon('info', 14)} ${esc(scopeTitle)}</span>
       </div>
     </div>
+    ${renderSectionSubtabs('attendance')}
 
     <section class="dues-month-bar" data-testid="dues-month-bar">
       <button type="button" class="icon-btn" data-action="dues-month-prev" data-testid="dues-month-prev" ${canPrev ? '' : 'disabled'} aria-label="이전 달">${icon('back', 18)}</button>
@@ -11607,18 +11699,63 @@ function calRepDeptTeacher(grade, dept) {
   if (!list.length) return null;
   return list.slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko'))[0];
 }
+function calRepDeptTeachers(grade, dept) {
+  return (state.staff || []).filter(m => m && m.grade === grade && m.department === dept && isTeacherRole(m.role))
+    .slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || String(a.name).localeCompare(String(b.name), 'ko'));
+}
 function calRepGradeTeacherOptions(grade, includeClub) {
   const out = [];
+  const seen = new Set();
   gradeDepts(grade).forEach(dept => {
-    const t = calRepDeptTeacher(grade, dept);
-    if (t) out.push({ id: t.id, staff: t, label: `${dept} · ${t.name}` });
+    /* 부서(학년)에 교사가 2명 이상이면 모두 선택지에 나온다 */
+    calRepDeptTeachers(grade, dept).forEach(t => {
+      if (seen.has(t.id)) return;
+      seen.add(t.id);
+      out.push({ id: t.id, staff: t, label: `${dept} · ${t.name}` });
+    });
   });
   if (includeClub) {
     (state.staff || []).filter(m => m && isTeacherRole(m.role) && m.club).sort((a, b) => String(a.club || '').localeCompare(String(b.club || ''), 'ko') || String(a.name).localeCompare(String(b.name), 'ko')).forEach(m => {
+      if (seen.has(m.id)) return;
+      seen.add(m.id);
       out.push({ id: m.id, staff: m, label: `${m.club} · ${m.name}` });
     });
   }
   return out;
+}
+/* 주간보고서 바로가기 — 과장 이상과 같은 학년 주교사가 교사·주교사 프로필에서 해당 보고서로 이동 */
+function canJumpWeeklyReport(me, target) {
+  if (!me || !target) return false;
+  if (isManagerUp(me)) return true;
+  if (isLeadTeacherRole(me.role) && !!me.grade && (isLeadTeacherRole(target.role) || isTeacherRole(target.role)) && target.grade === me.grade) return true;
+  return false;
+}
+function weeklyReportJumpBtn(target, mode) {
+  if (!canJumpWeeklyReport(state.me, target)) return '';
+  const isLead = isLeadTeacherRole(target.role);
+  if (isLead && mode !== 'teacher') {
+    return `<button type="button" class="btn btn-primary btn-sm" data-action="staff-weekly-report" data-id="${escAttr(target.id)}" data-mode="grade" data-testid="staff-weekly-report-btn">${icon('copy', 14)} 주간보고서 보기</button>`;
+  }
+  if (!isLead && !isTeacherRole(target.role)) return '';
+  return `<button type="button" class="btn btn-primary btn-sm" data-action="staff-weekly-report" data-id="${escAttr(target.id)}" data-mode="teacher" data-testid="staff-weekly-report-btn">${icon('copy', 14)} 주간보고서 보기</button>`;
+}
+function goWeeklyReportForStaff(targetId, mode) {
+  const target = (state.staff || []).find(s => s.id === targetId);
+  if (!target) return;
+  const grades = (state.org && state.org.grades) || [];
+  const isLead = isLeadTeacherRole(target.role);
+  state.calReportAnchor = state.calReportAnchor || todayYmd();
+  state.calMode = 'report';
+  if (isLead && mode !== 'teacher') {
+    state.calRepMode = 'grade';
+    state.calRepGrade = target.grade || grades[0] || '';
+    state.calRepTeacherId = '';
+  } else {
+    state.calRepMode = 'teacher';
+    state.calRepGrade = target.grade || (grades.includes(state.calRepGrade) ? state.calRepGrade : (grades[0] || ''));
+    state.calRepTeacherId = target.id;
+  }
+  navigate('#/report');
 }
 function calRepLeadTeacherOf(grade) {
   return (state.staff || []).find(m => m && isLeadTeacherRole(m.role) && m.grade === grade) || null;
@@ -11981,8 +12118,9 @@ function calRepNextWeekPlan(students, staffSel, gradeSel, nextStart, nextEnd) {
     })
     .filter(x => x.matched.length)
     .sort((a, b) => bySort(a.ev, b.ev));
-  /* 예정 행사(이벤트) — 유형 '행사'·'기타' 또는 전체 공유 일정, 상태와 무관(예정/완료 배지로 구분) */
+  /* 예정 행사(이벤트) — 유형 '행사'·'기타' 또는 전체 공유 일정 중 아직 완료되지 않은(예정/미진행) 것만. 완료된 행사는 차주 계획에서 제외 */
   const events = inRange.filter(ev => {
+    if (ev.status === CAL_STATUS_DONE) return false;
     const isEventType = CAL_EVENT_PLAN_TYPES.includes(ev.type);
     if (!isEventType && ev.is_shared !== true) return false;
     if (ev.is_shared === true) return true;
@@ -12158,7 +12296,7 @@ function renderCalendarReportPanel() {
     ${controlsHtml}
     ${bodyHtml}
     ${nextPlan ? calRepNextWeekHtml(nextPlan) : ''}
-    <details class="cal-rep-legacy" data-testid="cal-rep-legacy" open>
+    <details class="cal-rep-legacy" data-testid="cal-rep-legacy">
       <summary>기존 주간보고서 요약 · 전체 텍스트 <small>(유형별 건수 · 학생별 · 교사별 · 복사용 텍스트)</small></summary>
       <div class="cal-rep-legacy-body">
         <div class="cal-report-tiles" data-testid="cal-report-tiles">
@@ -12280,18 +12418,19 @@ function renderCalendarView() {
       }).join('')}
     </div></div>`;
   }
+  const isReport = mode === 'report';
   return `
   <div class="page cal-page" data-testid="calendar-view">
-    <div class="page-head">
+    <div class="page-head cal-page-head">
       <div>
         <h1>교사 캘린더</h1>
-        <p>말씀데이트 · 심방 · 상담 · 행사 · 자기개발 · 개인업무 · 기타 일정을 기록합니다. <b>등록한 일정은 기본 '예정(미진행)'으로 빗금 표시</b>되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장됩니다.</p>
+        ${isReport ? '' : `<p class="cal-summary-line">일정·주간보고서 관리 · 예정 일정은 빗금 표시<details class="cal-help" data-testid="cal-help"><summary title="달력 사용 안내" aria-label="달력 사용 안내">?</summary><div class="cal-help-body">등록한 일정은 기본 <b>예정(미진행)</b>으로 빗금 표시되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장되고, 말씀데이트·심방 완료는 성장 추이의 만남 횟수에 반영됩니다. 학생 대상 일정은 말씀데이트·심방·상담, 공지성 일정은 행사·기타를 고르세요.</div></details></p>`}
       </div>
-      <div class="stat-chips">
+      ${isReport ? '' : `<div class="stat-chips">
         <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>
         <span class="stat-chip">${icon('clock', 15)} 미진행 <b>${plannedCount}</b>건</span>
         <span class="stat-chip" data-testid="cal-bday-chip-count">🎂 생일 <b>${bdaySummaryItems.length}</b>명</span>
-      </div>
+      </div>`}
     </div>
     <div class="subtabs" role="tablist" aria-label="교사 캘린더 보기">
       <button type="button" class="subtab ${mode === 'month' ? 'active' : ''}" data-action="cal-mode" data-mode="month" role="tab" aria-selected="${mode === 'month'}" data-testid="cal-subtab-month">${icon('calendar', 15)} 월간 달력</button>
@@ -13040,23 +13179,6 @@ function renderStagesDynamic() {
       <td data-testid="stage-row-last-${escAttr(s.id)}">${meet.lastDate ? `${esc(meet.lastDate)} <small>(${meet.elapsed}일 전)</small>` : '<span class="stage-blank">–</span>'}</td>
     </tr>`;
   }).join('') : `<tr><td colspan="${months.length + 5}" class="att-empty">조건에 맞는 학생이 없습니다.</td></tr>`;
-  const dist = [];
-  for (let n = 0; n <= STAGE_MAX; n++) dist.push(filtered.filter(s => stageMonthStatus(s.id, anchor).stage === n).length);
-  const unmeasured = filtered.filter(s => stageMonthStatus(s.id, anchor).stage === null).length;
-  const maxDist = Math.max(1, ...dist);
-  const distHtml = dist.map((c, n) => `<div class="stage-dist-card ${c ? '' : 'is-empty'}" data-testid="stage-dist-${n}" data-count="${c}">
-      <span class="stage-dist-no">${n}단계</span>
-      <b class="stage-dist-count">${c}<small>명</small></b>
-      <span class="stage-dist-bar"><i style="width:${Math.round((c / maxDist) * 100)}%"></i></span>
-    </div>`).join('');
-  const extDist = EXTERNAL_STAGE_CODES.map(code => ({ code, count: filtered.filter(s => externalStageOf(s) === code).length }));
-  const extUnset = filtered.filter(s => !externalStageOf(s)).length;
-  const maxExtDist = Math.max(1, ...extDist.map(x => x.count));
-  const extDistHtml = extDist.map(x => `<div class="stage-dist-card ext-dist-card ${x.count ? '' : 'is-empty'}" data-testid="stage-ext-dist-${escAttr(x.code)}" data-count="${x.count}">
-      <span class="stage-dist-no"><span class="ext-badge" data-stage="${escAttr(x.code)}">${esc(x.code)}</span> ${esc((externalStageDef(x.code) || {}).label || '')}</span>
-      <b class="stage-dist-count">${x.count}<small>명</small></b>
-      <span class="stage-dist-bar"><i style="width:${Math.round((x.count / maxExtDist) * 100)}%"></i></span>
-    </div>`).join('');
   const trendStudent = state.students.find(s => s.id === trendId) || null;
   const trendSeries = trendId ? stageTrendSeries(trendId, anchor, 6) : [];
   const trendOptions = filtered.map(s => `<option value="${escAttr(s.id)}" ${s.id === trendId ? 'selected' : ''}>${esc(s.name)} (${esc(s.grade)} · ${esc(s.department)})</option>`).join('');
@@ -13080,8 +13202,32 @@ function renderStagesDynamic() {
     </table>
   </div>
   ${pagerHTML({ scope: 'stage', total: filtered.length, page: state.stagePage, size: stagePageSize, testid: 'stage-pager', label: '성장 추이 표 페이지' })}
-  <section class="stage-dist-section" data-testid="stage-dist-section">
-    <h3>${icon('students', 15)} ${esc(monthLabel(anchor))} 현재 단계별 학생 수</h3>
+  ${trendHtml}`;
+}
+
+/* 상단 단계 분포 카드 — 내적 0~8단계 + 외적 A~G (필터 반영) */
+function renderStageDistributionsHtml() {
+  const anchor = stageAnchorValue();
+  const filtered = stageFilteredStudents();
+  const dist = [];
+  for (let n = 0; n <= STAGE_MAX; n++) dist.push(filtered.filter(s => stageMonthStatus(s.id, anchor).stage === n).length);
+  const unmeasured = filtered.filter(s => stageMonthStatus(s.id, anchor).stage === null).length;
+  const maxDist = Math.max(1, ...dist);
+  const distHtml = dist.map((c, n) => `<div class="stage-dist-card ${c ? '' : 'is-empty'}" data-testid="stage-dist-${n}" data-count="${c}">
+      <span class="stage-dist-no">${n}단계</span>
+      <b class="stage-dist-count">${c}<small>명</small></b>
+      <span class="stage-dist-bar"><i style="width:${Math.round((c / maxDist) * 100)}%"></i></span>
+    </div>`).join('');
+  const extDist = EXTERNAL_STAGE_CODES.map(code => ({ code, count: filtered.filter(s => externalStageOf(s) === code).length }));
+  const extUnset = filtered.filter(s => !externalStageOf(s)).length;
+  const maxExtDist = Math.max(1, ...extDist.map(x => x.count));
+  const extDistHtml = extDist.map(x => `<div class="stage-dist-card ext-dist-card ${x.count ? '' : 'is-empty'}" data-testid="stage-ext-dist-${escAttr(x.code)}" data-count="${x.count}">
+      <span class="stage-dist-no"><span class="ext-badge" data-stage="${escAttr(x.code)}">${esc(x.code)}</span> ${esc((externalStageDef(x.code) || {}).label || '')}</span>
+      <b class="stage-dist-count">${x.count}<small>명</small></b>
+      <span class="stage-dist-bar"><i style="width:${Math.round((x.count / maxExtDist) * 100)}%"></i></span>
+    </div>`).join('');
+  return `<section class="stage-dist-section" data-testid="stage-dist-section">
+    <h3>${icon('students', 15)} ${esc(monthLabel(anchor))} 현재 단계별 학생 수 <small class="stage-dist-sub">내적 0~8단계</small></h3>
     <div class="stage-dist-grid">${distHtml}</div>
     ${unmeasured ? `<p class="stage-foot-note" data-testid="stage-dist-unmeasured">미측정 ${unmeasured}명 (체크·만남 기록 없음)</p>` : ''}
   </section>
@@ -13089,14 +13235,15 @@ function renderStagesDynamic() {
     <h3>🌱 외적 단계(A~G)별 학생 수 <small>내적 단계와 함께 표시 · 외적 단계는 프로필 수정에서 입력</small></h3>
     <div class="stage-dist-grid stage-ext-dist-grid">${extDistHtml}</div>
     ${extUnset ? `<p class="stage-foot-note" data-testid="stage-ext-dist-unset">외적 단계 미설정 ${extUnset}명</p>` : ''}
-  </section>
-  ${trendHtml}`;
+  </section>`;
 }
 
 function updateStagesDynamic() {
   const host = document.querySelector('[data-testid="stage-dynamic"]');
   if (!host) return;
   host.innerHTML = renderStagesDynamic();
+  const distHost = document.querySelector('[data-testid="stage-dist-host"]');
+  if (distHost) distHost.innerHTML = renderStageDistributionsHtml();
   const cnt = document.querySelector('[data-testid="stage-filter-count"]');
   if (cnt) cnt.innerHTML = `표시 <b>${stageFilteredStudents().length}</b>명`;
 }
@@ -13124,7 +13271,7 @@ function renderStagesView() {
     <div class="page-head">
       <div>
         <h1>${icon('trendUp', 22)} 성장 추이</h1>
-        <p>학생별 <b>내적 0~8단계 성장 체크리스트</b> 달성 단계와 <b>교사 캘린더의 말씀데이트·심방 완료 일정</b>, <b>외적 단계(A~G)</b> 분포를 함께 집계합니다. 내 권한 범위 학생 ${sum.list.length}명 기준이며, 두 달 연속 만남이 없는 학생을 함께 살펴볼 수 있습니다.</p>
+        <p>학생별 <b>내적 0~8단계</b> 달성 단계·<b>외적 단계(A~G)</b> 분포와 <b>말씀데이트·심방 완료 일정</b>을 함께 집계합니다. 내 권한 범위 학생 ${sum.list.length}명 기준입니다.</p>
       </div>
       <div class="stage-anchor-nav" data-testid="stage-anchor-nav">
         <button type="button" class="icon-btn" data-action="stage-anchor-prev" data-testid="stage-anchor-prev" aria-label="이전 달">${icon('back', 18)}</button>
@@ -13133,17 +13280,14 @@ function renderStagesView() {
         <button type="button" class="btn btn-ghost btn-sm" data-action="stage-anchor-now" data-testid="stage-anchor-now">이번 달</button>
       </div>
     </div>
+    ${renderSectionSubtabs('students')}
     <div class="stage-kpi-grid" data-testid="stage-kpi-grid">
       ${stageKpiCard('stage-kpi-avg', `${monthLabel(anchor)} 평균 단계`, sum.avg === null ? '–' : sum.avg.toFixed(1), sum.avg === null ? '' : '단계', 'avg')}
       ${stageKpiCard('stage-kpi-up', '전월 대비 ▲ 상향', sum.up, '명', 'up')}
       ${stageKpiCard('stage-kpi-down', '전월 대비 ▼ 하향', sum.down, '명', 'down')}
       ${stageKpiCard('stage-kpi-missed', '두 달 연속 미만남', sum.missed.length, '명', sum.missed.length ? 'warn' : '')}
     </div>
-    <section class="stage-warn-section" data-testid="stage-warn-section">
-      <h2>${icon('info', 16)} 두 달 연속 미만남 주의 학생 <span class="count-badge">${sum.missed.length}</span></h2>
-      <p class="stage-warn-desc">${esc(monthLabel(prevMonthOf(anchor)))}·${esc(monthLabel(anchor))} 모두 말씀데이트·심방 완료 기록이 0회인 학생입니다. 경과일은 최근 만남일로부터 오늘까지의 날짜입니다.</p>
-      ${missedHtml}
-    </section>
+    <div class="stage-dist-host" data-testid="stage-dist-host">${renderStageDistributionsHtml()}</div>
     <section class="stage-filter-bar" data-testid="stage-filter-bar">
       <div class="att-filter-field"><label for="stage-filter-grade">학년</label>
         <select id="stage-filter-grade" class="select" data-testid="stage-filter-grade">
@@ -13165,9 +13309,17 @@ function renderStagesView() {
     </section>
     <section class="stage-main-section" data-testid="stage-main-section">
       <h2>${icon('listCheck', 16)} 학생별 월별 단계 · 전월 대비 변화 · 만남 횟수</h2>
-      <p class="stage-main-desc">월별 칸에는 그 달의 <b>현재 단계</b>, <b>전월 대비 변화</b>, <b>만남 횟수(말씀데이트·심방 완료)</b>가 함께 표시됩니다. 만남 0회는 붉게 강조되며, 행을 누르면 아래 추이 그래프가 바뀝니다.</p>
+      <p class="stage-main-desc">월별 칸에는 그 달의 <b>현재 단계</b>, <b>전월 대비 변화</b>, <b>만남 횟수(말씀데이트·심방 완료)</b>가 표시됩니다. 행을 누르면 아래 추이 그래프가 바뀝니다.</p>
       <div data-testid="stage-dynamic">${renderStagesDynamic()}</div>
     </section>
+    <details class="stage-warn-section stage-missed-details" data-testid="stage-warn-section" ${state.stageMissedOpen ? 'open' : ''}>
+      <summary class="stage-warn-summary" data-testid="stage-missed-summary">
+        <span class="stage-warn-title">${icon('info', 16)} 두 달 연속 미만남 주의 학생 <span class="count-badge">${sum.missed.length}</span></span>
+        <small class="stage-warn-toggle">${state.stageMissedOpen ? '접기' : '펼쳐 보기'}</small>
+      </summary>
+      <p class="stage-warn-desc">${esc(monthLabel(prevMonthOf(anchor)))}·${esc(monthLabel(anchor))} 모두 말씀데이트·심방 완료 기록이 0회인 학생입니다. 경과일은 최근 만남일로부터 오늘까지의 날짜입니다.</p>
+      ${missedHtml}
+    </details>
   </div>`;
 }
 
@@ -13233,6 +13385,7 @@ function renderRoomsView() {
         ${canManage ? `<span class="stat-chip manage">${icon('shield', 14)} 룸 관리 권한 보유</span>` : ''}
       </div>
     </div>
+    ${renderSectionSubtabs('collab')}
     ${canManage ? `<div class="room-admin-bar" data-testid="room-admin-bar">
       <span class="admin-only-badge">${icon('shield', 13)} 룸 관리 권한자</span>
       <button type="button" class="btn btn-primary btn-sm" data-action="room-new" data-testid="room-new">${icon('plus', 15)} 룸 추가</button>
@@ -13483,6 +13636,7 @@ function renderCultureView() {
         ${CULTURE_STATUSES.map(st => `<span class="stat-chip">${esc(st)} <b data-testid="culture-count-${escAttr(st)}">${counts[st]}</b>건</span>`).join('')}
       </div>
     </div>
+    ${renderSectionSubtabs('collab')}
     <div class="culture-toolbar">
       <div class="subtabs" role="tablist" aria-label="상태 필터">
         <button type="button" class="subtab ${!filter ? 'active' : ''}" data-action="culture-filter" data-status="" data-testid="culture-filter-all">전체</button>
@@ -13629,6 +13783,7 @@ function renderApprovalsView() {
         ${canCulture ? `<span class="stat-chip">${icon('megaphone', 15)} 문화부 처리 대기 <b>${counts.culture}</b>건</span>` : ''}
       </div>
     </div>
+    ${renderSectionSubtabs('collab')}
     ${roomSection}${cultureSection}
   </div>`;
 }
@@ -13799,7 +13954,7 @@ document.addEventListener('click', (e) => {
       case 'edit-student': startEdit(); break;
       case 'cancel-edit': e.preventDefault(); cancelEdit(); break;
       case 'ask-delete-student': askDeleteStudent(); break;
-      case 'filter-reset': state.filters = { q: '', grade: '', dept: '' }; state.listPage = 1; render(); break;
+      case 'filter-reset': resetListFilters(); render(); break;
       case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
       case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name, grade: el.dataset.grade || '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
@@ -13831,6 +13986,8 @@ document.addEventListener('click', (e) => {
       case 'att-reason-pick': pickAttReason(el.dataset.reason); break;
       case 'att-profile-period': state.attProfilePeriod = { ...state.attProfilePeriod, [el.dataset.key]: el.dataset.period }; render(); break;
       case 'staff-to-students': handleOpenStaff(el.dataset.id); break;
+      case 'staff-weekly-report': goWeeklyReportForStaff(el.dataset.id, el.dataset.mode || 'teacher'); break;
+      case 'org-grade-filter': state.orgGradeFilter = el.dataset.grade || ''; render(); break;
       /* 조직 배치 · 이전 학년 기록 */
       case 'placement-apply': handlePlacementApply(); break;
       case 'placement-schedule': handlePlacementSchedule(); break;
@@ -14083,6 +14240,9 @@ document.addEventListener('change', (e) => {
     render();
   }
   else if (t.id === 'filter-dept') { state.filters.dept = t.value; updateListGrid(); }
+  else if (t.id === 'filter-ext') { state.filters.ext = t.value || ''; state.listPage = 1; updateListGrid(); }
+  else if (t.id === 'filter-int') { state.filters.int = t.value === '' ? '' : t.value; state.listPage = 1; updateListGrid(); }
+  else if (t.id === 'filter-duty') { state.filters.duty = !!t.checked; state.listPage = 1; render(); }
   else if (t.id === 'f-grade') { syncStudentDeptOptions(); }
   else if (t.id === 'm-teacher-grade') { syncStaffDeptOptions(); }
   /* 출결·회비 학년/부서 필터 */
@@ -14238,6 +14398,15 @@ document.addEventListener('keydown', (e) => {
     else handleOrgRename(state.orgEditing.type, state.orgEditing.name, state.orgEditing.grade || '');
   }
 });
+
+document.addEventListener('toggle', (e) => {
+  const t = e.target;
+  if (t && t.matches && t.matches('details[data-testid="stage-warn-section"]')) {
+    state.stageMissedOpen = !!t.open;
+    const tg = t.querySelector('.stage-warn-toggle');
+    if (tg) tg.textContent = t.open ? '접기' : '펼쳐 보기';
+  }
+}, true);
 
 window.addEventListener('hashchange', () => {
   if (!isGatePassed()) { showGate(); return; }
