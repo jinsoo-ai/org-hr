@@ -12424,7 +12424,7 @@ function renderCalendarView() {
     <div class="page-head cal-page-head">
       <div>
         <h1>교사 캘린더</h1>
-        ${isReport ? '' : `<p class="cal-summary-line"><span class="cal-summary-text">일정·주간보고서 관리 · 예정 일정은 빗금 표시</span><details class="cal-help" data-testid="cal-help"><summary title="달력 사용 안내" aria-label="달력 사용 안내">?</summary><div class="cal-help-body">등록한 일정은 기본 <b>예정(미진행)</b>으로 빗금 표시되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장되고, 말씀데이트·심방 완료는 성장 추이의 만남 횟수에 반영됩니다. 학생 대상 일정은 말씀데이트·심방·상담, 공지성 일정은 행사·기타를 고르세요.</div></details></p>`}
+        ${isReport ? '' : `<div class="cal-summary-line" data-testid="cal-summary-line"><span class="cal-summary-text">일정·주간보고서 관리 · 예정 일정은 빗금 표시</span><details class="cal-help" data-testid="cal-help"><summary title="달력 사용 안내" aria-label="달력 사용 안내">?</summary><div class="cal-help-body">등록한 일정은 기본 <b>예정(미진행)</b>으로 빗금 표시되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장되고, 말씀데이트·심방 완료는 성장 추이의 만남 횟수에 반영됩니다. 학생 대상 일정은 말씀데이트·심방·상담, 공지성 일정은 행사·기타를 고르세요.</div></details></div>`}
       </div>
       ${isReport ? '' : `<div class="stat-chips">
         <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>

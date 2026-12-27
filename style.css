@@ -2457,3 +2457,7 @@ a.subtab{text-decoration:none;cursor:pointer}
 .cal-summary-line .cal-summary-text{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cal-summary-line .cal-help{flex:0 0 auto;margin-left:0}
 .cal-help-body{left:auto;right:0}
+
+/* .cal-summary-line 은 <p> 대신 <div> (details 포함 가능) — .page-head p 와 같은 톤 유지 */
+.page-head .cal-summary-line{color:var(--muted);font-size:13.5px;margin-top:4px}
+@media (max-width:640px){ .page-head .cal-summary-line{font-size:12px} }
