@@ -2451,3 +2451,9 @@ a.subtab{text-decoration:none;cursor:pointer}
   .org-chart-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px}
   .org-chart-toolbar .org-zoom-toggle,.org-chart-toolbar .org-zoom-hint{display:none}
 }
+
+/* 캘린더 요약 1줄 + ? 도움말을 같은 줄에 고정 (말풍선은 오른쪽 정렬로 화면 밖 넘침 방지) */
+.cal-summary-line{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;min-width:0}
+.cal-summary-line .cal-summary-text{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-summary-line .cal-help{flex:0 0 auto;margin-left:0}
+.cal-help-body{left:auto;right:0}
