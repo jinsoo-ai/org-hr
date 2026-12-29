@@ -62,12 +62,109 @@ const STORE_KEYS = {
   demoData: 'org_hr_demo_data_v1',
   session: 'org_hr_session_v1',
   gateSession: 'org_hr_gate_v1',          /* sessionStorage: 탭이 열려 있는 동안만 입장 통과 유지 */
-  demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
+  demoGatePassword: 'org_hr_gate_password_v1', /* localStorage: 데모 모드 입장 비밀번호 */
+  attTargets: 'org_hr_att_targets_v1'     /* localStorage: 주일·수요 출석 목표 (데모 데이터 pack v8d와 분리 저장) */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
 const DEMO_SEED_VERSION = 8;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 / v7: 6개월·컴팩트 저장 / v8: 2026-01-01~2026-12-27 1년치 12개월·4분기 데이터 · 초경량 저장 pack v8d) */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
+
+/* ---------- v9s1: 주일·수요 출석 목표 (전체 기본 + 학년별 개별) ----------
+ * 데모 데이터(org_hr_demo_data_v1 · pack v8d · DEMO_SEED_VERSION 8)를 건드리지 않도록
+ * 전용 localStorage 키(org_hr_att_targets_v1)에 따로 저장한다. */
+const ATT_TARGET_DEFAULTS = { show: true, sunday: 80, wednesday: 65 };
+const ATT_TARGET_MIN = 1;
+const ATT_TARGET_MAX = 100;
+function attTargetNum(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  const n = Number(s);
+  if (!isFinite(n) || n < ATT_TARGET_MIN || n > ATT_TARGET_MAX) return null;
+  return Math.round(n);
+}
+function normalizeAttTargets(raw) {
+  const out = { show: true, sunday: ATT_TARGET_DEFAULTS.sunday, wednesday: ATT_TARGET_DEFAULTS.wednesday, byGrade: {} };
+  if (!raw || typeof raw !== 'object') return out;
+  out.show = raw.show !== false;
+  const s = attTargetNum(raw.sunday);
+  const w = attTargetNum(raw.wednesday);
+  if (s !== null) out.sunday = s;
+  if (w !== null) out.wednesday = w;
+  const bg = raw.byGrade && typeof raw.byGrade === 'object' && !Array.isArray(raw.byGrade) ? raw.byGrade : {};
+  Object.keys(bg).forEach(g => {
+    const key = String(g || '').trim();
+    const e = bg[g];
+    if (!key || !e || typeof e !== 'object') return;
+    const gs = attTargetNum(e.sunday);
+    const gw = attTargetNum(e.wednesday);
+    if (gs === null && gw === null) return;
+    out.byGrade[key] = { sunday: gs, wednesday: gw };
+  });
+  return out;
+}
+function loadAttTargets() {
+  try {
+    const raw = localStorage.getItem(STORE_KEYS.attTargets);
+    return normalizeAttTargets(raw ? JSON.parse(raw) : null);
+  } catch (e) { return normalizeAttTargets(null); }
+}
+function cacheAttTargets(t) {
+  const norm = normalizeAttTargets(t);
+  try { state.attTargets = norm; } catch (e) {}
+  try { localStorage.setItem(STORE_KEYS.attTargets, JSON.stringify(norm)); } catch (e) {}
+  return norm;
+}
+function currentAttTargets() {
+  if (!state.attTargets) state.attTargets = loadAttTargets();
+  return state.attTargets;
+}
+/* 특정 학년(gradeName)이 있으면 그 학년의 개별 목표(1~100)를 쓰고, 비어 있으면 전체 기본값을 상속한다. */
+function getAttTarget(gradeName) {
+  const t = currentAttTargets();
+  const g = String(gradeName || '').trim();
+  const e = g && t.byGrade && t.byGrade[g] ? t.byGrade[g] : null;
+  const gs = e ? attTargetNum(e.sunday) : null;
+  const gw = e ? attTargetNum(e.wednesday) : null;
+  return {
+    show: t.show !== false,
+    grade: g,
+    sunday: gs !== null ? gs : t.sunday,
+    wednesday: gw !== null ? gw : t.wednesday,
+    overall: { sunday: t.sunday, wednesday: t.wednesday },
+    customSunday: gs !== null,
+    customWednesday: gw !== null,
+    custom: gs !== null || gw !== null
+  };
+}
+function fmtGoalPct(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return '–';
+  return Number.isInteger(n) ? `${n}%` : `${n.toFixed(1).replace(/\.0$/, '')}%`;
+}
+function attTargetsAvg(t) { return (Number(t.sunday) + Number(t.wednesday)) / 2; }
+function attEstTextW(txt, fs) {
+  let w = 0;
+  for (const ch of String(txt || '')) {
+    const code = ch.codePointAt(0) || 0;
+    w += code > 0x2E80 ? fs : (ch === ' ' ? fs * 0.32 : fs * 0.58);
+  }
+  return w;
+}
+function migrateAttTargetsForGradeRename(oldName, newName) {
+  if (!oldName || !newName || oldName === newName) return;
+  const t = currentAttTargets();
+  if (!t.byGrade || !t.byGrade[oldName]) return;
+  if (!t.byGrade[newName]) t.byGrade[newName] = t.byGrade[oldName];
+  delete t.byGrade[oldName];
+  cacheAttTargets(t);
+}
+function pruneAttTargetsForGradeDelete(name) {
+  if (!name) return;
+  const t = currentAttTargets();
+  if (t.byGrade && t.byGrade[name]) { delete t.byGrade[name]; cacheAttTargets(t); }
+}
 
 /* ---------- 출결 관리 (2026-01-01~2026-12-27 1년치 주일·수요예배) ---------- */
 const ATT_START_DATE = '2026-01-01';
@@ -4953,7 +5050,8 @@ const ICONS = {
   menu: '<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
-  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -5281,8 +5379,10 @@ const state = {
   drawerOpen: false,
   globalSearchQ: '',
   homeDept: '',            /* 홈 부서 필터 (과장 이상: '' 전체 | 부서명) */
+  homeGrade: '',           /* 홈 학년 필터 (과장 이상: '' 전체 | 학년명) — 학년별 출석 목표선에 함께 반영 */
   homeWeekAnchor: '',      /* 홈 주간 기준일 ('' 이면 최근 기록 주로 자동) */
-  homeTrendPeriod: '8w'    /* 출석률 추이: '8w' 최근 8주 | '12m' 최근 12개월 | 'quarter' 분기별 1Q~4Q */
+  homeTrendPeriod: '8w',   /* 출석률 추이: '8w' 최근 8주 | '12m' 최근 12개월 | 'quarter' 분기별 1Q~4Q */
+  attTargets: null         /* 주일·수요 출석 목표 { show, sunday, wednesday, byGrade } — localStorage 전용 키에서 로드 */
 };
 
 /* =========================================================
@@ -7368,10 +7468,18 @@ const DemoStore = {
       stageChecks: this._visibleStageChecks(me, d),
       rooms: deepClone(d.rooms || []),
       roomBookings: deepClone(d.roomBookings || []).sort((a, b) => String(a.date + a.start_time).localeCompare(String(b.date + b.start_time))),
-      cultureRequests: deepClone(d.cultureRequests || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      cultureRequests: deepClone(d.cultureRequests || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))),
+      attTargets: loadAttTargets()
     };
     if (isAdminRole(me.role, d.role_defs)) out.scheduledPlacements = this._visibleScheduled(d);
     return out;
+  },
+  /* 출석 목표 저장 (데모: 전용 localStorage 키 — 데모 데이터 pack v8d와 분리 · 권한 재검증) */
+  async saveAttTargets(token, targets) {
+    const me = this._meFromToken(token);
+    const norm = applyAttTargetsForStaff(me, targets);
+    cacheAttTargets(norm);
+    return { ok: true, attTargets: norm };
   },
   _visibleScheduled(d) {
     return (d.scheduledPlacements || []).map(x => deepClone(x))
@@ -8331,6 +8439,10 @@ const Api = {
     if (appMode() === 'demo') return DemoStore.updateGatePassword(token, newPassword);
     return callRemote({ action: 'updateGatePassword', token, newPassword });
   },
+  async saveAttTargets(token, targets) {
+    if (appMode() === 'demo') return DemoStore.saveAttTargets(token, targets);
+    return callRemote({ action: 'saveAttTargets', token, targets });
+  },
   async login(name, pin, gateToken) {
     if (appMode() === 'demo') return DemoStore.login(name, pin);
     return callRemote({ action: 'login', name, pin, gateToken: gateToken || '' });
@@ -8733,13 +8845,17 @@ function applyAuth(data) {
   state.drawerOpen = false;
   state.globalSearchQ = '';
   state.homeDept = '';
+  state.homeGrade = '';
   state.homeWeekAnchor = '';
   state.homeTrendPeriod = '8w';
+  state.attTargets = loadAttTargets();
   invalidateAttIndex(); invalidateStageIndex();
 }
 function applyDataPayload(data) {
   if (data.me) state.me = data.me;
   if (data.org) state.org = normalizeOrg(data.org);
+  if (data.attTargets) { try { cacheAttTargets(data.attTargets); } catch (e) {} }
+  if (state.homeGrade && !state.org.grades.includes(state.homeGrade)) state.homeGrade = '';
   if (state.orgDeptGrade && !state.org.grades.includes(state.orgDeptGrade)) state.orgDeptGrade = state.org.grades[0] || '';
   if (state.attGrade && !state.org.grades.includes(state.attGrade)) state.attGrade = '';
   if (state.attDept && !gradeHasDept(state.attGrade, state.attDept)) state.attDept = '';
@@ -9711,9 +9827,20 @@ function homeWeekRangeLabel(start, end) {
 function homeScopeStudents() {
   const me = state.me;
   let list = myScopeStudents();
-  const dept = isManagerUp(me) ? (state.homeDept || '') : '';
-  if (dept) list = list.filter(s => s.department === dept);
+  if (isManagerUp(me)) {
+    const grade = state.homeGrade || '';
+    const dept = state.homeDept || '';
+    if (grade) list = list.filter(s => s.grade === grade);
+    else if (dept) list = list.filter(s => s.department === dept);
+  }
   return list;
+}
+/* 홈 그래프에 적용할 출석 목표의 학년 — 과장 이상은 선택한 학년(전체면 기본값), 교사·주교사는 본인 담당 학년 */
+function homeAttTargetGrade() {
+  const me = state.me;
+  if (!me) return '';
+  if (isManagerUp(me)) return state.homeGrade || '';
+  return me.grade || '';
 }
 function homeDashboardModel() {
   const me = state.me;
@@ -9862,10 +9989,18 @@ function buildHomeTrendSvg(opts) {
   const n = Math.max(1, labels.length);
   const vals = values.filter(v => v !== null);
   if (!vals.length) return `<div class="home-trend-empty" data-testid="home-trend-empty">${icon('info', 16)} 이 기간에는 출석 기록이 없습니다.</div>`;
+  /* v9s1: 주일·수요 목표선 — opts.targets { show, sunday, wednesday, grade } (show=false면 목표선·라벨 없음) */
+  const tRaw = opts.targets && typeof opts.targets === 'object' ? opts.targets : null;
+  const tSun = tRaw && tRaw.show !== false ? attTargetNum(tRaw.sunday) : null;
+  const tWed = tRaw && tRaw.show !== false ? attTargetNum(tRaw.wednesday) : null;
+  const tShow = tSun !== null && tWed !== null;
+  const tGrade = tShow ? String(tRaw.grade || '').trim() : '';
+  const tMerged = tShow && tSun === tWed;
   const W = compact ? 360 : 640, H = compact ? 200 : 268;
   const padL = compact ? 32 : 44, padR = compact ? 14 : 20, padT = compact ? 24 : 34, padB = compact ? 26 : 34;
   const innerW = W - padL - padR, innerH = H - padT - padB;
-  const lo = Math.min(...vals, 80), hi = Math.max(...vals, 80);
+  const tVals = tShow ? (tMerged ? [tSun] : [tSun, tWed]) : [];
+  const lo = Math.min(...vals, ...tVals), hi = Math.max(...vals, ...tVals);
   let yMin = Math.max(0, Math.floor((lo - 2) / 10) * 10);
   let yMax = Math.min(100, Math.ceil((hi + 2) / 10) * 10);
   if (yMax - yMin < 15) { yMin = Math.max(0, yMin - 5); yMax = Math.min(100, yMax + 5); }
@@ -9880,8 +10015,15 @@ function buildHomeTrendSvg(opts) {
     grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${val === yMin ? '' : ' stroke-dasharray="3 4"'}/>`;
     grid += `<text x="${padL - 7}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" class="home-trend-tick">${Math.round(val)}%</text>`;
   }
-  const targetY = yOf(80).toFixed(1);
-  const target = `<line class="home-trend-target" x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="6 5" data-testid="home-trend-target"/><text x="${W - padR - 2}" y="${(Number(targetY) - 6).toFixed(1)}" text-anchor="end" class="home-trend-target-label">목표 80%</text>`;
+  let target = '';
+  if (tShow) {
+    const mk = (val, color, testid, cls) => {
+      const y = yOf(val).toFixed(1);
+      return `<line class="home-trend-target${cls ? ' ' + cls : ''}" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${color}" stroke-width="1.7" stroke-dasharray="6 5" stroke-opacity="0.9" data-testid="${testid}" data-target="${val}"/>`;
+    };
+    target = tMerged ? mk(tSun, '#3b82f6', 'home-trend-target', 'is-merged')
+      : mk(tSun, '#60a5fa', 'home-trend-target', 'is-sun') + mk(tWed, '#2dd4bf', 'home-trend-target-wed', 'is-wed');
+  }
   let xlab = '';
   const spacing = n > 1 ? innerW / (n - 1) : innerW;
   const stride = spacing < (compact ? 25 : 27) ? 2 : 1;
@@ -9911,7 +10053,7 @@ function buildHomeTrendSvg(opts) {
         : `<circle class="home-trend-point" data-testid="home-trend-point-${p.i}" data-index="${p.i}" data-value="${escAttr(p.v.toFixed(1))}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.2" fill="#fff" stroke="#2563eb" stroke-width="2.6"><title>${esc(`${labels[p.i] || ''} · ${p.v.toFixed(1)}%`)}</title></circle>`;
     });
   });
-  let badge = '';
+  let badge = '', badgeBox = null;
   const lastRun = runs[runs.length - 1];
   if (lastRun && lastRun.length) {
     const lp = lastRun[lastRun.length - 1];
@@ -9921,14 +10063,57 @@ function buildHomeTrendSvg(opts) {
     bx = Math.max(4, Math.min(W - bw - 4, bx));
     let by = lp.y - bh - 14;
     if (by < 2) by = Math.min(H - bh - 2, lp.y + 14);
+    badgeBox = { x: bx, y: by, w: bw, h: bh };
     badge = `<g class="home-trend-badge-g" data-testid="home-trend-badge" data-value="${escAttr(lp.v.toFixed(1))}">
       <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="${(bh / 2).toFixed(1)}" fill="#163063"/>
       <text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + 4.4).toFixed(1)}" text-anchor="middle" class="home-trend-badge-text">${esc(txt)}</text>
     </g>`;
   }
+  /* 목표선 라벨 — 마지막 값 말풍선·서로 겹치지 않는 자리(오른쪽 위 → 왼쪽 위 → 아래)를 골라 배치 */
+  let targetLabels = '';
+  if (tShow) {
+    const fs = compact ? 9.4 : 9.8;
+    const th = 11;
+    const entries = tMerged
+      ? [{ key: 'sun', val: tSun, color: '#1d4ed8', testid: 'home-trend-target-label', text: `${tGrade ? tGrade + ' ' : ''}목표 ${fmtGoalPct(tSun)}` }]
+      : [
+          { key: 'sun', val: tSun, color: '#1d4ed8', testid: 'home-trend-target-label-sun', text: `${tGrade ? tGrade + ' ' : ''}주일 목표 ${fmtGoalPct(tSun)}` },
+          { key: 'wed', val: tWed, color: '#0f766e', testid: 'home-trend-target-label-wed', text: `${tGrade ? tGrade + ' ' : ''}수요 목표 ${fmtGoalPct(tWed)}` }
+        ];
+    const close = !tMerged && Math.abs(tSun - tWed) < 5;
+    const placed = [];
+    const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    entries.forEach((e, idx) => {
+      const y = yOf(e.val);
+      const tw = attEstTextW(e.text, fs);
+      const boxAt = (x, yy) => ({ x, y: yy, w: tw, h: th });
+      const rightX = W - padR - 2 - tw;
+      const leftX = padL + 4;
+      const yRows = close && idx === 1 ? [y + 4, y - th - 4] : [y - th - 4, y + 4];
+      const cands = [];
+      yRows.forEach(yy => {
+        cands.push({ x: rightX, y: yy, anchor: 'end', tx: W - padR - 2 });
+        cands.push({ x: leftX, y: yy, anchor: 'start', tx: leftX });
+      });
+      let pick = null;
+      for (const c of cands) {
+        const b = boxAt(c.x, c.y);
+        if (c.y < 2 || c.y + th > H - 2) continue;
+        if (badgeBox && hit(b, badgeBox)) continue;
+        if (placed.some(p => hit(b, p))) continue;
+        pick = c; break;
+      }
+      if (!pick) {
+        const c = cands[0];
+        pick = { x: c.x, y: Math.max(2, Math.min(H - th - 2, c.y)), anchor: c.anchor, tx: c.tx };
+      }
+      placed.push(boxAt(pick.x, pick.y));
+      targetLabels += `<text x="${pick.tx.toFixed(1)}" y="${(pick.y + th - 2.2).toFixed(1)}" text-anchor="${pick.anchor}" class="home-trend-target-label" fill="${e.color}" data-testid="${e.testid}" style="paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round">${esc(e.text)}</text>`;
+    });
+  }
   return `<svg class="home-trend-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '출석률 추이 그래프')}" data-testid="home-trend-svg" preserveAspectRatio="xMidYMid meet">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.30"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/></linearGradient></defs>
-    ${grid}${target}${xlab}${area}${lines}${dots}${badge}
+    ${grid}${target}${xlab}${area}${lines}${dots}${badge}${targetLabels}
   </svg>`;
 }
 function homeKpiCardHtml(o) {
@@ -10020,16 +10205,20 @@ function renderHomeView() {
   const m = homeDashboardModel();
   const isMgr = isManagerUp(me);
   const depts = (state.org && state.org.departments) || [];
-  const deptSel = isMgr && state.homeDept && depts.includes(state.homeDept) ? state.homeDept : '';
+  const grades = (state.org && state.org.grades) || [];
+  const gradeSel = isMgr && state.homeGrade && grades.includes(state.homeGrade) ? state.homeGrade : '';
+  const deptSel = isMgr && !gradeSel && state.homeDept && depts.includes(state.homeDept) ? state.homeDept : '';
+  const scopeLabel = gradeSel || deptSel;
   const scopeTxt = isMgr
-    ? (deptSel ? `${deptSel} · ${m.scopeCount}명` : `전체 학생 ${m.scopeCount}명`)
+    ? (scopeLabel ? `${scopeLabel} · ${m.scopeCount}명` : `전체 학생 ${m.scopeCount}명`)
     : `${staffScopeInfo(me).scope || me.role} · ${m.scopeCount}명`;
+  const selValue = gradeSel ? `grade:${gradeSel}` : deptSel;
   const scopeControl = isMgr
-    ? `<label class="home-scope-select-wrap">${icon('org', 15)}<select id="home-dept-filter" class="home-scope-select" data-testid="home-dept-filter" aria-label="부서 필터"><option value="">전체 부서</option>${depts.map(d => `<option value="${escAttr(d)}" ${deptSel === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>`
+    ? `<label class="home-scope-select-wrap">${icon('org', 15)}<select id="home-dept-filter" class="home-scope-select" data-testid="home-dept-filter" aria-label="학년·부서 필터"><option value="">전체 범위</option>${grades.length ? `<optgroup label="학년">${grades.map(g => `<option value="grade:${escAttr(g)}" ${selValue === 'grade:' + g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</optgroup>` : ''}${depts.length ? `<optgroup label="부서">${depts.map(d => `<option value="${escAttr(d)}" ${deptSel === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</optgroup>` : ''}</select></label>`
     : `<span class="home-scope-chip" data-testid="home-scope-chip">${icon('lock', 12)} ${esc(staffScopeInfo(me).scope || me.role)}</span>`;
   const kpiStudents = homeKpiCardHtml({
     key: 'students', toneClass: 'tone-blue', icon: 'students',
-    label: isMgr ? (deptSel ? `${deptSel} 학생` : '전체 학생') : '담당 학생',
+    label: isMgr ? (scopeLabel ? `${scopeLabel} 학생` : '전체 학생') : '담당 학생',
     value: String(m.scopeCount), unit: '명', rawValue: String(m.scopeCount),
     sub: m.curPresent === null ? '이번 주 출석 기록 없음' : `본예배 출석 ${m.curPresent}명`,
     spark: homeSparkSvg(m.wPresentCounts, '#2563eb', 'home-kpi-spark-students'),
@@ -10075,7 +10264,12 @@ function renderHomeView() {
     tLabels = m.weeks.map(w => w.label); tVals = m.wRates;
     tLabel = '최근 8주 주간 출석률'; tLegend = '주간 출석률';
   }
-  const trendSvg = buildHomeTrendSvg({ labels: tLabels, values: tVals, label: `출석률 추이 — ${tLabel}` });
+  const tgt = getAttTarget(homeAttTargetGrade());
+  const goalPrefix = tgt.grade ? `${tgt.grade} ` : '';
+  const trendSvg = buildHomeTrendSvg({ labels: tLabels, values: tVals, label: `출석률 추이 — ${tLabel}`, targets: { show: tgt.show, sunday: tgt.sunday, wednesday: tgt.wednesday, grade: tgt.grade } });
+  const goalLegend = !tgt.show ? '' : (tgt.sunday === tgt.wednesday
+    ? `<span class="home-trend-legend-item is-target" data-testid="home-trend-legend-target"><i class="dash" style="border-top-color:#60a5fa"></i>${esc(`${goalPrefix}목표 ${fmtGoalPct(tgt.sunday)}`)}</span>`
+    : `<span class="home-trend-legend-item is-target" data-testid="home-trend-legend-target"><i class="dash" style="border-top-color:#60a5fa"></i>${esc(`${goalPrefix}주일 목표 ${fmtGoalPct(tgt.sunday)}`)}</span><span class="home-trend-legend-item is-target" data-testid="home-trend-legend-target-wed"><i class="dash" style="border-top-color:#2dd4bf"></i>${esc(`${goalPrefix}수요 목표 ${fmtGoalPct(tgt.wednesday)}`)}</span>`);
   return `<div class="page home-page v9-home" data-testid="home-view">
     <div class="home-top" data-testid="home-top">
       <div class="home-top-title">
@@ -10095,21 +10289,24 @@ function renderHomeView() {
       </div>
     </div>
     <div class="home-kpi-grid" data-testid="home-kpi-grid" data-week="${escAttr(m.range.start)}~${escAttr(m.range.end)}">${kpiStudents}${kpiAtt}${kpiDues}${kpiAct}</div>
-    <section class="home-trend-card" data-testid="home-trend-card">
+    <section class="home-trend-card" data-testid="home-trend-card" data-target-show="${tgt.show ? '1' : '0'}" data-target-grade="${escAttr(tgt.grade)}" data-target-sunday="${escAttr(String(tgt.sunday))}" data-target-wednesday="${escAttr(String(tgt.wednesday))}">
       <header class="home-trend-head">
         <div class="home-trend-title">
           <h2>${icon('trendUp', 17)} 출석률 추이</h2>
           <p data-testid="home-trend-sub">${esc(scopeTxt)} · ${esc(tLabel)}</p>
         </div>
-        <select id="home-trend-select" class="home-trend-select" data-testid="home-trend-select" aria-label="출석률 추이 기간">
-          <option value="8w" ${period === '8w' ? 'selected' : ''}>최근 8주</option>
-          <option value="12m" ${period === '12m' ? 'selected' : ''}>최근 12개월</option>
-          <option value="quarter" ${period === 'quarter' ? 'selected' : ''}>분기별 1Q~4Q</option>
-        </select>
+        <div class="home-trend-tools">
+          ${canEditAttTarget(me) ? `<button type="button" class="btn btn-outline btn-sm home-target-btn" data-action="att-target-open" data-testid="att-target-open" aria-label="출석 목표 설정">${icon('target', 13)} 목표 설정</button>` : ''}
+          <select id="home-trend-select" class="home-trend-select" data-testid="home-trend-select" aria-label="출석률 추이 기간">
+            <option value="8w" ${period === '8w' ? 'selected' : ''}>최근 8주</option>
+            <option value="12m" ${period === '12m' ? 'selected' : ''}>최근 12개월</option>
+            <option value="quarter" ${period === 'quarter' ? 'selected' : ''}>분기별 1Q~4Q</option>
+          </select>
+        </div>
       </header>
       <div class="home-trend-legend" data-testid="home-trend-legend">
         <span class="home-trend-legend-item"><i class="line" style="background:#2563eb"></i>${esc(tLegend)}</span>
-        <span class="home-trend-legend-item"><i class="dash"></i>목표 80%</span>
+        ${goalLegend}
       </div>
       <div class="home-trend-chart" data-testid="home-trend-chart">${trendSvg}</div>
     </section>
@@ -11852,10 +12049,240 @@ function handleScheduleRunNow(id) {
   }, '지금 실행');
 }
 
+/* ---------- v9s1: 출석 목표 설정 (관리 → 시스템 카드 · 목표 설정 모달 · 권한 검증) ----------
+ * 편집 권한: 과장(3)·총무·서무·부장 = 전체 기본 + show ON/OFF + 전 학년 개별 목표
+ *            학년 주교사(4) = 본인 담당 학년의 주일/수요 목표만 (나머지 읽기 전용)
+ *            일반·동아리 교사 = 편집 불가 (그래프 표시만) */
+function canEditAttTargetGlobal(staff) {
+  if (!staff) return false;
+  const defs = state.org && state.org.role_defs;
+  return isAdminRole(staff.role, defs) || isManagerRole(staff.role, defs) || roleTierOf(staff.role, defs) <= 3;
+}
+function canEditAttTarget(staff) {
+  if (!staff) return false;
+  if (canEditAttTargetGlobal(staff)) return true;
+  const defs = state.org && state.org.role_defs;
+  return isLeadTeacherRole(staff.role, defs) && !!String(staff.grade || '').trim();
+}
+function attTargetDenied(message) {
+  const err = new Error(message || '출석 목표를 수정할 권한이 없습니다.');
+  err.code = 'forbidden';
+  return err;
+}
+function attTargetGradeEntryOf(raw, g) {
+  const bg = raw && raw.byGrade && typeof raw.byGrade === 'object' && !Array.isArray(raw.byGrade) ? raw.byGrade : {};
+  const e = Object.prototype.hasOwnProperty.call(bg, g) ? bg[g] : null;
+  if (!e || typeof e !== 'object') return null;
+  const s = attTargetNum(e.sunday), w = attTargetNum(e.wednesday);
+  if (s === null && w === null) return null;
+  return { sunday: s, wednesday: w };
+}
+function sameAttTargetGradeEntry(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.sunday === b.sunday && a.wednesday === b.wednesday;
+}
+/* 저장 권한을 다시 검증하고 — 주교사는 본인 담당 학년 항목만 바꾼다 (나머지는 기존 저장값 유지 — 권한 우회 차단) */
+function applyAttTargetsForStaff(staff, incoming) {
+  if (!canEditAttTarget(staff)) throw attTargetDenied('출석 목표를 수정할 권한이 없습니다.');
+  const base = normalizeAttTargets(loadAttTargets());
+  const inc = incoming && typeof incoming === 'object' ? incoming : {};
+  if (canEditAttTargetGlobal(staff)) {
+    return normalizeAttTargets({ show: inc.show, sunday: inc.sunday, wednesday: inc.wednesday, byGrade: inc.byGrade });
+  }
+  if (inc.show !== undefined && (inc.show !== false) !== (base.show !== false)) throw attTargetDenied('목표선 표시 설정은 과장 이상만 변경할 수 있습니다.');
+  if (inc.sunday !== undefined && attTargetNum(inc.sunday) !== base.sunday) throw attTargetDenied('전체 기본 목표는 과장 이상만 변경할 수 있습니다.');
+  if (inc.wednesday !== undefined && attTargetNum(inc.wednesday) !== base.wednesday) throw attTargetDenied('전체 기본 목표는 과장 이상만 변경할 수 있습니다.');
+  const myGrade = String(staff.grade || '').trim();
+  if (!myGrade) throw attTargetDenied('담당 학년이 없어 학년 목표를 수정할 수 없습니다.');
+  const incBg = inc.byGrade && typeof inc.byGrade === 'object' && !Array.isArray(inc.byGrade) ? inc.byGrade : {};
+  Object.keys(incBg).forEach(g => {
+    if (g === myGrade) return;
+    if (!sameAttTargetGradeEntry(attTargetGradeEntryOf(inc, g), attTargetGradeEntryOf(base, g))) throw attTargetDenied('다른 학년의 목표는 수정할 수 없습니다.');
+  });
+  const next = normalizeAttTargets(base);
+  if (Object.prototype.hasOwnProperty.call(incBg, myGrade)) {
+    const mine = attTargetGradeEntryOf(inc, myGrade);
+    if (mine) next.byGrade[myGrade] = mine; else delete next.byGrade[myGrade];
+  }
+  return normalizeAttTargets(next);
+}
+function attTargetFormFieldsHtml(opts) {
+  const o = opts || {};
+  const me = o.me || state.me;
+  const t = currentAttTargets();
+  const globalEdit = canEditAttTargetGlobal(me);
+  const leadGrade = !globalEdit ? String((me && me.grade) || '').trim() : '';
+  const grades = (state.org && state.org.grades) || [];
+  const editableGrades = globalEdit ? grades : (leadGrade ? grades.filter(g => g === leadGrade) : []);
+  const gradeRows = editableGrades.map(g => {
+    const e = (t.byGrade && t.byGrade[g]) || {};
+    const sv = e.sunday !== null && e.sunday !== undefined ? String(e.sunday) : '';
+    const wv = e.wednesday !== null && e.wednesday !== undefined ? String(e.wednesday) : '';
+    return `<div class="att-grade-row" data-grade="${escAttr(g)}" data-testid="att-target-grade-row-${escAttr(g)}">
+      <b class="att-grade-name">${esc(g)}</b>
+      <span class="att-grade-cell"><input class="text-input att-grade-input" type="number" inputmode="numeric" min="1" max="100" step="1" value="${escAttr(sv)}" placeholder="${escAttr(String(t.sunday))}" data-grade="${escAttr(g)}" data-service="sunday" data-testid="att-target-grade-${escAttr(g)}-sunday" aria-label="${escAttr(g)} 주일예배 목표 (%)"><i>%</i></span>
+      <span class="att-grade-cell"><input class="text-input att-grade-input" type="number" inputmode="numeric" min="1" max="100" step="1" value="${escAttr(wv)}" placeholder="${escAttr(String(t.wednesday))}" data-grade="${escAttr(g)}" data-service="wednesday" data-testid="att-target-grade-${escAttr(g)}-wednesday" aria-label="${escAttr(g)} 수요예배 목표 (%)"><i>%</i></span>
+    </div>`;
+  }).join('');
+  const customCnt = Object.keys(t.byGrade || {}).filter(g => grades.includes(g)).length;
+  const showBlock = globalEdit
+    ? `<label class="att-toggle" for="att-target-show">
+        <input class="att-toggle-input" type="checkbox" id="att-target-show" name="show" data-testid="att-target-show" ${t.show ? 'checked' : ''}>
+        <span class="att-toggle-text"><b>목표선 그래프 표시</b><small>끄면 종합 현황·보고서 그래프의 목표선과 목표 범례가 모두 숨겨집니다.</small></span>
+      </label>`
+    : `<div class="att-readonly-line" data-testid="att-target-readonly-show"><span class="att-readonly-pill">${t.show ? '목표선 표시 중' : '목표선 숨김'}</span><small>목표선 ON/OFF와 전체 기본 목표는 과장 이상만 바꿀 수 있습니다.</small></div>`;
+  const defaultBlock = globalEdit
+    ? `<div class="att-target-default">
+        <div class="field att-target-field">
+          <label for="att-target-sunday">주일예배 목표 (%)</label>
+          <div class="att-target-input-wrap"><input id="att-target-sunday" class="text-input att-target-input" type="number" inputmode="numeric" min="1" max="100" step="1" name="sunday" value="${escAttr(String(t.sunday))}" data-testid="att-target-sunday" required><span>%</span></div>
+        </div>
+        <div class="field att-target-field">
+          <label for="att-target-wednesday">수요예배 목표 (%)</label>
+          <div class="att-target-input-wrap"><input id="att-target-wednesday" class="text-input att-target-input" type="number" inputmode="numeric" min="1" max="100" step="1" name="wednesday" value="${escAttr(String(t.wednesday))}" data-testid="att-target-wednesday" required><span>%</span></div>
+        </div>
+      </div>`
+    : `<div class="att-target-readonly" data-testid="att-target-readonly-default"><b>전체 기본 목표</b><span>주일 ${fmtGoalPct(t.sunday)} · 수요 ${fmtGoalPct(t.wednesday)}</span><small>비워 둔 학년은 이 기본값을 따릅니다. 전체 기본값은 과장 이상이 정합니다.</small></div>`;
+  const gradeNote = globalEdit
+    ? `선택 — 비워 두면 전체 기본값(주일 ${esc(String(t.sunday))}% · 수요 ${esc(String(t.wednesday))}%)을 적용합니다.${customCnt ? ` · 개별 설정 ${customCnt}개 학년` : ''}`
+    : `${esc(leadGrade || '')} 담당 주교사 — 본인 담당 학년의 주일·수요예배 목표만 설정할 수 있습니다. 비워 두면 전체 기본값(주일 ${esc(String(t.sunday))}% · 수요 ${esc(String(t.wednesday))}%)을 따릅니다.`;
+  const gradeList = editableGrades.length
+    ? `<div class="att-grade-list" data-testid="att-target-grade-list" data-editable-grades="${escAttr(editableGrades.join(','))}">
+        <div class="att-grade-row att-grade-cols" aria-hidden="true"><span></span><span>주일 (%)</span><span>수요 (%)</span></div>
+        ${gradeRows}
+      </div>`
+    : `<p class="att-empty" data-testid="att-target-grade-empty">${leadGrade ? '등록된 학년 목록에서 담당 학년을 찾을 수 없습니다.' : '등록된 학년이 없습니다.'}</p>`;
+  const actions = `<div class="att-target-actions">
+      <button type="submit" class="btn btn-primary" data-testid="att-target-save">${icon('check', 15)} 저장</button>
+      ${globalEdit ? `<button type="button" class="btn btn-ghost" data-action="att-target-reset" data-testid="att-target-reset">기본값 복원 (주일 ${ATT_TARGET_DEFAULTS.sunday}% · 수요 ${ATT_TARGET_DEFAULTS.wednesday}%)</button>` : ''}
+    </div>`;
+  return `<form class="att-target-form" data-form="att-targets" data-scope="${globalEdit ? 'global' : 'grade'}" data-grade="${escAttr(leadGrade)}" data-testid="att-target-form" novalidate>
+    ${showBlock}
+    ${defaultBlock}
+    <div class="att-grade-block" data-testid="att-target-grade-block">
+      <div class="att-grade-head"><b>학년별 개별 목표</b><small>${gradeNote}</small></div>
+      ${gradeList}
+    </div>
+    ${actions}
+  </form>`;
+}
+function attTargetSettingsCardHtml() {
+  const t = currentAttTargets();
+  return `<section class="att-target-card" data-testid="att-target-card">
+    <header class="att-target-head">
+      <div class="att-target-head-text">
+        <h2>${icon('target', 18)} 출석 목표 설정</h2>
+        <p>종합 현황과 보고서의 예배 출석률 그래프에 표시할 주일·수요예배 목표선을 정합니다. 학년별로 다른 목표를 둘 수 있습니다.</p>
+      </div>
+      <span class="att-target-badge" data-testid="att-target-badge">${t.show ? '목표선 표시 중' : '목표선 숨김'}</span>
+    </header>
+    ${attTargetFormFieldsHtml({ me: state.me })}
+  </section>`;
+}
+function openAttTargetModal() {
+  const me = state.me;
+  if (!canEditAttTarget(me)) { toast('출석 목표를 수정할 권한이 없습니다.', 'error'); return; }
+  const globalEdit = canEditAttTargetGlobal(me);
+  const grade = String(me.grade || '').trim();
+  const heading = globalEdit ? '출석 목표 설정' : `${grade} 출석 목표 설정`;
+  modalOpen(`
+    <div class="modal-head"><h2>${icon('target', 18)} ${esc(heading)}</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기" data-testid="att-target-modal-close">${icon('x', 18)}</button></div>
+    <div class="att-target-modal" data-testid="att-target-modal" data-scope="${globalEdit ? 'global' : 'grade'}" data-grade="${escAttr(grade)}">
+      <p class="modal-message">${globalEdit ? '전체 기본 목표와 학년별 개별 목표, 목표선 표시를 설정합니다. 저장하면 종합 현황과 보고서 그래프에 바로 반영됩니다.' : `${esc(grade)} 담당 주교사입니다. 본인 담당 학년의 주일·수요예배 목표만 설정할 수 있습니다.`}</p>
+      ${attTargetFormFieldsHtml({ me })}
+    </div>`);
+}
+/* 출석 목표 저장 — 권한 재검증 후 데모는 localStorage, 시트는 Apps Script(실패 시 localStorage 폴백) */
+async function persistAttTargets(next) {
+  const norm = applyAttTargetsForStaff(state.me, next);
+  if (appMode() === 'sheet' && state.token) {
+    try {
+      const data = await Api.saveAttTargets(state.token, norm);
+      if (data && data.org) { applyDataPayload(data); return norm; }
+      if (data && data.attTargets) return cacheAttTargets(data.attTargets);
+      return cacheAttTargets(norm);
+    } catch (err) {
+      if (err && (err.code === 'forbidden' || err.code === 'unauthorized')) throw err;
+      try { console.warn('org-hr: 시트 출석 목표 저장 실패 → 브라우저 저장소로 폴백', err && err.message ? err.message : err); } catch (e) {}
+      return cacheAttTargets(norm);
+    }
+  }
+  const res = await Api.saveAttTargets(state.token, norm);
+  const saved = res && res.attTargets ? res.attTargets : norm;
+  return cacheAttTargets(saved);
+}
+
+async function handleAttTargetsSave(form) {
+  const me = state.me;
+  if (!canEditAttTarget(me)) { toast('출석 목표를 수정할 권한이 없습니다.', 'error'); return; }
+  const globalEdit = canEditAttTargetGlobal(me);
+  const incoming = {};
+  if (globalEdit) {
+    const showEl = form.querySelector('input[name="show"]');
+    const sunEl = form.querySelector('input[name="sunday"]');
+    const wedEl = form.querySelector('input[name="wednesday"]');
+    const sunday = attTargetNum(sunEl ? sunEl.value : '');
+    const wednesday = attTargetNum(wedEl ? wedEl.value : '');
+    if (sunday === null) { toast('주일예배 목표는 1~100 사이 숫자로 입력해 주세요.', 'error'); if (sunEl) sunEl.focus(); return; }
+    if (wednesday === null) { toast('수요예배 목표는 1~100 사이 숫자로 입력해 주세요.', 'error'); if (wedEl) wedEl.focus(); return; }
+    incoming.show = !!(showEl && showEl.checked);
+    incoming.sunday = sunday;
+    incoming.wednesday = wednesday;
+  }
+  const byGrade = {};
+  const rows = Array.from(form.querySelectorAll('.att-grade-row[data-grade]'));
+  for (const row of rows) {
+    const g = row.getAttribute('data-grade') || '';
+    if (!g) continue;
+    const sEl = row.querySelector('input[data-service="sunday"]');
+    const wEl = row.querySelector('input[data-service="wednesday"]');
+    const sRaw = sEl ? String(sEl.value).trim() : '';
+    const wRaw = wEl ? String(wEl.value).trim() : '';
+    let gs = null, gw = null;
+    if (sRaw !== '') {
+      gs = attTargetNum(sRaw);
+      if (gs === null) { toast(`${g} 주일예배 목표는 1~100 사이 숫자로 입력해 주세요.`, 'error'); if (sEl) sEl.focus(); return; }
+    }
+    if (wRaw !== '') {
+      gw = attTargetNum(wRaw);
+      if (gw === null) { toast(`${g} 수요예배 목표는 1~100 사이 숫자로 입력해 주세요.`, 'error'); if (wEl) wEl.focus(); return; }
+    }
+    byGrade[g] = { sunday: gs, wednesday: gw };
+  }
+  if (globalEdit || rows.length) incoming.byGrade = byGrade;
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    await persistAttTargets(incoming);
+    const inModal = !!(form.closest && form.closest('#modal-root'));
+    if (inModal) closeModal();
+    toast('출석 목표를 저장했습니다.', 'success');
+    render();
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    toast((err && err.message) || '출석 목표를 저장하지 못했습니다.', 'error');
+  }
+}
+
+async function handleAttTargetsReset() {
+  if (!canEditAttTargetGlobal(state.me)) { toast('기본값 복원은 과장 이상만 할 수 있습니다.', 'error'); return; }
+  const next = normalizeAttTargets({ show: true, sunday: ATT_TARGET_DEFAULTS.sunday, wednesday: ATT_TARGET_DEFAULTS.wednesday, byGrade: {} });
+  try {
+    await persistAttTargets(next);
+    if (document.querySelector('#modal-root .att-target-modal')) closeModal();
+    toast('출석 목표를 기본값(주일 80% · 수요 65%)으로 복원했습니다.', 'success');
+    render();
+  } catch (err) {
+    toast((err && err.message) || '기본값으로 복원하지 못했습니다.', 'error');
+  }
+}
+
 function renderAdminSheet() {
   const mode = state.mode;
   const url = sheetUrl();
-  return `
+  return `${attTargetSettingsCardHtml()}
   <section class="sheet-panel" data-testid="sheet-panel">
     <div class="sheet-status-card ${mode}">
       <div class="sheet-status-icon">${icon(mode === 'sheet' ? 'link' : 'info', 22)}</div>
@@ -12063,6 +12490,7 @@ function sanitizeOrgStateRefs() {
   if (state.stageDept && !hasDeptName(state.stageDept)) state.stageDept = '';
   if (state.stageGrade && !gradeList.includes(state.stageGrade)) state.stageGrade = '';
   if (state.attGrade && !gradeList.includes(state.attGrade)) state.attGrade = '';
+  if (state.homeGrade && !gradeList.includes(state.homeGrade)) state.homeGrade = '';
   if (state.duesGrade && !gradeList.includes(state.duesGrade)) state.duesGrade = '';
   if (state.placement) {
     if (state.placement.grade && !gradeList.includes(state.placement.grade)) state.placement.grade = '';
@@ -12084,6 +12512,11 @@ async function handleOrgRename(type, oldName, grade) {
     const oldStill = !!(data.org && (data.org.departments || []).includes(oldName));
     remapOrgNamesInState(type, oldName, newName, gr, oldStill);
     applyDataPayload(data);
+    /* 학년 이름이 바뀌면 학년별 출석 목표도 새 이름으로 따라간다 */
+    if (type === 'grade') {
+      migrateAttTargetsForGradeRename(oldName, newName);
+      if (appMode() === 'sheet') { try { await Api.saveAttTargets(state.token, currentAttTargets()); } catch (e) {} }
+    }
     state.orgEditing = null;
     toast(gr ? `'${gr}'의 '${oldName}' 부서을(를) '${newName}'(으)로 변경했습니다.` : `'${oldName}' ${label}을(를) '${newName}'(으)로 변경했습니다.`, 'success');
     render();
@@ -12104,6 +12537,10 @@ function handleOrgDelete(type, name, grade) {
     try {
       const data = await Api.orgConfig(state.token, 'delete', type, name, '', gr);
       applyDataPayload(data);
+      if (type === 'grade') {
+        pruneAttTargetsForGradeDelete(name);
+        if (appMode() === 'sheet') { try { await Api.saveAttTargets(state.token, currentAttTargets()); } catch (e) {} }
+      }
       toast(gr ? `'${gr}'의 '${name}' 부서을(를) 삭제했습니다.` : `'${name}' ${label}을(를) 삭제했습니다.`, 'success');
       render();
     } catch (err) {
@@ -14325,7 +14762,7 @@ function repCompareHtml(period, cur, prev, prevRange, compareLabel) {
   </section>`;
 }
 function repLegendHtml(items) {
-  return `<div class="rep-legend" data-testid="rep-legend">${items.map(it => `<span class="rep-legend-item"><i style="background:${it.color}"></i>${esc(it.label)}</span>`).join('')}</div>`;
+  return `<div class="rep-legend" data-testid="rep-legend">${items.map(it => `<span class="rep-legend-item${it.dash ? ' is-dash' : ''}${it.target ? ' is-target' : ''}"${it.testid ? ` data-testid="${escAttr(it.testid)}"` : ''}>${it.dash ? `<i class="dash" style="border-top-color:${it.color}"></i>` : `<i style="background:${it.color}"></i>`}${esc(it.label)}</span>`).join('')}</div>`;
 }
 function repNiceMax(v) {
   if (!(v > 0)) return 5;
@@ -14429,6 +14866,57 @@ function buildRepLineSvg(opts) {
       dots += `<g class="rep-svg-pt" data-series="${escAttr(s.key)}" data-index="${i}" data-value="${escAttr(String(v))}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="${s.color}" stroke-width="2.4"><title>${esc(`${s.name} · ${labels[i] || ''} · ${valTxt}`)}</title></circle></g>`;
     });
   });
+  /* v9s1: 주일·수요 목표선 (opts.targets { show, sunday, wednesday, grade }) — show=false면 목표선·라벨 없음 */
+  let repTargetLines = '', repTargetLabels = '';
+  const rtRaw = opts.targets && typeof opts.targets === 'object' ? opts.targets : null;
+  const rtSun = rtRaw && rtRaw.show !== false ? attTargetNum(rtRaw.sunday) : null;
+  const rtWed = rtRaw && rtRaw.show !== false ? attTargetNum(rtRaw.wednesday) : null;
+  if (rtSun !== null && rtWed !== null) {
+    const rtGrade = String(rtRaw.grade || '').trim();
+    const rtMerged = rtSun === rtWed;
+    const rtPrefix = rtGrade ? rtGrade + ' ' : '';
+    const mkTarget = (val, color, testid, cls) => {
+      const y = yOf(val).toFixed(1);
+      return `<line class="rep-target-line${cls ? ' ' + cls : ''}" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${color}" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.9" data-testid="${testid}" data-target="${val}"/>`;
+    };
+    repTargetLines = rtMerged ? mkTarget(rtSun, '#3b82f6', 'rep-target-sun', 'is-merged')
+      : mkTarget(rtSun, '#60a5fa', 'rep-target-sun', 'is-sun') + mkTarget(rtWed, '#2dd4bf', 'rep-target-wed', 'is-wed');
+    const rtFs = compact ? 9.4 : 10.2;
+    const entries = rtMerged
+      ? [{ val: rtSun, color: '#1d4ed8', testid: 'rep-target-sun-label', text: `${rtPrefix}목표 ${fmtGoalPct(rtSun)}` }]
+      : [
+          { val: rtSun, color: '#1d4ed8', testid: 'rep-target-sun-label', text: `${rtPrefix}주일 목표 ${fmtGoalPct(rtSun)}` },
+          { val: rtWed, color: '#0f766e', testid: 'rep-target-wed-label', text: `${rtPrefix}수요 목표 ${fmtGoalPct(rtWed)}` }
+        ];
+    const rtClose = !rtMerged && Math.abs(rtSun - rtWed) < 5;
+    const placed = [];
+    const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    const rtRightEdge = W - padR - 8; /* 끝점 데이터 점·말풍선과 겹치지 않게 plot 안쪽 오른쪽 정렬 */
+    entries.forEach((e, idx) => {
+      const y = yOf(e.val);
+      const tw = attEstTextW(e.text, rtFs);
+      const th = 11;
+      const yRows = rtClose && idx === 1 ? [y + 3, y - th - 3] : [y - th - 3, y + 3];
+      let ly = null, useLeft = false;
+      const rightX = Math.max(padL + 3, rtRightEdge - tw);
+      for (const yy of yRows) {
+        if (yy < 9 || yy + th > baseY - 1) continue;
+        const box = { x: rightX, y: yy, w: tw, h: th };
+        if (placed.some(p => hit(box, p))) continue;
+        ly = yy; placed.push(box); break;
+      }
+      if (ly === null) {
+        for (const yy of yRows) {
+          if (yy < 9 || yy + th > baseY - 1) continue;
+          const box = { x: padL + 4, y: yy, w: tw, h: th };
+          if (placed.some(p => hit(box, p))) continue;
+          ly = yy; useLeft = true; placed.push(box); break;
+        }
+      }
+      if (ly === null) { ly = Math.max(9, Math.min(baseY - th - 1, yRows[0])); placed.push({ x: rightX, y: ly, w: tw, h: th }); }
+      repTargetLabels += `<text x="${(useLeft ? padL + 4 : rtRightEdge).toFixed(1)}" y="${(ly + th - 2.2).toFixed(1)}" text-anchor="${useLeft ? 'start' : 'end'}" class="rep-target-label" fill="${e.color}" data-testid="${e.testid}" style="paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round">${esc(e.text)}</text>`;
+    });
+  }
   let endLayer = '';
   endLabels.forEach(e => {
     const cy = Math.max(8, e.cy);
@@ -14445,7 +14933,7 @@ function buildRepLineSvg(opts) {
     endLayer += `<rect class="rep-svg-pill" x="${px.toFixed(1)}" y="${(cy - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="${(ph / 2).toFixed(1)}" fill="${e.color}" data-series="${escAttr(e.key)}"/>`;
     endLayer += `<text x="${cx.toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" text-anchor="middle" class="rep-svg-last" fill="#ffffff" data-series="${escAttr(e.key)}" data-cy="${cy.toFixed(1)}">${esc(e.text)}</text>`;
   });
-  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${defs ? `<defs>${defs}</defs>` : ''}${grid}${xlab}${areas}${lines}${dots}${endLayer}</svg>`;
+  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${defs ? `<defs>${defs}</defs>` : ''}${grid}${repTargetLines}${xlab}${areas}${lines}${dots}${repTargetLabels}${endLayer}</svg>`;
 }
 /* 그룹 세로 막대그래프 (건수·항목 비교용, SVG 직접 구현 · 외부 CDN 없음)
    - 값 라벨은 세로 회전(겹침 방지) · 그룹이 많으면 가로 스크롤 컨테이너(.rep-chart-scroll)로 감싼다 */
@@ -14640,7 +15128,8 @@ function repDuesRefCardHtml(cache, anchorYmd) {
   </section>`;
 }
 function compactH(h) { return (typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640) ? 150 : h; }
-function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange) {
+function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange, targetGrade) {
+  const tg = getAttTarget(targetGrade);
   const tr = repTrendSeries(period, anchor, cache);
   const pts = tr.points;
   const labels = pts.map(p => p.label);
@@ -14673,8 +15162,19 @@ function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange) {
   }
   const attSvg = buildRepLineSvg({
     testid: 'rep-line-attendance', label: titleByPeriod[period][0], labels,
-    series: attSeries, yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, valueFmt: v => `${v.toFixed(1)}%`
+    series: attSeries, yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, valueFmt: v => `${v.toFixed(1)}%`,
+    targets: { show: tg.show, sunday: tg.sunday, wednesday: tg.wednesday, grade: tg.grade }
   });
+  const attLegendItems = attSeries.map(s => ({ label: s.name, color: s.color }));
+  if (tg.show) {
+    const tPre = tg.grade ? `${tg.grade} ` : '';
+    if (tg.sunday === tg.wednesday) {
+      attLegendItems.push({ label: `${tPre}목표 ${fmtGoalPct(tg.sunday)} (점선)`, color: '#60a5fa', dash: true, target: true, testid: 'rep-target-legend-sun' });
+    } else {
+      attLegendItems.push({ label: `${tPre}주일 목표 ${fmtGoalPct(tg.sunday)} (점선)`, color: '#60a5fa', dash: true, target: true, testid: 'rep-target-legend-sun' });
+      attLegendItems.push({ label: `${tPre}수요 목표 ${fmtGoalPct(tg.wednesday)} (점선)`, color: '#2dd4bf', dash: true, target: true, testid: 'rep-target-legend-wed' });
+    }
+  }
   const actBar = buildRepBarSvg({
     testid: 'rep-bar-activity', label: titleByPeriod[period][1], labels,
     series: actSeries, yMax: repNiceMax(maxAct), ticks: 4, tickFmt: v => `${Math.round(v)}`
@@ -14703,7 +15203,7 @@ function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange) {
   return `<section class="rep-card rep-chart-card" data-testid="rep-charts-section" data-period="${escAttr(period)}">
     <div class="rep-chart-block" data-testid="rep-chart-attendance">
       <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][0])}</h3><span class="rep-block-note">꺾은선 = 흐름·비율</span></header>
-      ${repLegendHtml(attSeries.map(s => ({ label: s.name, color: s.color })))}
+      ${repLegendHtml(attLegendItems)}
       ${attSvg}
       ${attTable}
     </div>
@@ -14835,8 +15335,17 @@ function repAllGradeAttHtml(gradeCtx, curAll) {
   return `<section class="rep-card rep-chart-card" data-testid="rep-all-grade-att-section">
     <header class="rep-block-head"><h3>${icon('trendUp', 16)} 학년별 주일 · 수요 예배 출석률 비교 <small>(본예배 ÷ 전체 기록)</small></h3><span class="rep-block-note" data-testid="rep-all-avg-note">점선 = 전체 평균 · 주일 ${avgSun === null ? '–' : fmtRate(avgSun)} · 수요 ${avgWed === null ? '–' : fmtRate(avgWed)}</span></header>
     ${repLegendHtml([{ label: '주일 출석률', color: '#2563eb' }, { label: '수요 출석률', color: '#0d9488' }, { label: '전체 평균 (점선)', color: '#334155' }])}
+    ${attTargetCustomChipsHtml(gradeCtx)}
     ${svg}
   </section>`;
+}
+/* 전체 학년 비교에서 학년별로 개별 설정된 목표가 있을 때만 보여 주는 칩 (show=false면 숨김) */
+function attTargetCustomChipsHtml(gradeCtx) {
+  const tAll = getAttTarget('');
+  if (!tAll.show) return '';
+  const custom = (gradeCtx || []).map(x => ({ g: x.g, t: getAttTarget(x.g) })).filter(x => x.t.custom);
+  if (!custom.length) return '';
+  return `<div class="rep-target-chips" data-testid="rep-all-grade-targets">${icon('target', 14)}<b>학년별 개별 목표</b>${custom.map(x => `<span class="rep-target-chip" data-testid="rep-all-grade-target-${escAttr(x.g)}"><b>${esc(x.g)}</b> 주일 ${fmtGoalPct(x.t.sunday)} · 수요 ${fmtGoalPct(x.t.wednesday)}</span>`).join('')}</div>`;
 }
 function repAllGradeDuesHtml(gradeCtx, period, prevRange, anchorMonth) {
   const labels = gradeCtx.map(x => x.g);
@@ -14889,11 +15398,19 @@ function repAllGradeActHtml(gradeCtx) {
 function repAllSummaryHtml(gradeCtx, curAll, missedCur, missedAll) {
   const rateCell = st => repRateOf(st) === null ? '–' : fmtRate(repRateOf(st));
   const duesCell = d => repDuesRateOf(d) === null ? '–' : fmtRate(d.rate);
+  const tAll = getAttTarget('');
+  const showTarget = tAll.show;
+  const targetCell = g => {
+    const t = getAttTarget(g);
+    if (!t.custom) return '–';
+    return `<b>${fmtGoalPct(t.sunday)} / ${fmtGoalPct(t.wednesday)}</b>`;
+  };
   const rows = gradeCtx.map(x => `<tr data-testid="rep-all-summary-row-${x.gi}">
       <th><button type="button" class="rep-grade-link" data-action="cal-rep-grade-jump" data-grade="${escAttr(x.g)}" data-testid="rep-all-grade-link-${x.gi}" title="${escAttr(x.g)} 학년 취합 보기로 이동">${esc(x.g)} <span aria-hidden="true">→</span></button></th>
       <td>${x.cur.count}명</td>
       <td>${rateCell(x.cur.sun)}</td>
       <td>${rateCell(x.cur.wed)}</td>
+      ${showTarget ? `<td data-testid="rep-all-summary-target-${x.gi}">${targetCell(x.g)}</td>` : ''}
       <td>${duesCell(x.cur.dues)}</td>
       <td>${x.cur.counts['말씀데이트']}건</td>
       <td>${x.cur.counts['심방']}건</td>
@@ -14903,10 +15420,10 @@ function repAllSummaryHtml(gradeCtx, curAll, missedCur, missedAll) {
   return `<section class="rep-card" data-testid="rep-all-summary">
     <header class="rep-block-head"><h3>${icon('students', 16)} 학년별 비교 요약표 <small>(학년을 누르면 학년 취합 보기로 이동)</small></h3><span class="rep-block-note">두 달 미만남 = 최근 두 달 말씀데이트·심방 0회</span></header>
     <div class="rep-table-wrap"><table class="rep-mini-table rep-summary-table" data-testid="rep-all-summary-table">
-      <thead><tr><th>학년</th><th>인원</th><th>주일</th><th>수요</th><th>회비 납부율</th><th>말씀데이트</th><th>심방</th><th>상담</th><th>두 달 미만남</th></tr></thead>
+      <thead><tr><th>학년</th><th>인원</th><th>주일</th><th>수요</th>${showTarget ? '<th>목표 (주일/수요)</th>' : ''}<th>회비 납부율</th><th>말씀데이트</th><th>심방</th><th>상담</th><th>두 달 미만남</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr class="rep-summary-total" data-testid="rep-all-summary-total">
-        <th>전체</th><td>${curAll.count}명</td><td>${rateCell(curAll.sun)}</td><td>${rateCell(curAll.wed)}</td><td>${duesCell(curAll.dues)}</td>
+        <th>전체</th><td>${curAll.count}명</td><td>${rateCell(curAll.sun)}</td><td>${rateCell(curAll.wed)}</td>${showTarget ? `<td data-testid="rep-all-summary-target-total">${fmtGoalPct(tAll.overall.sunday)} / ${fmtGoalPct(tAll.overall.wednesday)}</td>` : ''}<td>${duesCell(curAll.dues)}</td>
         <td>${curAll.counts['말씀데이트']}건</td><td>${curAll.counts['심방']}건</td><td>${curAll.counts['상담']}건</td><td>${missedCur}명</td>
       </tr></tfoot>
     </table></div>
@@ -15100,10 +15617,12 @@ function renderCalendarReportPanel() {
     heroSub += ` · 데이터 기간 ${yb.min} ~ ${yb.max} (${Number(yb.min.slice(5, 7))}~${Number(yb.max.slice(5, 7))}월 누적)`;
   }
   const compareLabel = viewMode === 'individual' && staffSel ? `${staffSel.name} 담당 ${reportStudents.length}명` : (viewMode === 'all' ? `전체 ${reportStudents.length}명` : `${gradeSel} ${reportStudents.length}명`);
+  /* v9s1: 보고서 목표선의 기준 학년 — 전체 학년 비교는 전체 기본값, 학년 취합·개별 교사는 그 학년 목표 */
+  const reportTargetGrade = viewMode === 'individual' && staffSel ? (staffSel.grade || '') : (viewMode === 'grade' ? gradeSel : '');
   if (period !== 'week' && viewMode !== 'none' && viewMode !== 'all' && reportStudents.length) {
     bodyHtml = `${repPeriodTilesHtml(cur, prev)}
       ${repCompareHtml(period, cur, prev, prevRange, compareLabel)}
-      ${repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange)}
+      ${repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange, reportTargetGrade)}
       ${repStackedSectionHtml(cache, cur, pdef.label)}`;
   } else if (period !== 'week' && viewMode !== 'all' && !reportStudents.length) {
     bodyHtml = `${bodyHtml}<p class="att-empty" data-testid="rep-empty-scope">담당 학생이 없어 기간 분석을 표시할 수 없습니다.</p>`;
@@ -15122,7 +15641,7 @@ function renderCalendarReportPanel() {
     text = repPeriodReportText(period, rangeLabel, pdef.prevLabel, cur, prev, cache);
   }
   const weeklyExtra = period === 'week' && viewMode !== 'all' && reportStudents.length ? `${repCompareHtml('week', cur, prev, prevRange, compareLabel)}
-      ${repChartsSectionHtml('week', anchor, cache, cur, prev, prevRange)}
+      ${repChartsSectionHtml('week', anchor, cache, cur, prev, prevRange, reportTargetGrade)}
       ${repStackedSectionHtml(cache, cur, '주간')}
       ${repDuesRefCardHtml(cache, anchor)}` : '';
   if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'all' ? 'all' : (viewMode === 'individual' ? 'teacher' : 'grade'), teacherOpts, staffSel ? staffSel.id : '');
@@ -15206,6 +15725,7 @@ function renderCalendarReportPanel() {
         <p data-testid="cal-rep-subtitle">${esc(heroSub)}</p>
       </div>
       <div class="cal-rep-actions">
+        ${canEditAttTarget(me) ? `<button type="button" class="cal-rep-act-btn att-target-open-btn" data-action="att-target-open" data-testid="att-target-open" aria-label="출석 목표 설정">${icon('target', 14)} 목표 설정</button>` : ''}
         <button type="button" class="cal-rep-act-btn is-primary" data-action="cal-rep-print" data-testid="cal-rep-print">${icon('calendar', 14)} 인쇄 / PDF</button>
         <button type="button" class="cal-rep-act-btn" data-action="cal-report-copy" data-testid="cal-rep-copy">${icon('copy', 14)} 텍스트 복사</button>
       </div>
@@ -17018,6 +17538,8 @@ document.addEventListener('click', (e) => {
       case 'ask-delete-student': askDeleteStudent(); break;
       case 'filter-reset': resetListFilters(); render(); break;
       case 'admin-tab': location.hash = `#/admin/${el.dataset.tab}`; break;
+      case 'att-target-reset': handleAttTargetsReset(); break;
+      case 'att-target-open': openAttTargetModal(); break;
       case 'org-rename-start': state.orgEditing = { type: el.dataset.type, name: el.dataset.name, grade: el.dataset.grade || '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
       case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old, el.dataset.grade || ''); break;
@@ -17228,6 +17750,7 @@ document.addEventListener('submit', (e) => {
   else if (form.dataset.form === 'culture-save') handleCultureSave(form);
   else if (form.dataset.form === 'culture-review') handleCultureReviewSave(form);
   else if (form.dataset.form === 'gate-password') handleGatePasswordChange(form);
+  else if (form.dataset.form === 'att-targets') handleAttTargetsSave(form);
 });
 
 document.addEventListener('input', (e) => {
@@ -17323,7 +17846,12 @@ function refreshPlacementDeptSelects() {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (!t) return;
-  if (t.id === 'home-dept-filter') { state.homeDept = t.value || ''; rerenderKeepScroll(); }
+  if (t.id === 'home-dept-filter') {
+    const v = t.value || '';
+    if (v.indexOf('grade:') === 0) { state.homeGrade = v.slice(6); state.homeDept = ''; }
+    else { state.homeGrade = ''; state.homeDept = v; }
+    rerenderKeepScroll();
+  }
   else if (t.id === 'home-trend-select') { state.homeTrendPeriod = ['8w', '12m', 'quarter'].includes(t.value) ? t.value : '8w'; rerenderKeepScroll(); }
   else if (t.id === 'filter-grade') {
     state.filters.grade = t.value;
@@ -17567,6 +18095,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else boot();
 
 /* 디버깅/검증용 (읽기 전용 노출) */
-window.__orgHr = { state, DemoStore, Api, compareGradeNames, compareDeptNames, sortGradesNatural, sortDeptsNatural };
+window.__orgHr = { state, DemoStore, Api, compareGradeNames, compareDeptNames, sortGradesNatural, sortDeptsNatural,
+  getAttTarget, loadAttTargets, normalizeAttTargets, applyAttTargetsForStaff, canEditAttTarget, canEditAttTargetGlobal, openAttTargetModal, persistAttTargets };
 
 })();

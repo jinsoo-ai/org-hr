@@ -684,6 +684,7 @@ function doPost(e) {
       case 'ping': result = { ok: true, service: 'org-hr-api', version: '1.0.0' }; break;
       case 'verifyGatePassword': result = apiVerifyGatePassword_(body); break;
       case 'updateGatePassword': result = apiUpdateGatePassword_(body); break;
+      case 'saveAttTargets': result = apiSaveAttTargets_(body); break;
       case 'login': result = apiLogin_(body); break;
       case 'getData': result = apiGetData_(body); break;
       case 'saveStudent': result = apiSaveStudent_(body); break;
@@ -1140,6 +1141,102 @@ function readConfig_() {
   if (!grades.length) departments = sortDeptsNatural_(legacyDepartments.slice());
   __ROLE_DEFS_CACHE = roleDefs;
   return { grades: grades, departments: departments, grade_departments: gradeDepartments, clubs: clubs, role_defs: roleDefs };
+}
+
+/* ---------- v9s1: 출석 목표 (config_org의 type='att_targets' 행에 JSON 저장 — 기존 열 스키마 그대로 호환) ----------
+ * 권한: 과장(3)·총무·서무·부장 = 전체+show+전 학년 / 학년 주교사(4) = 본인 담당 학년만 / 교사 = 불가 */
+var ATT_TARGET_DEFAULTS_ = { show: true, sunday: 80, wednesday: 65 };
+function attTargetNum_(v) {
+  if (v === null || v === undefined) return null;
+  var s = String(v).trim();
+  if (!s) return null;
+  var n = Number(s);
+  if (!isFinite(n) || n < 1 || n > 100) return null;
+  return Math.round(n);
+}
+function normalizeAttTargets_(raw) {
+  var out = { show: true, sunday: ATT_TARGET_DEFAULTS_.sunday, wednesday: ATT_TARGET_DEFAULTS_.wednesday, byGrade: {} };
+  if (!raw || typeof raw !== 'object') return out;
+  out.show = raw.show !== false;
+  var s = attTargetNum_(raw.sunday); if (s !== null) out.sunday = s;
+  var w = attTargetNum_(raw.wednesday); if (w !== null) out.wednesday = w;
+  var bg = raw.byGrade && typeof raw.byGrade === 'object' && !(raw.byGrade instanceof Array) ? raw.byGrade : {};
+  Object.keys(bg).forEach(function (g) {
+    var key = String(g || '').trim();
+    var e = bg[g];
+    if (!key || !e || typeof e !== 'object') return;
+    var gs = attTargetNum_(e.sunday), gw = attTargetNum_(e.wednesday);
+    if (gs === null && gw === null) return;
+    out.byGrade[key] = { sunday: gs, wednesday: gw };
+  });
+  return out;
+}
+function readAttTargets_() {
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  var raw = '';
+  (t.rows || []).forEach(function (r) { if (String(r.type || '').trim().toLowerCase() === 'att_targets') raw = String(r.name || '').trim(); });
+  if (!raw) return normalizeAttTargets_(null);
+  try { return normalizeAttTargets_(JSON.parse(raw)); } catch (e) { return normalizeAttTargets_(null); }
+}
+function writeAttTargets_(raw) {
+  var norm = normalizeAttTargets_(raw);
+  var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  var old = (t.rows || []).filter(function (r) { return String(r.type || '').trim().toLowerCase() === 'att_targets'; });
+  old.sort(function (a, b) { return b._row - a._row; }).forEach(function (r) { t.sheet.deleteRow(r._row); });
+  appendRowObject_(SHEET_CONFIG, CONFIG_HEADERS, { type: 'att_targets', name: JSON.stringify(norm), sort: 0, grade: '' });
+  return norm;
+}
+function attTargetGradeEntry_(raw, g) {
+  var bg = raw && raw.byGrade && typeof raw.byGrade === 'object' ? raw.byGrade : {};
+  var e = Object.prototype.hasOwnProperty.call(bg, g) ? bg[g] : null;
+  if (!e || typeof e !== 'object') return null;
+  var s = attTargetNum_(e.sunday), w = attTargetNum_(e.wednesday);
+  if (s === null && w === null) return null;
+  return { sunday: s, wednesday: w };
+}
+function sameAttTargetEntry_(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.sunday === b.sunday && a.wednesday === b.wednesday;
+}
+function attTargetGlobalFor_(staff) {
+  if (!staff) return false;
+  var defs = getRoleDefs_();
+  return isAdminRole_(staff.role, defs) || Number(roleTier_(staff.role, defs)) <= 3;
+}
+function attTargetEditableFor_(staff) {
+  if (!staff) return false;
+  if (attTargetGlobalFor_(staff)) return true;
+  var defs = getRoleDefs_();
+  return Number(roleTier_(staff.role, defs)) === 4 && !!String(staff.grade || '').trim();
+}
+function applyAttTargetsForStaff_(staff, incoming) {
+  if (!attTargetEditableFor_(staff)) fail_('forbidden', '출석 목표를 수정할 권한이 없습니다.');
+  var base = readAttTargets_();
+  var inc = incoming && typeof incoming === 'object' ? incoming : {};
+  if (attTargetGlobalFor_(staff)) return normalizeAttTargets_(inc);
+  if (inc.show !== undefined && (inc.show !== false) !== (base.show !== false)) fail_('forbidden', '목표선 표시 설정은 과장 이상만 변경할 수 있습니다.');
+  if (inc.sunday !== undefined && attTargetNum_(inc.sunday) !== base.sunday) fail_('forbidden', '전체 기본 목표는 과장 이상만 변경할 수 있습니다.');
+  if (inc.wednesday !== undefined && attTargetNum_(inc.wednesday) !== base.wednesday) fail_('forbidden', '전체 기본 목표는 과장 이상만 변경할 수 있습니다.');
+  var myGrade = String(staff.grade || '').trim();
+  if (!myGrade) fail_('forbidden', '담당 학년이 없어 학년 목표를 수정할 수 없습니다.');
+  var incBg = inc.byGrade && typeof inc.byGrade === 'object' && !(inc.byGrade instanceof Array) ? inc.byGrade : {};
+  Object.keys(incBg).forEach(function (g) {
+    if (g === myGrade) return;
+    if (!sameAttTargetEntry_(attTargetGradeEntry_(inc, g), attTargetGradeEntry_(base, g))) fail_('forbidden', '다른 학년의 목표는 수정할 수 없습니다.');
+  });
+  var next = normalizeAttTargets_(base);
+  if (Object.prototype.hasOwnProperty.call(incBg, myGrade)) {
+    var mine = attTargetGradeEntry_(inc, myGrade);
+    if (mine) next.byGrade[myGrade] = mine; else delete next.byGrade[myGrade];
+  }
+  return normalizeAttTargets_(next);
+}
+function apiSaveAttTargets_(body) {
+  var me = verifyToken_(body.token);
+  var next = applyAttTargetsForStaff_(me, body.targets || body);
+  writeAttTargets_(next);
+  return buildData_(me, body.token);
 }
 
 /* 학년별 부서 목록 조회 (fallback: 전체 부서 목록) */
@@ -1841,7 +1938,8 @@ function buildData_(me, token) {
     stageChecks: visibleStageChecks_(me),
     rooms: readRooms_().map(publicRoom_),
     roomBookings: readRoomBookings_().map(publicRoomBooking_),
-    cultureRequests: readCultureRequests_().map(publicCulture_)
+    cultureRequests: readCultureRequests_().map(publicCulture_),
+    attTargets: readAttTargets_()
   };
   /* 예약된 조직 배치 목록은 서무에게만 포함 */
   if (isAdmin_(me)) out.scheduledPlacements = readScheduledPlacements_();
@@ -2144,6 +2242,15 @@ function apiOrgConfigGrade_(op, name, newName, config) {
       }
     }
     cascadeRename_('grade', name, newName);
+    /* 학년 이름이 바뀌면 출석 목표의 학년별 키도 새 이름으로 따라간다 */
+    try {
+      var atR = readAttTargets_();
+      if (atR && atR.byGrade && atR.byGrade[name]) {
+        if (!atR.byGrade[newName]) atR.byGrade[newName] = atR.byGrade[name];
+        delete atR.byGrade[name];
+        writeAttTargets_(atR);
+      }
+    } catch (eAt) {}
   } else if (op === 'delete') {
     if (list.indexOf(name) < 0) fail_('not_found', "'" + name + "' " + label + '을(를) 찾을 수 없습니다.');
     var stCount = 0, sfCount = 0;
@@ -2160,6 +2267,10 @@ function apiOrgConfigGrade_(op, name, newName, config) {
       else if (ty === 'grade_dept' && String(rr.grade || '').trim() === name) delRows.push(rr._row);
     });
     delRows.sort(function (a, b) { return b - a; }).forEach(function (rowNum) { td.sheet.deleteRow(rowNum); });
+    try {
+      var atD = readAttTargets_();
+      if (atD && atD.byGrade && atD.byGrade[name]) { delete atD.byGrade[name]; writeAttTargets_(atD); }
+    } catch (eAt2) {}
   } else {
     fail_('bad_request', '지원하지 않는 op입니다: ' + op);
   }
