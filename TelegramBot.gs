@@ -9,6 +9,11 @@
  *    students / staff 시트와 대조한 뒤 teacher_calendar 시트에
  *    `type=말씀데이트 · status=완료` 일정 + word_date_report(JSON) 로 기록합니다.
  *  · `🔸소속: 중1-1` · `고2B-3부` 같은 줄임 표기도 학년/부서로 자동 분리합니다.
+ *  · 사진·문서 캡션(msg.caption)으로 올라온 양식도 텍스트와 똑같이 읽습니다.
+ *  · 글자 수 제한으로 양식이 2개 이상 쪼개져 올라오면(같은 방·같은 보낸 사람,
+ *    헤더 없는 `4.`~`8.` 뒷부분 섹션) 하나로 합쳐 1건만 기록·답장합니다.
+ *    같은 수집(1분) 배치 안이면 3분 이내 합치고, 다음 배치로 넘어갔으면 5분 이내
+ *    `TELEGRAM_LAST_WD_CTX` 에 남긴 최근 기록 행에 뒷부분을 이어 붙입니다.
  *  · 토큰은 코드에 쓰지 않습니다. [프로젝트 설정 → 스크립트 속성]에만 저장하세요.
  *
  *  스크립트 속성 (Script Properties)
@@ -16,6 +21,7 @@
  *    TELEGRAM_ALLOWED_CHAT_IDS (필수) 허용 방 ID 목록, 쉼표 구분. 비어 있으면 아무것도 수집하지 않음
  *    TELEGRAM_LAST_UPDATE_ID   (자동) 마지막으로 처리한 update_id — 중복 기록 방지
  *    TELEGRAM_BOT_USERNAME     (선택) 기본 worddatework_bot — 멘션(@worddatework_bot) 제거용
+ *    TELEGRAM_LAST_WD_CTX      (자동) 방금 기록한 말씀데이트 rowId·보낸사람·시각 (5분 TTL, 뒷부분 병합용)
  *
  *  처음 설정은 같은 폴더의 TELEGRAM_SETUP.md 를 그대로 따라 하세요.
  *
@@ -55,6 +61,12 @@ var TG_MAX_ACTIVITY = 1000;   /* Code.gs activity 최대 길이 */
 var TG_MAX_MEMO = 300;        /* Code.gs memo 최대 길이 */
 var TG_MSG_LIMIT = 4000;      /* 텔레그램 메시지 최대 길이(4096) 안전값 */
 var TG_KST_OFFSET_SEC = 9 * 3600;
+var TG_PROP_WD_CTX = 'TELEGRAM_LAST_WD_CTX'; /* 최근 기록 문맥(뒷부분 병합용, JSON 배열) */
+var TG_WD_MERGE_WINDOW = 180; /* 같은 배치 안 연속 뒷부분 병합 허용 간격(초) */
+var TG_WD_CTX_TTL = 300;      /* 다음 배치로 넘어간 뒷부분 병합 유효 시간(초) */
+var TG_WD_CTX_KEEP = 2;       /* 방별 최근 보관 건수 */
+/* '4. 학습목표 달성여부' · '5. 이해도' · '6. 반응' · '7. 다음 만남일' · '8. 특이사항' 같은 뒷부분 섹션 머리글 */
+var TG_WD_CONT_HEAD_RE_ = /^(?:학습\s*목표\s*달성\s*여부|달성\s*여부|이해도|반응|다음\s*만남일|다음\s*만남|특이\s*사항)(?:\s*[\(（:：]|\s*$)/;
 
 /* 긴 양식(🪴말씀데이트🪴) 헤더 줄 — 허용 수정어 */
 var TG_WD_HEADER_RE_ = /^말씀\s*데이트(?:\s*(보고서|기록서|기록지|기록|리포트|작성|양식))?$/;
@@ -377,7 +389,7 @@ function findTelegramChatIds() {
       var who = tgSenderInfo_(frm).display || '알 수 없음';
       if (frm.username) who += ' (@' + frm.username + ')';
       lines.push('   보낸 사람: ' + who);
-      var prev = String(c.msg.text || '').replace(/\s+/g, ' ');
+      var prev = String(c.msg.text || c.msg.caption || '').replace(/\s+/g, ' ');
       if (prev.length > 40) prev = prev.slice(0, 40) + '…';
       lines.push('   최근 메시지: ' + (prev || '(텍스트 없음)') + ' · ' + tgYmdKst_(c.date) + ' ' + tgHmKst_(c.date) + ' KST');
     }
@@ -561,17 +573,25 @@ function pollTelegramUpdates() {
     var envCache = null;
     var getEnv = function () { if (!envCache) envCache = tgLoadEnv_(); return envCache; };
 
-    var maxId = last, recorded = 0, duplicates = 0, replies = 0, blocked = 0, ignored = 0, errors = 0;
+    var maxId = last, recorded = 0, duplicates = 0, replies = 0, blocked = 0, ignored = 0, errors = 0, merged = 0, continued = 0;
+    /* 같은 배치 안에서 말씀데이트 양식 직후에 이어진 뒷부분 메시지를 찾아 하나로 합칠 계획 */
+    var plan = tgPlanBatchMerges_(updates, allowed, botUsername);
     for (var i = 0; i < updates.length; i++) {
       var up = updates[i] || {};
       var uid = (up.update_id !== undefined && up.update_id !== null) ? Number(up.update_id) : NaN;
       try {
-        var r = tgHandleUpdate_(up, allowed, botUsername, getEnv);
-        if (r && r.kind === 'worddate' && r.code === 'recorded') recorded++;
-        else if (r && r.kind === 'worddate' && r.code === 'duplicate') duplicates++;
-        else if (r && (r.kind === 'ping' || r.kind === 'form' || r.kind === 'help')) replies++;
-        else if (r && r.kind === 'blocked') blocked++;
-        else ignored++;
+        if (plan.skip[i]) {
+          merged++;
+        } else {
+          if (plan.mergedText[i] !== undefined && up.message) up = tgUpdateWithText_(up, plan.mergedText[i]);
+          var r = tgHandleUpdate_(up, allowed, botUsername, getEnv);
+          if (r && r.kind === 'worddate' && r.code === 'recorded') recorded++;
+          else if (r && r.kind === 'worddate' && r.code === 'duplicate') duplicates++;
+          else if (r && r.kind === 'worddate' && (r.code === 'continued' || r.code === 'continued_unmatched')) continued++;
+          else if (r && (r.kind === 'ping' || r.kind === 'form' || r.kind === 'help')) replies++;
+          else if (r && r.kind === 'blocked') blocked++;
+          else ignored++;
+        }
       } catch (e) {
         errors++;
         Logger.log('⚠️ 업데이트 처리 오류: ' + tgScrub_(e && e.message ? e.message : e, token));
@@ -582,12 +602,12 @@ function pollTelegramUpdates() {
     if (maxId > last) props.setProperty(TG_PROP_LAST_UPDATE, String(maxId));
     if (updates.length) {
       Logger.log('📥 텔레그램 수집: 받은 업데이트 ' + updates.length + '건 · 기록 ' + recorded + '건 · 중복 건너뜀 ' + duplicates
-        + '건 · 답장 ' + replies + '건 · 무시 ' + ignored + '건 · 차단 방 ' + blocked + '건 · 오류 ' + errors
-        + '건 (last update_id ' + maxId + ')');
+        + '건 · 이어붙임 ' + continued + '건 · 합친 뒷부분 ' + merged + '건 · 답장 ' + replies + '건 · 무시 ' + ignored
+        + '건 · 차단 방 ' + blocked + '건 · 오류 ' + errors + '건 (last update_id ' + maxId + ')');
     }
     return {
       ok: true, fetched: updates.length, recorded: recorded, duplicates: duplicates, replies: replies,
-      ignored: ignored, blocked: blocked, errors: errors, lastUpdateId: maxId
+      ignored: ignored, blocked: blocked, errors: errors, merged: merged, continued: continued, lastUpdateId: maxId
     };
   } finally {
     try { if (lock && typeof lock.releaseLock === 'function') lock.releaseLock(); } catch (e2) {}
@@ -604,6 +624,105 @@ function tgLoadEnv_() {
   return { students: students, staff: staff, grades: grades };
 }
 
+/** 텔레그램 메시지 본문 — 사진·문서 캡션(msg.caption)도 텍스트처럼 읽는다 */
+function tgMessageText_(msg) {
+  if (!msg) return '';
+  if (typeof msg.text === 'string' && msg.text) return msg.text;
+  if (typeof msg.caption === 'string' && msg.caption) return msg.caption;
+  return '';
+}
+
+/* 보낸 사람 id (없으면 '') */
+function tgFromId_(from) {
+  var f = from || {};
+  return (f.id !== undefined && f.id !== null && String(f.id) !== '') ? String(f.id) : '';
+}
+
+/* 같은 사람 판별 키 — from.id 가 있으면 id, 없으면 표시 이름 */
+function tgFromKey_(from) {
+  var id = tgFromId_(from);
+  return id ? ('id:' + id) : ('nm:' + (tgSenderInfo_(from).display || ''));
+}
+
+/**
+ * 헤더·명령어 없이 이어 올라온 메시지가 말씀데이트 양식의 '뒷부분'인지 판별.
+ *  · '4.'~'8.' 번호 섹션(학습목표 달성여부·이해도·반응·다음 만남일·특이사항)으로 시작
+ *  · 또는 번호 없이 같은 섹션 이름(+ ':'·'(' 또는 줄 끝)으로 시작
+ *  · '확인해보겠습니다' · '오늘 수고하셨어요' 같은 일반 잡담은 절대 true 가 되지 않는다.
+ */
+function tgLooksLikeWordDateContinuation_(raw) {
+  var text = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').trim();
+  if (!text) return false;
+  var lines = text.split('\n');
+  var first = '';
+  for (var i = 0; i < lines.length; i++) { if (String(lines[i]).trim()) { first = String(lines[i]).trim(); break; } }
+  if (!first) return false;
+  if (tgWordDateHeaderMatch_(first) !== null) return false;   /* 새 양식 헤더 */
+  if (/^[/@]/.test(first)) return false;                        /* 명령어·멘션 */
+  first = first.replace(/^>\s?/, '').replace(/^[\-–—•·]\s+/, '').trim();
+  var nm = /^(\d{1,2})\s*[.)．]\s*(.+)$/.exec(first);
+  if (nm) {
+    var n = Number(nm[1]);
+    if (!(n >= 4 && n <= 8)) return false;
+    return TG_WD_CONT_HEAD_RE_.test(String(nm[2]).trim());
+  }
+  return TG_WD_CONT_HEAD_RE_.test(first);
+}
+
+/**
+ * 같은 poll 배치 안에서 말씀데이트 메시지(헤더·명령어로 시작하는 긴 양식) 직후에
+ * 같은 방·같은 보낸 사람이 3분(180초) 이내 보낸 '뒷부분' 메시지를 찾아 하나로 합칠 계획.
+ *  → { skip: { updateIndex: true }, mergedText: { updateIndex: '앞+뒷 합친 텍스트' }, mergedCount }
+ *  · 일반 잡담·다른 사람·180초 지난 메시지는 절대 합치지 않는다.
+ *  · edited_message 는 합치지 않는다.
+ */
+function tgPlanBatchMerges_(updates, allowed, botUsername) {
+  var plan = { skip: {}, mergedText: {}, mergedCount: 0 };
+  var anchors = {};   /* chatId|fromKey → { text, date, index } */
+  var list = updates || [];
+  for (var i = 0; i < list.length; i++) {
+    var up = list[i] || {};
+    var msg = up.message;   /* 수정본(edited_message)은 합치지 않는다 */
+    if (!msg) continue;
+    var chat = msg.chat || {};
+    var chatId = (chat.id !== undefined && chat.id !== null) ? String(chat.id) : '';
+    if (!chatId || (allowed || []).indexOf(chatId) < 0) continue;
+    if (msg.from && msg.from.is_bot) continue;
+    var text = tgMessageText_(msg);
+    if (!text) continue;
+    var det = tgDetectCommand_(text, botUsername);
+    var key = chatId + '|' + tgFromKey_(msg.from);
+    var dt = Number(msg.date || 0);
+    if (det.kind === 'worddate') {
+      if (!det.headerOnly && (det.header === true || tgLooksLikeLongWordDate_(det.body))) {
+        anchors[key] = { text: text, date: dt, index: i };
+      }
+      continue;
+    }
+    if (det.kind) continue;                        /* /ping · /양식 같은 다른 명령은 합치지 않음 */
+    var a = anchors[key];
+    if (!a) continue;
+    if (!tgLooksLikeWordDateContinuation_(text)) continue;
+    var gap = dt - a.date;
+    if (!(gap >= 0 && gap <= TG_WD_MERGE_WINDOW)) continue;
+    a.text = a.text + '\n' + text;
+    a.date = dt;
+    plan.mergedText[a.index] = a.text;
+    plan.skip[i] = true;
+    plan.mergedCount++;
+  }
+  return plan;
+}
+
+/** update 의 message 사본에 합친 본문을 넣어 돌려준다 (원본 update 는 그대로) */
+function tgUpdateWithText_(up, text) {
+  var m = (up && up.message) || {};
+  var copy = {};
+  for (var k in m) { if (Object.prototype.hasOwnProperty.call(m, k)) copy[k] = m[k]; }
+  copy.text = text;
+  return { update_id: up.update_id, message: copy };
+}
+
 /** 텔레그램 update 한 건 처리. 결과 요약 객체를 돌려준다. */
 function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
   var msg = update && (update.message || update.edited_message);
@@ -612,12 +731,22 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
   var chatId = (chat.id !== undefined && chat.id !== null) ? String(chat.id) : '';
   if (!chatId || allowed.indexOf(chatId) < 0) return { kind: 'blocked' };
   if (msg.from && msg.from.is_bot) return { kind: 'bot' };
-  var text = typeof msg.text === 'string' ? msg.text : '';
+  var text = tgMessageText_(msg);
   if (!text) return { kind: 'nontext' };
 
   var isEdited = !!(update.edited_message && !update.message);
+  var msgUnix = (typeof msg.date === 'number' ? msg.date : Math.floor(Date.now() / 1000));
+  var sender = tgSenderInfo_(msg.from);
   var det = tgDetectCommand_(text, botUsername);
   var fromBotReply = false;
+  /* 1) 명령어·헤더 없는 메시지가 앞서 기록한 말씀데이트의 '이어진 뒷부분'이면 그 행에 이어 붙인다 */
+  if (!det.kind && !isEdited && tgLooksLikeWordDateContinuation_(text)) {
+    var cont = tgHandleWordDateContinuation_(text, {
+      chatId: chatId, from: msg.from, senderName: sender.display,
+      messageId: msg.message_id, messageUnix: msgUnix, getEnv: getEnv
+    });
+    if (cont) return cont;
+  }
   /* 봇의 확인 메시지에 답장한 경우 — 명령어 없이도 말씀데이트 본문으로 처리 (학생이 없으면 조용히 무시) */
   if (!det.kind && msg.reply_to_message && msg.reply_to_message.from && msg.reply_to_message.from.is_bot
       && String(msg.reply_to_message.from.username || '').toLowerCase() === botUsername) {
@@ -641,16 +770,21 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
   if (det.headerOnly) { tgSendMessage_(chatId, tgFormText_(), replyTo); return { kind: 'form' }; }
 
   var env = getEnv();
-  var sender = tgSenderInfo_(msg.from);
   var out = tgProcessWordDate_(det.body, {
     students: env.students, staff: env.staff, grades: env.grades,
     chatId: chatId, messageId: msg.message_id,
-    messageUnix: (typeof msg.date === 'number' ? msg.date : Math.floor(Date.now() / 1000)),
+    messageUnix: msgUnix,
     senderName: sender.display, senderNames: sender.candidates
   });
   if (!out.ok) {
     if (fromBotReply && out.code === 'missing_student') return { kind: 'ignored' };
     if (out.reply) tgSendMessage_(chatId, out.reply, replyTo);
+    /* 뒷부분이 다음 수집 배치에 와도 1번만 안내할 수 있게 '미기록' 사실만 잠깐 남긴다 (5분 TTL) */
+    tgRememberWdCtx_({
+      chatId: chatId, fromId: tgFromId_(msg.from), fromName: sender.display,
+      rowId: '', unmatched: true, notified: false, msgId: msg.message_id, date: msgUnix,
+      studentName: out.name || '', textLen: String(det.body || '').length, hadAllSections: false
+    });
     return { kind: 'worddate', ok: false, code: out.code };
   }
   var saved = tgSaveWordDate_(out.record);
@@ -659,6 +793,16 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
     return { kind: 'worddate', ok: false, code: 'save_failed' };
   }
   if (saved.duplicate) return { kind: 'worddate', ok: true, code: 'duplicate' };
+  /* 다음 수집 배치에 도착한 '이어진 뒷부분'을 같은 행에 붙일 수 있게 최근 기록을 잠깐 남긴다 (5분 TTL) */
+  var repCtx = out.record.report || {};
+  tgRememberWdCtx_({
+    chatId: chatId, fromId: tgFromId_(msg.from), fromName: sender.display,
+    rowId: saved.id, unmatched: false, msgId: msg.message_id, date: msgUnix,
+    studentName: out.record.studentName || '',
+    textLen: String(det.body || '').length,
+    hadAllSections: !!(repCtx.reaction && repCtx.understanding && repCtx.next_date && repCtx.notes),
+    updatedCount: 0
+  });
   tgSendMessage_(chatId, tgBuildSuccessReply_(out.record, saved.round), replyTo);
   return { kind: 'worddate', ok: true, code: 'recorded', id: saved.id, round: saved.round };
 }
@@ -1040,6 +1184,8 @@ function tgParseWordDateLong_(raw, grades) {
   for (var i = 0; i < lines.length; i++) {
     var t = String(lines[i] || '').trim();
     if (!t) continue;
+    /* 텔레그램 인용(blockquote)으로 붙은 줄의 '> ' 표시는 벗긴다 */
+    if (t.charAt(0) === '>') { t = t.replace(/^>\s?/, '').trim(); if (!t) continue; }
     /* 안내 문구(※ …)나 구분선을 만나면 지금 블록을 끝낸다 */
     if (/^(?:※|▶\s*안내|안\s*내\s*[:：]|—{2,}|-{3,}|={3,}|_{3,})/.test(t)) { state = ''; continue; }
     /* 🪴말씀데이트🪴 헤더 줄은 건너뛴다 */
@@ -1092,12 +1238,12 @@ function tgParseWordDateLong_(raw, grades) {
       if (ti) L.titles.push(ti);
     }
     else if (state === 'goals') {
-      var gv = tgStripBullet_(t);
+      var gv = tgStripNumberPrefix_(tgStripBullet_(t));
       if (gv && !/^없음$/.test(gv) && !/^[-–—]$/.test(gv)) L.goalTexts.push(gv);
     }
     else if (state === 'content') { cLines.push(t); }
     else if (state === 'achievements') {
-      var am = tgSplitTrailingMark_(tgStripBullet_(t));
+      var am = tgSplitTrailingMark_(tgStripNumberPrefix_(tgStripBullet_(t)));
       if (am.text && !/^없음$/.test(am.text) && !/^[-–—]$/.test(am.text)) L.achievementItems.push({ text: am.text, checked: am.done === true });
     }
     else if (state === 'reaction') { rLines.push(tgStripBullet_(t)); }
@@ -1109,6 +1255,15 @@ function tgParseWordDateLong_(raw, grades) {
   L.reaction = rLines.filter(function (x) { return x !== ''; }).join('\n').trim();
   L.notes = nLines.filter(function (x) { return x !== ''; }).join('\n').trim();
   L.nextDateRaw = nextLines.length ? String(nextLines[0] || '').trim() : '';
+  /* 1. 제목 줄에 적힌 회차('- 1회차: 학생 신앙 상태 파악')는 만남일의 '(N회차)' 가 없을 때 회차로 자동 추출 */
+  if (!L.round && L.titles && L.titles.length) {
+    var maxTitleRound = 0;
+    for (var tr = 0; tr < L.titles.length; tr++) {
+      var trn = Number(L.titles[tr].round) || 0;
+      if (trn > maxTitleRound) maxTitleRound = trn;
+    }
+    if (maxTitleRound >= 1) L.round = maxTitleRound;
+  }
   return L;
 }
 
@@ -1227,6 +1382,8 @@ function tgParseDate_(raw, messageUnix) {
   var s = String(raw === null || raw === undefined ? '' : raw).trim();
   if (!s) return tgYmdKst_(messageUnix);
   s = s.replace(/\s+/g, '');
+  /* '2026.12.20(일)' · '2026.12.28 (월)' 처럼 끝에 붙은 요일 괄호는 떼고 읽는다 */
+  s = s.replace(/[\(（](?:일|월|화|수|목|금|토)(?:요일)?[\)）]$/, '');
   if (s === '오늘') return tgYmdKst_(messageUnix);
   if (s === '어제') return tgYmdKst_(Number(messageUnix) - 86400);
   var m = /^(\d{4})[-.\/년](\d{1,2})[-.\/월](\d{1,2})일?$/.exec(s);
@@ -1531,7 +1688,7 @@ function tgProcessWordDate_(body, env) {
   var studentName = String(fields.student || '').trim();
   if (!studentName) {
     return {
-      ok: false, code: 'missing_student',
+      ok: false, code: 'missing_student', name: studentName,
       reply: '❓ 누구와의 말씀데이트인지 알 수 없어요. 학년·부서·학생 이름을 함께 적어 주세요.\n'
         + '예) /wd 중1 1부 김하은 | 요한복음 3장 나눔\n양식은 /양식 으로 볼 수 있어요.'
     };
@@ -1541,7 +1698,7 @@ function tgProcessWordDate_(body, env) {
   var dateInput = dateParts.datePart || fields.dateRaw;
   var dateStr = tgParseDate_(dateInput, env.messageUnix);
   if (!dateStr) {
-    return { ok: false, code: 'bad_date', reply: "❓ 날짜 '" + String(fields.dateRaw) + "'를 읽을 수 없어요. 2026-12-29 형식으로 적어 주세요." };
+    return { ok: false, code: 'bad_date', name: studentName, reply: "❓ 날짜 '" + String(fields.dateRaw) + "'를 읽을 수 없어요. 2026-12-29 형식으로 적어 주세요." };
   }
   var explicitRound = Number(fields.round || dateParts.round || 0) || 0;
 
@@ -1553,27 +1710,27 @@ function tgProcessWordDate_(body, env) {
   if (matches.length > 1) {
     if (g && d) {
       return {
-        ok: false, code: 'ambiguous_exact',
+        ok: false, code: 'ambiguous_exact', name: studentName,
         reply: "❗ " + g + ' ' + d + " '" + studentName + "' 학생이 " + matches.length + '명(동명이인)이라 자동 기록을 멈췄어요.\n'
           + '서무에게 students 시트의 중복 학생 정보를 확인해 달라고 알려 주세요.'
       };
     }
-    return { ok: false, code: 'ambiguous_name', reply: tgAmbiguousNameReply_(scopeText, studentName, matches) };
+    return { ok: false, code: 'ambiguous_name', name: studentName, reply: tgAmbiguousNameReply_(scopeText, studentName, matches) };
   }
   if (!matches.length) {
     var byName = (students || []).filter(function (s) { return s && String(s.name || '').trim() === studentName; });
     if (byName.length >= 2) {
-      return { ok: false, code: 'ambiguous_name', reply: tgAmbiguousNameReply_(scopeText, studentName, byName) };
+      return { ok: false, code: 'ambiguous_name', name: studentName, reply: tgAmbiguousNameReply_(scopeText, studentName, byName) };
     }
     if (byName.length === 1) {
       return {
-        ok: false, code: 'not_found',
+        ok: false, code: 'not_found', name: studentName,
         reply: "❓ " + (scopeText || '해당 범위') + "에서 '" + studentName + "' 학생을 찾지 못했어요.\n"
           + '같은 이름은 ' + byName[0].grade + ' ' + byName[0].department + '에 있어요. 학년·부서를 확인해 주세요.'
       };
     }
     return {
-      ok: false, code: 'not_found',
+      ok: false, code: 'not_found', name: studentName,
       reply: "❓ " + (scopeText || '해당 범위') + "에서 '" + studentName + "' 학생을 찾지 못했어요.\n"
         + '학생 이름·학년·부서를 students 시트와 똑같이 적었는지 확인해 주세요.'
     };
@@ -1589,7 +1746,7 @@ function tgProcessWordDate_(body, env) {
   }
   if (!content || /^[.…·\s]+$/.test(content)) {
     return {
-      ok: false, code: 'missing_content',
+      ok: false, code: 'missing_content', name: studentName,
       reply: "❓ 나눈 내용이 비어 있어요. '3. 내용(간단히)' 또는 '내용: ...' / '|' 뒤에 나눈 말씀·이야기를 적어 주세요.\n"
         + '예) /wd ' + st.grade + '-' + String(st.department || '').replace(/부$/, '') + ' ' + st.name + ' | 요한복음 3장 나눔'
     };
@@ -1722,6 +1879,295 @@ function tgSaveWordDate_(record) {
   }
 }
 
+/* =========================================================
+ *  6-1. 다음 배치로 넘어간 '이어진 뒷부분' 병합 (TELEGRAM_LAST_WD_CTX)
+ * ========================================================= */
+/** 스크립트 속성 TELEGRAM_LAST_WD_CTX (JSON 배열) 읽기 — 깨진 값이면 빈 배열 */
+function tgReadWdCtx_() {
+  var raw = '';
+  try { raw = tgProps_().getProperty(TG_PROP_WD_CTX) || ''; } catch (e) {}
+  var arr = [];
+  if (raw) { try { arr = JSON.parse(raw); } catch (e2) { arr = []; } }
+  if (!Array.isArray(arr)) arr = [];
+  return arr.filter(function (x) { return x && typeof x === 'object'; });
+}
+
+/** 기준 시각(refUnix)보다 5분 넘게 지난 항목·미래 항목을 지우고, 방별 최근 2건만 남긴다 */
+function tgPruneWdCtx_(arr, refUnix) {
+  var ref = Number(refUnix) || 0;
+  var valid = [];
+  for (var i = 0; i < (arr || []).length; i++) {
+    var x = arr[i];
+    if (!x || typeof x !== 'object') continue;
+    var d = Number(x.date || 0);
+    if (!d) continue;
+    if (ref && (ref - d) > TG_WD_CTX_TTL) continue;
+    if (ref && (d - ref) > 60) continue;
+    valid.push(x);
+  }
+  var byChat = {}, order = [];
+  for (var j = 0; j < valid.length; j++) {
+    var cid = String(valid[j].chatId || '');
+    if (!byChat[cid]) { byChat[cid] = []; order.push(cid); }
+    byChat[cid].push(valid[j]);
+  }
+  var out = [];
+  for (var k = 0; k < order.length; k++) {
+    var lst = byChat[order[k]].slice().sort(function (a, b) { return Number(a.date || 0) - Number(b.date || 0); });
+    out = out.concat(lst.slice(-TG_WD_CTX_KEEP));
+  }
+  out.sort(function (a, b) { return Number(a.date || 0) - Number(b.date || 0); });
+  return out.slice(-10);
+}
+
+function tgWriteWdCtx_(arr) {
+  try { tgProps_().setProperty(TG_PROP_WD_CTX, JSON.stringify(arr || [])); } catch (e) {}
+}
+
+/** 방금 기록한 말씀데이트(또는 미기록 실패) 문맥을 잠깐 저장 — 다음 배치 뒷부분 병합용 */
+function tgRememberWdCtx_(entry) {
+  if (!entry || !entry.chatId || !entry.date) return;
+  try {
+    var arr = tgReadWdCtx_();
+    arr.push(entry);
+    tgWriteWdCtx_(tgPruneWdCtx_(arr, Number(entry.date)));
+  } catch (e) {}
+}
+
+/** 같은 방·같은 보낸 사람이 5분(300초) 이내 보낸 뒷부분이면 그 기록 문맥을 돌려준다 */
+function tgFindWdCtx_(chatId, from, messageUnix) {
+  var arr = tgReadWdCtx_();
+  var t = Number(messageUnix || 0);
+  var fromId = tgFromId_(from);
+  var fromName = tgSenderInfo_(from).display || '';
+  var found = null;
+  for (var i = 0; i < arr.length; i++) {
+    var x = arr[i];
+    if (String(x.chatId) !== String(chatId)) continue;
+    var d = Number(x.date || 0);
+    if (!d || !t || t < d || (t - d) > TG_WD_CTX_TTL) continue;
+    if (x.fromId) { if (String(x.fromId) !== fromId) continue; }
+    else if (String(x.fromName || '') !== fromName) continue;
+    if (!found || d >= Number(found.date || 0)) found = x;
+  }
+  return found;
+}
+
+function tgPatchWdCtx_(chatId, msgId, patch) {
+  try {
+    var arr = tgReadWdCtx_();
+    var hit = false;
+    for (var i = 0; i < arr.length; i++) {
+      if (String(arr[i].chatId) === String(chatId) && String(arr[i].msgId) === String(msgId)) {
+        for (var k in (patch || {})) { if (Object.prototype.hasOwnProperty.call(patch, k)) arr[i][k] = patch[k]; }
+        hit = true;
+      }
+    }
+    if (hit) tgWriteWdCtx_(arr);
+  } catch (e) {}
+}
+
+/**
+ * 앞 메시지로 만든 word_date_report(rep)에 뒤 메시지에서 파싱한 L(4~8 섹션)을 합친다.
+ *  · 이미 채워진 앞 섹션(stage·titles·place·situation·이해도·다음 만남일)은 덮어쓰지 않는다.
+ *  · 반응·특이사항·내용은 뒤에 이어 붙이고, 같은 문구가 이미 있으면 건너뛴다.
+ *  · 4. 학습목표 달성여부는 기존 goals 문구와 매칭해 done 만 갱신한다.
+ *  → { rep: 합친 report, changed: ['반응', …] }
+ */
+function tgMergeContinuationReport_(rep, L, messageUnix) {
+  var r = (rep && typeof rep === 'object') ? rep : {};
+  var changed = [];
+  function add(label) { if (changed.indexOf(label) < 0) changed.push(label); }
+  L = L || {};
+
+  /* 4. 학습목표 달성여부 → goals.done 갱신(+ 없던 목표는 추가) */
+  var ach = L.achievementItems || [];
+  if (ach.length) {
+    var goals = Array.isArray(r.goals) ? r.goals.slice() : [];
+    var used = [];
+    var goalChanged = false;
+    for (var i = 0; i < ach.length && i < 30; i++) {
+      var aText = tgClampStr_(ach[i].text, 300);
+      if (!aText) continue;
+      var done = ach[i].checked === true;
+      var best = -1, bs = 0;
+      for (var g = 0; g < goals.length; g++) {
+        if (used.indexOf(g) >= 0) continue;
+        var sc = tgTextScore_(aText, goals[g].text);
+        if (sc > bs) { bs = sc; best = g; }
+      }
+      if (best >= 0 && bs >= 0.3) {
+        used.push(best);
+        if (goals[best].done !== done) { goals[best].done = done; goalChanged = true; }
+      } else if (goals.length === ach.length && i < goals.length && used.indexOf(i) < 0) {
+        used.push(i);
+        if (goals[i].done !== done) { goals[i].done = done; goalChanged = true; }
+      } else {
+        goals.push({ text: aText, done: done });
+        used.push(goals.length - 1);
+        goalChanged = true;
+      }
+    }
+    if (goalChanged) { r.goals = goals.slice(0, 30); add('학습목표 달성여부'); }
+  } else if (L.goalTexts && L.goalTexts.length && (!Array.isArray(r.goals) || !r.goals.length)) {
+    r.goals = tgMergeGoals_(L.goalTexts, []).slice(0, 30);
+    if (r.goals.length) add('학습목표');
+  }
+
+  /* 5. 이해도 — 비어 있을 때만 */
+  if (L.understanding && !r.understanding) {
+    r.understanding = tgNormalizeUnderstanding_(L.understanding);
+    if (r.understanding) add('이해도');
+  }
+
+  /* 6. 반응 — 비어 있으면 채우고, 이미 있으면 뒤에 이어 붙인다 */
+  if (L.reaction) {
+    var br = String(r.reaction || '');
+    var nr = tgClampStr_(L.reaction, 2000);
+    if (!br) { r.reaction = nr; add('반응'); }
+    else if (nr && br.indexOf(nr) < 0) { r.reaction = tgClampStr_(br + '\n' + nr, 2000); add('반응'); }
+  }
+
+  /* 7. 다음 만남일 — 비어 있을 때만 */
+  if (L.nextDateRaw && !r.next_date) {
+    var nd = tgParseDate_(L.nextDateRaw, messageUnix);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(nd)) { r.next_date = nd; add('다음 만남일'); }
+  }
+
+  /* 8. 특이사항 — 비어 있으면 채우고, 이미 있으면 뒤에 이어 붙인다 */
+  if (L.notes) {
+    var bn = String(r.notes || '');
+    var nn = tgClampStr_(L.notes, 1000);
+    if (!bn) { r.notes = nn; add('특이사항'); }
+    else if (nn && bn.indexOf(nn) < 0) { r.notes = tgClampStr_(bn + '\n' + nn, 1000); add('특이사항'); }
+  }
+
+  /* 3. 내용 — 뒤 메시지에 더 있으면 이어 붙인다 */
+  if (L.content) {
+    var bc = String(r.content || '');
+    var nc = tgClampStr_(L.content, 2000);
+    if (!bc) { r.content = nc; add('내용'); }
+    else if (nc && bc.indexOf(nc) < 0) { r.content = tgClampStr_(bc + '\n' + nc, 2000); add('내용'); }
+  }
+
+  /* 비어 있는 기본 필드만 채운다 */
+  if (L.place && !r.place) { r.place = tgClampStr_(L.place, 120); add('장소'); }
+  if (L.situation && !r.situation) { r.situation = tgClampStr_(L.situation, 1000); add('현상황'); }
+
+  return { rep: r, changed: changed };
+}
+
+/**
+ * teacher_calendar 의 rowId 행을 찾아 word_date_report 에 뒷부분을 합쳐 같은 행에 업데이트한다.
+ * (새 행 생성 금지 — memo 의 중복 방지 태그 [tg:chat:msgId] 보존 + 이어붙인 메시지 태그 덧붙임)
+ */
+function tgApplyWordDateContinuation_(entry, text, env) {
+  env = env || {};
+  var token = tgToken_();
+  try {
+    var rows = readCalendar_();
+    var row = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].id) === String(entry.rowId)) { row = rows[i]; break; }
+    }
+    if (!row) return { ok: false, code: 'row_missing' };
+    var rep = null;
+    try { rep = JSON.parse(String(row.word_date_report || '')); } catch (e0) { rep = null; }
+    if (!rep || typeof rep !== 'object') {
+      rep = { v: 1, name: (row.student_names && row.student_names[0]) || entry.studentName || '', content: String(row.activity || '') };
+    }
+    var L = tgParseWordDateLong_(text, env.grades || []);
+    var merged = tgMergeContinuationReport_(rep, L, env.messageUnix);
+    if (!merged.changed.length) {
+      return { ok: true, changed: [], id: row.id, studentName: (row.student_names && row.student_names[0]) || merged.rep.name || entry.studentName || '', date: row.date || '' };
+    }
+    merged.rep.v = 1;
+    setCellValueByHeader_(TG_SHEET_CALENDAR, row._row, 'word_date_report', JSON.stringify(tgShrinkWordDateReport_(merged.rep)));
+    /* 3. 내용이 뒤에서 더 왔으면 activity 열에도 이어 붙인다 (1,000자 제한) */
+    var addedContent = String(L.content || '').trim();
+    if (addedContent && merged.changed.indexOf('내용') >= 0) {
+      var act = String(row.activity || '');
+      if (act.indexOf(addedContent) < 0) {
+        var newAct = act ? (act + '\n' + addedContent) : addedContent;
+        if (newAct.length > TG_MAX_ACTIVITY) newAct = newAct.slice(0, TG_MAX_ACTIVITY);
+        setCellValueByHeader_(TG_SHEET_CALENDAR, row._row, 'activity', newAct);
+      }
+    }
+    /* memo: 기존 중복 방지 태그 [tg:chat:msgId] 는 그대로 두고, 이어붙인 메시지 태그만 덧붙인다 */
+    var marker2 = '[tg:' + String(entry.chatId) + ':' + String(env.messageId) + ']';
+    var memo = String(row.memo || '');
+    if (memo.indexOf(marker2) < 0) {
+      memo = (memo ? memo + ' · ' : '') + '↩ 뒷부분 이어붙임 ' + marker2;
+      if (memo.length > TG_MAX_MEMO) memo = memo.slice(0, TG_MAX_MEMO);
+      setCellValueByHeader_(TG_SHEET_CALENDAR, row._row, 'memo', memo);
+    }
+    setCellValueByHeader_(TG_SHEET_CALENDAR, row._row, 'updated_at', new Date().toISOString());
+    var stu = (row.student_names && row.student_names[0]) || merged.rep.name || entry.studentName || '';
+    var sid = (row.student_ids && row.student_ids[0]) || '';
+    var sObj = null;
+    for (var si = 0; si < (env.students || []).length; si++) {
+      if (String(env.students[si].id) === String(sid)) { sObj = env.students[si]; break; }
+    }
+    return {
+      ok: true, changed: merged.changed, id: row.id,
+      studentName: stu,
+      studentGrade: sObj ? String(sObj.grade || '') : '',
+      studentDepartment: sObj ? String(sObj.department || '') : '',
+      date: row.date || ''
+    };
+  } catch (e) {
+    return { ok: false, code: 'error', error: tgScrub_(e && e.message ? e.message : e, token) };
+  }
+}
+
+function tgBuildContinuationReply_(res) {
+  var lines = ['📎 이어진 뒷부분까지 합쳐서 반영했어요!'];
+  var who = [res.studentGrade, res.studentDepartment, res.studentName].filter(function (x) { return !!x; }).join(' ');
+  var line = '👤 ' + (who || '학생');
+  if (res.date) line += ' · ' + res.date;
+  lines.push(line);
+  if (res.changed && res.changed.length) lines.push('↩ 반영: ' + res.changed.join(' · '));
+  return lines.join('\n');
+}
+
+/**
+ * 명령어·헤더 없는 메시지가 최근 기록한 말씀데이트의 '이어진 뒷부분'인지 확인하고
+ * 같은 행에 합쳐 반영한다. 문맥이 없으면 null (= 일반 메시지로 무시).
+ */
+function tgHandleWordDateContinuation_(text, ctxEnv) {
+  ctxEnv = ctxEnv || {};
+  if (!tgLooksLikeWordDateContinuation_(text)) return null;
+  var entry = tgFindWdCtx_(ctxEnv.chatId, ctxEnv.from, ctxEnv.messageUnix);
+  if (!entry) return null;
+  var replyTo = ctxEnv.messageId;
+  if (!entry.rowId) {
+    /* 앞 메시지가 기록되지 않았던 경우(학생 미등록 등) — 1번만 안내하고 같은 문맥으로는 다시 답하지 않는다 */
+    if (entry.notified) return { kind: 'ignored' };
+    tgPatchWdCtx_(entry.chatId, entry.msgId, { notified: true });
+    var nm = String(entry.studentName || '').trim();
+    tgSendMessage_(ctxEnv.chatId,
+      '↪️ 앞 메시지' + (nm ? "('" + nm + "' 학생)" : '') + '에 이어지는 뒷부분으로 보여요.\n'
+      + '하지만 앞 메시지가 기록되지 않아 이 뒷부분만으로는 합쳐 반영할 수 없어요.\n'
+      + '양식 전체를 한 번에 다시 보내 주세요.', replyTo);
+    return { kind: 'worddate', ok: false, code: 'continued_unmatched' };
+  }
+  var e = null;
+  try { e = ctxEnv.getEnv ? ctxEnv.getEnv() : null; } catch (e0) { e = null; }
+  var res = tgApplyWordDateContinuation_(entry, text, {
+    grades: (e && e.grades) || [], students: (e && e.students) || [],
+    messageId: ctxEnv.messageId, messageUnix: ctxEnv.messageUnix
+  });
+  if (!res.ok) {
+    if (res.code === 'row_missing') return { kind: 'ignored' };
+    Logger.log('⚠️ 뒷부분 병합 실패: ' + (res.error || res.code));
+    return { kind: 'ignored' };
+  }
+  if (!res.changed.length) return { kind: 'ignored' };
+  tgPatchWdCtx_(entry.chatId, entry.msgId, { updatedCount: (Number(entry.updatedCount) || 0) + 1 });
+  tgSendMessage_(ctxEnv.chatId, tgBuildContinuationReply_(res), replyTo);
+  return { kind: 'worddate', ok: true, code: 'continued', id: res.id };
+}
+
 function tgBuildSuccessReply_(rec, round) {
   var lines = [];
   var rtag = round ? ' (' + round + '회차)' : '';
@@ -1850,12 +2296,14 @@ function testParseWordDateMessage_() {
     { id: 'S93', name: '홍길동', grade: '중1', department: '1부' },
     { id: 'S90', name: '김민수', grade: '중1', department: '1부' },
     { id: 'S91', name: '김민수', grade: '중1', department: '1부' },
-    { id: 'S92', name: '김민수', grade: '고2B', department: '3부' }
+    { id: 'S92', name: '김민수', grade: '고2B', department: '3부' },
+    { id: 'S94', name: '소찬호', grade: '중3', department: '1부' }
   ];
   var staff = [
     { id: 'M07', name: '한지민', role: '교사', grade: '중1', department: '1부' },
     { id: 'M15', name: '이준호', role: '교사', grade: '중1', department: '2부' },
-    { id: 'M21', name: '김하늘', role: '교사', grade: '고2A', department: '1부' }
+    { id: 'M21', name: '김하늘', role: '교사', grade: '고2A', department: '1부' },
+    { id: 'M33', name: '차아림', role: '교사', grade: '중3', department: '1부' }
   ];
   var grades = ['중1', '중2', '중3', '고1', '고2A', '고2B', '고3A', '고3B'];
   var unixA = Math.floor(Date.UTC(2026, 11, 29, 9, 10, 0) / 1000);   /* 2026-12-29 18:10 KST */
@@ -2097,9 +2545,9 @@ function testParseWordDateMessage_() {
     .replace('🔸교사: 한지민\n', '').replace('🔸만남일: 2026.12.29(1회차)', '🔸만남일: 2026.12.30')
     .replace('- 1회차: 하나님의 존재성', '- 2회차: 고2B 말씀');
   var r23 = processText(longB);
-  check('long + 🔸소속: 고2B-3 → 김민수 S92 (고2B 3부), 회차 없음 → round 0(자동 회차)',
+  check('long + 🔸소속: 고2B-3 → 김민수 S92 (고2B 3부), 제목 줄 회차(- 2회차: …) 자동 추출 → round 2',
     r23.out && r23.out.ok && r23.out.record.studentId === 'S92' && r23.out.record.studentGrade === '고2B' && r23.out.record.studentDepartment === '3부'
-    && r23.out.record.round === 0 && r23.out.record.date === '2026-12-30',
+    && r23.out.record.round === 2 && r23.out.record.date === '2026-12-30',
     r23.out && r23.out.ok ? JSON.stringify([r23.out.record.studentId, r23.out.record.round]) : (r23.out && r23.out.reply));
   var r23b = processText('/wd 중1-1 김하은 | 한 줄 소속 줄임 나눔');
   check('/wd 중1-1 김하은 | … → S01', r23b.out && r23b.out.ok && r23b.out.record.studentId === 'S01' && r23b.out.record.content === '한 줄 소속 줄임 나눔', r23b.out && r23b.out.ok ? r23b.out.record.studentId : (r23b.out && r23b.out.reply));
@@ -2138,6 +2586,216 @@ function testParseWordDateMessage_() {
     JSON.stringify({ student: rf.student, grade: rf.grade, dept: rf.department, items: (rf.stageItems || []).length, content: rf.content }));
   var rForm = processText(formTxt);
   check('/양식 template 그대로 보내면 missing_content (엉뚱한 기록 방지)', !rForm.out.ok && rForm.out.code === 'missing_content', rForm.out && rForm.out.code);
+
+  /* ===== 26. 사진 캡션 · 글자 수 제한으로 쪼개진 연속 메시지 병합 — 실제 캡처(소찬호) ===== */
+  var CAP_MSG1 = [
+    '🪴말씀데이트🪴',
+    '🔸이름: 소찬호',
+    '🔸만남일: 2026.12.20(일)',
+    '🔸장소: 도안동 할리스카페',
+    '🔸현상황: 부모님에 의해 교회에 다니고 있으나, 신을 믿거나 신앙을 하려는 마음이 없어서 예배를 나오지 않고 교사와 1:1로 말씀 나눔만 진행중.',
+    '',
+    '🔸현단계 : 0단계 (교사에게 마음열기)',
+    '1)교사와 연락이 된다. (⭕)',
+    '2)개인적, 신앙적인 질문을 하면 답한다. (⭕)',
+    '3)교사의 말씀데이트 제안에 응해준다. (⭕)',
+    '',
+    '1. 제목(누적하여 기록)',
+    '- 1회차: 학생 신앙 상태 파악',
+    '',
+    '2. 학습목표',
+    '1) 매주 일요일에 고정으로 말씀데이트 잡는다.',
+    '2) 신앙 상태를 파악하고, 말씀데이트 방향을 잡을 수 있도록 한다.',
+    '',
+    '3. 내용(간단히)',
+    '* 찬호의 신앙 상태와 관심사를 파악하기 위해 질문하고 소통하는 시간 가졌습니다.',
+    '- 교회에 몇 살 때부터 다녔어?: 중학생 때부터 센터 들으며 다니기 시작함.',
+    '- 센터 다닐 때 어땠는지?: 말씀 잘 안 듣고, 기억 잘 안 남.',
+    '- 찬호 장래희망(진로): 운동 트레이너.',
+    'ㄴ 현재 친구들과 농구부를 만들어서 대회에 출전중이고, 최근에는 대회에서 우승도 함.',
+    '(친구들 다 전공이나 선수는 아니고, 취미로 활동중)',
+    '',
+    '=> 대화하면서 찬호가 지금 농구에 푹 빠져있어서, 학교 공부나 신앙에 전혀 관심이 없다는 걸 느꼈습니다.',
+    '',
+    '(* 관심사가 친구랑 농구 뿐이고, 신앙에 관심 없는 학생을 교회로 이끌기 위해서는 이 안에서 친구를 만들어줘야겠다는 생각이 들었습니다.)',
+    '',
+    '- 다음주 미션: “신은 실제로 존재할까? 있다면 존재할 것 같은 이유, 없다면 왜 없을 것 같은지 일주일동안 깊이 생각해봐.”',
+    'ㄴ 찬호가 의외로 ‘질문 괴롭힘? 같은데 폰에 적어가도 돼요?’ 라고 적극적으로 이야기해줘서 놀랐습니다.',
+    '',
+    '4. 학습목표 달성여부',
+    '1) 매주 일요일에 고정으로 말씀데이트 잡는다.(⭕)',
+    '2) 신앙 상태를 파악하고, 말씀데이트 방향을 잡을 수 있도록 한다.(⭕)',
+    '',
+    '5. 이해도: 중'
+  ].join('\n');
+  var CAP_MSG2 = [
+    '6. 반응(달성여부와 이해도의 근거 포함)',
+    '- 매주 주일 저녁 9시 반에 찬호 집 주변이나 훈련 장소 주변 카페에서 말씀데이트 하기로 했고, 꼭 30분 정도는 교사님이랑 만날 시간 내달라고 했더니 알겠다고 확답 받았습니다.',
+    '- 말씀데이트를 PPT나 종이로 본격적으로 하기보단, 초반에는 자연스럽게 대화하면서 토론 형식으로 진행해서 마음도 열고 자연스럽게 복음방이 될 수 있도록 하겠습니다.',
+    '',
+    '7. 다음 만남일',
+    '- 2026.12.28(월)',
+    '',
+    '8. 특이사항',
+    '- 당분간 농구 대회는 예정에 없으며, 친구들과 농구 훈련만 진행중.',
+    '- 2월 중으로 이서후 학생과 친분 만남 연결 예정.'
+  ].join('\n');
+  var CAP_ALL = CAP_MSG1 + '\n' + CAP_MSG2;
+
+  /* 26-1. 사진·문서 캡션(msg.caption) 읽기 */
+  check('caption: tgMessageText_ reads msg.caption (photo, no text)',
+    tgMessageText_({ photo: [{ file_id: 'p' }], caption: CAP_MSG1 }) === CAP_MSG1 && tgMessageText_({ text: '본문', caption: '캡션' }) === '본문');
+  check('caption: photo without caption → empty (기존 nontext 유지)',
+    tgMessageText_({ photo: [{ file_id: 'p' }] }) === '' && tgMessageText_({ text: '', caption: '' }) === '' && tgMessageText_(null) === '');
+
+  /* 26-2. 헤더·명령어 없는 '뒷부분' 섹션 판별 */
+  check('continuation: 캡처 메시지 2(6. 반응~8. 특이사항) → true', tgLooksLikeWordDateContinuation_(CAP_MSG2) === true);
+  ['4. 학습목표 달성여부', '5. 이해도: 상', '6. 반응(달성여부와 이해도의 근거 포함)', '7. 다음 만남일\n- 2027.01.05(화)', '8. 특이사항\n- 메모',
+    '학습목표 달성여부', '이해도: 중', '반응: 잘 따라옴', '다음 만남일', '특이사항', '> 6. 반응\n- 인용으로 붙은 뒷부분'].forEach(function (t) {
+    check('continuation true: ' + t.split('\n')[0].slice(0, 22), tgLooksLikeWordDateContinuation_(t) === true);
+  });
+  ['확인해보겠습니다', '감사합니다!', '내일 뵙겠습니다', '오늘 수고하셨어요', '오늘 수고하셨어요 :)', '반응이 없네요', '이해도가 높아요', '이해도 높음',
+    '1. 제목(누적하여 기록)\n- 1회차: 학생 신앙 상태 파악', '4) 교사와 연락이 된다. (⭕)', '/ping', '/wd 중1 1부 김하은 | 나눔', '@worddatework_bot', CAP_MSG1
+  ].forEach(function (t) {
+    check('continuation false: ' + t.split('\n')[0].slice(0, 22), tgLooksLikeWordDateContinuation_(t) === false, t.slice(0, 60));
+  });
+
+  /* 26-3. 같은 poll 배치 안 병합 계획 — 사진 캡션 + 연속 뒷부분 */
+  var CAP_CHAT = '-1001234567890';
+  var CAP_A = { id: 8801, is_bot: false, first_name: '아림', last_name: '차', username: 'charim' };
+  var CAP_B = { id: 8802, is_bot: false, first_name: '진수', username: 'chojinsu7' };
+  function capUpd(uid, from, date, text, asCaption) {
+    var msg = { message_id: 7000 + uid, from: from, chat: { id: Number(CAP_CHAT), type: 'supergroup', title: '말씀데이트 테스트방' }, date: date };
+    if (asCaption) { msg.photo = [{ file_id: 'photo' + uid }]; msg.caption = text; } else { msg.text = text; }
+    return { update_id: 91000 + uid, message: msg };
+  }
+  var planCap = tgPlanBatchMerges_([capUpd(1, CAP_A, unixA, CAP_MSG1, true), capUpd(2, CAP_A, unixA + 25, CAP_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 캡처 1(사진 캡션)+2(뒷부분 25초 뒤) → 하나로 합침 (mergedCount 1, skip[1])',
+    planCap.mergedCount === 1 && planCap.skip[1] === true && !planCap.skip[0] && planCap.mergedText[0] === CAP_ALL,
+    JSON.stringify({ c: planCap.mergedCount, skip: planCap.skip, eq: planCap.mergedText[0] === CAP_ALL }));
+  ['확인해보겠습니다', '오늘 수고하셨어요', '감사합니다!', '내일 뵐게요'].forEach(function (chat) {
+    var pc = tgPlanBatchMerges_([capUpd(3, CAP_A, unixA, CAP_MSG1, true), capUpd(4, CAP_A, unixA + 20, chat, false)], [CAP_CHAT], 'worddatework_bot');
+    check('batch merge: 일반 잡담 "' + chat + '" 는 합치지 않음 (mergedCount 0)', pc.mergedCount === 0 && !pc.skip[1] && !(pc.mergedText[0]), JSON.stringify(pc));
+  });
+  var planOther = tgPlanBatchMerges_([capUpd(5, CAP_A, unixA, CAP_MSG1, true), capUpd(6, CAP_B, unixA + 20, CAP_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 다른 사람이 보낸 6. 반응… 은 합치지 않음', planOther.mergedCount === 0 && !planOther.skip[1], JSON.stringify(planOther));
+  var planLate = tgPlanBatchMerges_([capUpd(7, CAP_A, unixA, CAP_MSG1, true), capUpd(8, CAP_A, unixA + 181, CAP_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 181초(3분 초과) 뒤 뒷부분은 합치지 않음', planLate.mergedCount === 0 && !planLate.skip[1], JSON.stringify(planLate));
+  var planEdge = tgPlanBatchMerges_([capUpd(9, CAP_A, unixA, CAP_MSG1, true), capUpd(10, CAP_A, unixA + 180, CAP_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 180초 경계는 합침', planEdge.mergedCount === 1 && planEdge.skip[1] === true);
+  var planChain = tgPlanBatchMerges_([capUpd(11, CAP_A, unixA, CAP_MSG1, true), capUpd(12, CAP_A, unixA + 20, CAP_MSG2, false), capUpd(13, CAP_A, unixA + 40, '8. 특이사항\n- 추가 메모', false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 3개로 쪼개진 메시지도 순서대로 모두 합침 (mergedCount 2)',
+    planChain.mergedCount === 2 && planChain.skip[1] === true && planChain.skip[2] === true && planChain.mergedText[0] === CAP_ALL + '\n8. 특이사항\n- 추가 메모',
+    JSON.stringify(planChain));
+  var editedUpd = { update_id: 91014, edited_message: { message_id: 7014, from: CAP_A, chat: { id: Number(CAP_CHAT), type: 'supergroup' }, date: unixA + 30, text: CAP_MSG2 } };
+  var planEdit = tgPlanBatchMerges_([capUpd(15, CAP_A, unixA, CAP_MSG1, true), editedUpd], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: edited_message 는 합치지 않음', planEdit.mergedCount === 0, JSON.stringify(planEdit));
+  var planLine = tgPlanBatchMerges_([capUpd(16, CAP_A, unixA, '/wd 중1 1부 김하은 | 나눔', false), capUpd(17, CAP_A, unixA + 20, CAP_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('batch merge: 한 줄 /wd 기록 뒤에는 뒷부분을 합치지 않음', planLine.mergedCount === 0, JSON.stringify(planLine));
+
+  /* 26-4. 실제 캡처 1+2 합본 파싱 검증 */
+  var LCAP = tgParseWordDateLong_(CAP_ALL, grades);
+  check('capture parse: 이름 소찬호 · 만남일 2026.12.20(일)→2026-12-20 · 장소 도안동 할리스카페 · 회차 1 (제목 줄 자동 추출)',
+    LCAP.name === '소찬호' && tgParseDate_(LCAP.dateRaw, unixA) === '2026-12-20' && LCAP.place === '도안동 할리스카페' && LCAP.round === 1,
+    JSON.stringify([LCAP.name, LCAP.dateRaw, tgParseDate_(LCAP.dateRaw, unixA), LCAP.place, LCAP.round]));
+  check('capture parse: 현단계 0단계 (교사에게 마음열기) · 체크 3개 모두 ⭕',
+    LCAP.stage === 0 && LCAP.stageTitle === '교사에게 마음열기' && LCAP.stageItems.length === 3
+    && LCAP.stageItems[0].checked === true && LCAP.stageItems[1].checked === true && LCAP.stageItems[2].checked === true,
+    JSON.stringify(LCAP.stageItems));
+  check('capture parse: titles [{round:1, title:"학생 신앙 상태 파악"}]',
+    LCAP.titles.length === 1 && LCAP.titles[0].round === 1 && LCAP.titles[0].title === '학생 신앙 상태 파악', JSON.stringify(LCAP.titles));
+  check('capture parse: goals 2개 (번호 1)·2) 제거) · 달성여부 2개 모두 ⭕',
+    LCAP.goalTexts.length === 2 && LCAP.goalTexts[0] === '매주 일요일에 고정으로 말씀데이트 잡는다.' && LCAP.goalTexts[1] === '신앙 상태를 파악하고, 말씀데이트 방향을 잡을 수 있도록 한다.'
+    && LCAP.achievementItems.length === 2 && LCAP.achievementItems[0].checked === true && LCAP.achievementItems[1].checked === true,
+    JSON.stringify([LCAP.goalTexts, LCAP.achievementItems]));
+  check('capture parse: content (* 찬호의 신앙 상태와 … 놀랐습니다.)',
+    LCAP.content.indexOf('* 찬호의 신앙 상태와 관심사를 파악하기 위해') === 0 && LCAP.content.indexOf('놀랐습니다.') >= 0 && LCAP.content.indexOf('=> 대화하면서 찬호가') >= 0,
+    LCAP.content.slice(0, 80));
+  check('capture parse: understanding 중 · reaction(매주 주일 … 하겠습니다.) · nextDateRaw 2026.12.28(월) · notes(당분간 … 연결 예정.)',
+    LCAP.understanding === '중' && LCAP.reaction.indexOf('매주 주일 저녁 9시 반에 찬호 집 주변이나') === 0 && LCAP.reaction.indexOf('하겠습니다.') >= 0
+    && LCAP.nextDateRaw === '2026.12.28(월)' && LCAP.notes.indexOf('당분간 농구 대회는 예정에 없으며') === 0 && LCAP.notes.indexOf('연결 예정.') >= 0,
+    JSON.stringify([LCAP.understanding, LCAP.nextDateRaw, LCAP.reaction.slice(0, 20), LCAP.notes.slice(0, 20)]));
+
+  /* 26-5. 캡처 1+2 합본을 학생 매칭까지 (소찬호=중3 1부, 보낸 사람 차아림) */
+  var rCap = processText(CAP_ALL, unixA, '차아림');
+  check('capture process: ready · 소찬호(S94) · 2026-12-20 · 1회차 · 보낸 사람 차아림 → 교사 차아림(M33)',
+    rCap.out && rCap.out.ok && rCap.out.record.studentId === 'S94' && rCap.out.record.studentGrade === '중3' && rCap.out.record.studentDepartment === '1부'
+    && rCap.out.record.date === '2026-12-20' && rCap.out.record.round === 1 && rCap.out.record.teacherId === 'M33' && rCap.out.record.teacherSource === 'sender',
+    rCap.out && rCap.out.ok ? JSON.stringify([rCap.out.record.studentId, rCap.out.record.date, rCap.out.record.round, rCap.out.record.teacherId]) : (rCap.out && rCap.out.reply));
+  var wdCap = rCap.out && rCap.out.ok ? JSON.parse(tgWordDateReportJson_(rCap.out.record, 1)) : {};
+  check('capture report JSON: name/place/round/stage/stage_items(3, ⭕3)/titles/goals(2, done2)/understanding/content/reaction/next_date/notes',
+    wdCap.v === 1 && wdCap.name === '소찬호' && wdCap.place === '도안동 할리스카페' && wdCap.round === 1 && wdCap.stage === 0
+    && wdCap.stage_title === '교사에게 마음열기' && wdCap.stage_items.length === 3 && wdCap.stage_items[0].id === '0-1' && wdCap.stage_items[1].id === '0-2' && wdCap.stage_items[2].id === '0-3'
+    && wdCap.stage_items.every(function (x) { return x.checked === true; })
+    && wdCap.titles.length === 1 && wdCap.titles[0].round === 1 && wdCap.titles[0].title === '학생 신앙 상태 파악'
+    && wdCap.goals.length === 2 && wdCap.goals[0].text === '매주 일요일에 고정으로 말씀데이트 잡는다.' && wdCap.goals[0].done === true
+    && wdCap.goals[1].done === true && wdCap.understanding === '중'
+    && wdCap.content.indexOf('* 찬호의 신앙 상태와 관심사를 파악하기 위해') === 0 && wdCap.content.indexOf('놀랐습니다.') >= 0
+    && wdCap.reaction.indexOf('매주 주일 저녁 9시 반에') === 0 && wdCap.next_date === '2026-12-28' && wdCap.notes.indexOf('당분간 농구 대회는') === 0,
+    JSON.stringify(wdCap).slice(0, 290));
+  if (typeof wordDateSerialize_ === 'function' && wdCap.v === 1) {
+    var serCap = wordDateSerialize_(wdCap);
+    var serCapObj = serCap ? JSON.parse(serCap) : null;
+    check('capture: Code.gs wordDateSerialize_ 왕복에도 필드 유지 (next_date 2026-12-28 · reaction · notes · goals)',
+      !!serCapObj && serCapObj.next_date === '2026-12-28' && serCapObj.reaction === wdCap.reaction && serCapObj.notes === wdCap.notes
+      && serCapObj.goals.length === 2 && serCapObj.goals[0].done === true && serCapObj.goals[1].done === true && serCapObj.round === 1,
+      serCap ? serCap.slice(0, 200) : 'empty');
+  }
+
+  /* 26-6. 다음 수집 배치 병합용 — 앞 메시지(1~5) report 에 뒷부분(6~8) 합치기 (dryRun, 시트 미사용) */
+  var L1 = tgParseWordDateLong_(CAP_MSG1, grades);
+  var rep1 = tgBuildWordDateReportData_(L1, { name: '소찬호' }, L1.content, unixA);
+  var rep1Json = JSON.parse(tgWordDateReportJson_({ studentName: '소찬호', report: rep1, content: rep1.content }, 1));
+  check('split: 캡처 1만으로 만든 report 는 understanding 중 · reaction/next_date/notes 비어 있음',
+    rep1Json.understanding === '중' && rep1Json.reaction === '' && rep1Json.next_date === '' && rep1Json.notes === ''
+    && rep1Json.goals.length === 2 && rep1Json.goals[0].done === true && rep1Json.round === 1,
+    JSON.stringify([rep1Json.understanding, rep1Json.reaction, rep1Json.next_date, rep1Json.notes, rep1Json.round]));
+  var L2 = tgParseWordDateLong_(CAP_MSG2, grades);
+  var mgCap = tgMergeContinuationReport_(rep1Json, L2, unixA);
+  check('split merge: 캡처 2(6~8) → 반영 항목 [반응, 다음 만남일, 특이사항] · next_date 2026-12-28 · 앞 understanding/stage/content 유지',
+    mgCap.changed.join(',') === '반응,다음 만남일,특이사항' && mgCap.rep.reaction === L2.reaction && mgCap.rep.next_date === '2026-12-28'
+    && mgCap.rep.notes === L2.notes && mgCap.rep.understanding === '중' && mgCap.rep.stage === 0 && mgCap.rep.content === rep1Json.content
+    && mgCap.rep.titles.length === 1 && mgCap.rep.titles[0].title === '학생 신앙 상태 파악',
+    JSON.stringify(mgCap.changed) + ' / ' + mgCap.rep.next_date);
+  var mgCapAgain = tgMergeContinuationReport_(mgCap.rep, L2, unixA);
+  check('split merge: 같은 뒷부분을 다시 보내면 중복으로 붙이지 않음 (changed 0)', mgCapAgain.changed.length === 0, JSON.stringify(mgCapAgain.changed));
+
+  /* 4. 학습목표 달성여부·5. 이해도가 앞 메시지에 없고 뒤에서 온 경우 */
+  var PART_A = ['🪴말씀데이트🪴', '🔸이름: 소찬호', '🔸만남일: 2026.12.20(일)', '1. 제목(누적하여 기록)', '- 1회차: 첫 만남',
+    '2. 학습목표', '1) 첫째 목표를 이해한다.', '2) 둘째 목표를 이해한다.', '3. 내용(간단히)', '첫 부분 나눔 내용.'].join('\n');
+  var PART_B = ['4. 학습목표 달성여부', '1) 첫째 목표를 이해한다.(⭕)', '2) 둘째 목표를 이해한다.(❌)', '', '5. 이해도: 상', '',
+    '6. 반응(달성여부와 이해도의 근거 포함)', '- 잘 따라옴.', '', '7. 다음 만남일', '- 2027.01.03(일)', '', '8. 특이사항', '- 다음 주에 재방문.'].join('\n');
+  var LA = tgParseWordDateLong_(PART_A, grades);
+  var repA = JSON.parse(tgWordDateReportJson_({ studentName: '소찬호', report: tgBuildWordDateReportData_(LA, { name: '소찬호' }, LA.content, unixA), content: LA.content }, 1));
+  check('split A: goals 2개 done false · understanding 빈칸', repA.goals.length === 2 && repA.goals[0].done === false && repA.goals[1].done === false && repA.understanding === '', JSON.stringify([repA.goals, repA.understanding]));
+  var mgB = tgMergeContinuationReport_(repA, tgParseWordDateLong_(PART_B, grades), unixA);
+  check('split B merge: 학습목표 달성여부(done true/false) · 이해도 상 · 반응 · 다음 만남일 2027-01-03 · 특이사항 반영',
+    mgB.changed.join(',') === '학습목표 달성여부,이해도,반응,다음 만남일,특이사항' && mgB.rep.goals[0].done === true && mgB.rep.goals[1].done === false
+    && mgB.rep.understanding === '상' && mgB.rep.reaction === '잘 따라옴.' && mgB.rep.next_date === '2027-01-03' && mgB.rep.notes === '다음 주에 재방문.',
+    JSON.stringify([mgB.changed, mgB.rep.goals]));
+  var mgNoOverwrite = tgMergeContinuationReport_(mgB.rep, tgParseWordDateLong_('5. 이해도: 하\n7. 다음 만남일\n- 2027.02.01(월)', grades), unixA);
+  check('split merge: 이미 채워진 이해도(상)·다음 만남일(2027-01-03)은 덮어쓰지 않음',
+    mgNoOverwrite.changed.length === 0 && mgNoOverwrite.rep.understanding === '상' && mgNoOverwrite.rep.next_date === '2027-01-03', JSON.stringify(mgNoOverwrite.changed));
+
+  /* 26-7. 다음 배치 문맥(TELEGRAM_LAST_WD_CTX) TTL·사람·방 매칭 (스크립트 속성은 원래 값으로 되돌림) */
+  var __props = tgProps_();
+  var __origCtx = null; try { __origCtx = __props.getProperty(TG_PROP_WD_CTX); } catch (e) {}
+  try {
+    tgWriteWdCtx_([]);
+    tgRememberWdCtx_({ chatId: '-1009999', fromId: '77', fromName: '테스터', rowId: 'TCTX1', msgId: 1, date: unixA, studentName: '소찬호' });
+    var fCtxOk = tgFindWdCtx_('-1009999', { id: 77 }, unixA + 299);
+    check('ctx: 같은 방+같은 from.id+299초 → 찾음 (rowId TCTX1)', !!fCtxOk && fCtxOk.rowId === 'TCTX1', JSON.stringify(fCtxOk));
+    check('ctx: 301초 뒤 → 만료(null)', tgFindWdCtx_('-1009999', { id: 77 }, unixA + 301) === null);
+    check('ctx: 다른 사람(id 78) → 매칭 안 됨', tgFindWdCtx_('-1009999', { id: 78 }, unixA + 30) === null);
+    check('ctx: 다른 방 → 매칭 안 됨', tgFindWdCtx_('-1008888', { id: 77 }, unixA + 30) === null);
+    tgRememberWdCtx_({ chatId: '-1009999', fromId: '', fromName: '이름만', rowId: 'TCTX2', msgId: 2, date: unixA + 10 });
+    var fCtxName = tgFindWdCtx_('-1009999', { first_name: '이름만' }, unixA + 20);
+    check('ctx: from.id 없으면 표시 이름으로 매칭 (TCTX2)', !!fCtxName && fCtxName.rowId === 'TCTX2', JSON.stringify(fCtxName));
+    check('ctx: from.id 있는 문맥은 다른 표시 이름과 매칭 안 됨',
+      (function () { var f = tgFindWdCtx_('-1009999', { id: 77 }, unixA + 20); return !!f && f.rowId === 'TCTX1'; })());
+  } finally {
+    try { if (__origCtx === null || __origCtx === undefined) tgWriteWdCtx_([]); else __props.setProperty(TG_PROP_WD_CTX, String(__origCtx)); } catch (e) {}
+  }
 
   var passed = results.filter(function (x) { return x.ok; }).length;
   var failed = results.filter(function (x) { return !x.ok; });

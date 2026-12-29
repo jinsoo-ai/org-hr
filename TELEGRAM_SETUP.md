@@ -301,7 +301,10 @@
 - **잡담은 그대로 무시**: `말씀데이트 언제 해요?` · `오늘 수고하셨어요` 같은 문장은 헤더가 아니므로 읽지 않습니다.
 - **`🔸소속` 줄임 표기**: `중1-1` · `중1-1부` · `중1/1` · `중1 1부` · `중1-1반` · `중1 1반` · `중1 1` · `중1/1부` → `중1` · `1부` / `고2B-3` · `고2b-3부` · `고2B 3부` → `고2B` · `3부` / `고3A-10` · `고3a-10부` → `고3A` · `10부`. 한 줄 `/wd 중1-1 김하은 | 내용` 에서도 같습니다.
 - **`🔸현단계` 체크 줄**: 각 항목이 app.js `STAGE_DEFS` 의 같은 항목 id(`0-1` …)와 매칭되어 학생의 성장 체크리스트와 연결됩니다. `⭕️/⭕/O/✔/✅` = 달성, `❌/✖/X` = 미달성.
-- `5. 이해도` 는 `상/중/하`, `7. 다음 만남일` 은 `YYYY.MM.DD` · `YYYY-MM-DD` 모두 `YYYY-MM-DD` 로 저장됩니다.
+- `5. 이해도` 는 `상/중/하`, `7. 다음 만남일` 은 `YYYY.MM.DD` · `YYYY-MM-DD` 모두 `YYYY-MM-DD` 로 저장됩니다. (요일 괄호 `2026.12.28(월)` · `2026.12.20(일)` 도 읽습니다.)
+- **사진·문서 캡션**: 사진에 붙여 보낸 캡션(`msg.caption`)도 텍스트와 똑같이 읽습니다. 캡션 없는 사진만 온 메시지는 그대로 무시합니다.
+- **쪼개져 올라온 양식 자동 병합**: 글자 수 제한으로 양식이 2개 이상으로 나뉘어 올라오면(같은 방 · 같은 보낸 사람, 헤더·명령 없이 `4.`~`8.` 섹션 — `학습목표 달성여부`·`이해도`·`반응`·`다음 만남일`·`특이사항` — 으로 시작) 하나로 합쳐 **1건만 기록·답장**합니다. 같은 1분 수집 배치 안이면 3분 이내 합치고, 다음 배치로 넘어가면 5분 이내 `TELEGRAM_LAST_WD_CTX` 에 남긴 최근 기록 행에 뒷부분을 이어 붙이고 `📎 이어진 뒷부분까지 합쳐서 반영했어요!` 로 답장합니다. `확인해보겠습니다`·`오늘 수고하셨어요` 같은 잡담, 다른 사람, 3분/5분이 지난 메시지는 절대 합치지 않습니다.
+- **회차 자동 추출**: `🔸만남일: 2026.12.20(일)` 처럼 `(N회차)` 가 없으면 제목 줄 `- 1회차: 학생 신앙 상태 파악` 의 회차를 씁니다.
 
 **① 여러 줄 양식** (옛 방식 그대로)
 
@@ -367,7 +370,7 @@
 | `completed_at` / `updated_at` | ISO 시각 | |
 | `updated_by` | 교사 이름 / `텔레그램: 보낸사람` | |
 | `is_shared` | (빈칸) | 공유 일정 아님 |
-| `word_date_report` | JSON | app.js `normalizeWordDateReport` · Code.gs `wordDateNormalize_` 와 같은 키 15개: `v, name, place, situation, round, stage, stage_title, stage_items[{id,text,checked}], titles[{round,title}], goals[{text,done}], content, understanding, reaction, next_date, notes` — 긴 양식 8개 항목이 그대로 들어가고, `round` 는 `(N회차)` 가 있으면 그 값 · 없으면 그 학생의 기존 완료 말씀데이트 + 1 |
+| `word_date_report` | JSON | app.js `normalizeWordDateReport` · Code.gs `wordDateNormalize_` 와 같은 키 15개: `v, name, place, situation, round, stage, stage_title, stage_items[{id,text,checked}], titles[{round,title}], goals[{text,done}], content, understanding, reaction, next_date, notes` — 긴 양식 8개 항목이 그대로 들어가고, `round` 는 `(N회차)` 가 있으면 그 값 · 없으면 제목 줄의 `- N회차: …` 회차 · 둘 다 없으면 그 학생의 기존 완료 말씀데이트 + 1 |
 
 **교사 매칭 순서**: ① `교사:` 칸 이름 → `staff` 이름 ② 없으면 보낸 사람(이름/성+이름/username) → `staff` 이름 ③ 없으면 학생의 학년·부서 담당 교사(`교사` 직책)가 정확히 1명이면 자동 연결 ④ 그래도 없으면 `teacher_id` 비우고 `teacher_name = (텔레그램: 보낸사람)`.
 
