@@ -65,12 +65,39 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 6;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 · 카드 단계 태그 간소화) */
+const DEMO_SEED_VERSION = 7;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 / v7: 2026-07-01~2026-12-29 6개월 데이터 · 컴팩트 저장) */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
-/* ---------- 출결 관리 (2026-12부터 주일·수요예배) ---------- */
-const ATT_START_DATE = '2026-12-01';
+/* ---------- 출결 관리 (2026-07-01~2026-12-29 6개월 주일·수요예배) ---------- */
+const ATT_START_DATE = '2026-07-01';
+const DEMO_DATA_START = '2026-07-01';
+const DEMO_DATA_END = '2026-12-29';
+/* 출결 5종 고정 색상 (사용자 확정) — 분포 막대 · 배지 · 보고서 100% 누적 막대 공통 */
+const ATT_STATUS_COLORS = {
+  '본예배': '#16a34a',
+  '당일 회관 교사대체': '#4ade80',
+  '이외 교사 대체': '#99f6e4',
+  '영상': '#38bdf8',
+  '결석': '#fde04a'
+};
+/* 연한 배경 위 글자색(잉크) · 보더 */
+const ATT_STATUS_INKS = {
+  '본예배': '#ffffff',
+  '당일 회관 교사대체': '#14532d',
+  '이외 교사 대체': '#115e59',
+  '영상': '#0c4a6e',
+  '결석': '#713f12'
+};
+const ATT_STATUS_BORDERS = {
+  '본예배': '#15803d',
+  '당일 회관 교사대체': '#22c55e',
+  '이외 교사 대체': '#2dd4bf',
+  '영상': '#0ea5e9',
+  '결석': '#eab308'
+};
+const ATT_MISSING_COLOR = '#e5e7eb';
+const ATT_MISSING_INK = '#475569';
 const ATT_SERVICE_TYPES = ['주일', '수요'];
 const ATT_STATUSES = ['본예배', '당일 회관 교사대체', '이외 교사 대체', '영상', '결석'];
 const ATT_MAIN_STATUS = '본예배';
@@ -84,8 +111,9 @@ const ATT_PERIODS = [
 ];
 const ARCHIVE_SCORE_RESET = 3;   /* 새 학년 내·외적 점수 초기값 (기본 3점) */
 
-/* ---------- 회비 관리 (2026-12부터 월 10,000원) ---------- */
-const DUES_START_MONTH = '2026-12';
+/* ---------- 회비 관리 (2026-07부터 월 10,000원) ---------- */
+const DUES_START_MONTH = '2026-07';
+const DUES_END_MONTH = '2026-12';
 const DUES_DEFAULT_AMOUNT = 10000;
 const DUES_STATUSES = ['완납', '미납', '면제'];
 const DUES_STATUS_CLASS = { '완납': 'paid', '미납': 'unpaid', '면제': 'exempt' };
@@ -187,7 +215,7 @@ const STAGE_ITEMS = STAGE_DEFS.reduce((acc, def) => acc.concat(def.items.map(it 
 const STAGE_ITEM_IDS = STAGE_ITEMS.map(it => it.id);
 const STAGE_MAX = 8;
 const STAGE_MEETING_TYPES = ['말씀데이트', '심방'];
-const STAGE_START_MONTH = '2026-10';
+const STAGE_START_MONTH = '2026-07';
 
 /* ---------- 룸 신청 · 문화부 협조 ---------- */
 const ROOM_TIME_START_MIN = 8 * 60;            /* 08:00 */
@@ -4482,8 +4510,8 @@ function expandDemoSeed(seed) {
         const id = 'S' + String(nextId++);
         const nm = namePool[nameIdx++] || ('학생' + id);
         const birthYear = 2013 - gi;
-        const mm = ((seedNum * 5 + k * 3) % 12) + 1;
-        const dd = ((seedNum * 7 + k * 5) % 28) + 1;
+        const mm = ((deptNo * 7 + k * 5 + 3) % 12) + 1;
+        const dd = ((deptNo * 3 + k * 11 + 5) % 28) + 1;
         const club = d.clubs[(seedNum * 3 + gi + di) % d.clubs.length];
         const extTarget = DEMO_STAGE_TARGET_PATTERN[(k + di) % DEMO_STAGE_TARGET_PATTERN.length];
         const extPool = DEMO_EXT_STAGE_POOL[extTarget] || ['C'];
@@ -4575,7 +4603,294 @@ function buildDemoSeedData() {
     /* 사명자(사명 1개 이상)는 외적 단계 A로 일치시킨다 */
     if (normalizeDutyList(s.duties || []).length) s.external_stage = 'A';
   });
-  return expandDemoSeed(d);
+  const out = expandDemoSeed(d);
+  applySixMonthDemoHistory(out);
+  return out;
+}
+
+/* =========================================================
+   2-2. 6개월치 데이터 (2026-07-01 ~ 2026-12-29 · v7)
+   - 600명 전원: 주일·수요 출결(약 31,200건), 회비(7~12월 3,600건),
+     내적 성장 체크리스트(월별 3,600건), 교사 캘린더 활동(약 3,600건)
+   - 모두 결정적(seedless) 생성 — 같은 시드는 같은 결과
+   ========================================================= */
+function demoHash01(n) {
+  let x = (Number(n) | 0) ^ 0x9e3779b9;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+function demoServiceDatesInRange(startYmd, endYmd) {
+  const out = [];
+  const s = parseYmd(startYmd), e = parseYmd(endYmd);
+  if (!s || !e) return out;
+  const d = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  while (d <= e) {
+    const dow = d.getDay();
+    if (dow === 0 || dow === 3) out.push({ date: ymdOf(d), service_type: dow === 0 ? '주일' : '수요' });
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+function demoExtLevel(ext) {
+  const c = normalizeExternalStage(ext);
+  if (c === 'A') return 1.0;
+  if (c === 'B') return 0.8;
+  if (c === 'C') return 0.6;
+  if (c === 'D-1' || c === 'D-2') return 0.45;
+  if (c === 'E') return 0.3;
+  if (c === 'F' || c === 'G') return 0.1;
+  return 0.5;
+}
+const DEMO_MONTH_TREND = { 7: -0.055, 8: -0.04, 9: -0.02, 10: 0.01, 11: 0.035, 12: 0.06 };
+const DEMO_REASON_MEMOS = { '병가': '감기 몸살', '타지': '타 지역 방문', '가정행사': '가족 행사', '유약': '몸이 좋지 않음', '학업': '시험 기간', '장결': '장기 결석', '선입교': '선행 입교 프로그램' };
+const DEMO_MONTHS_6 = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+function demoPickWeighted(weights, t) {
+  let acc = 0;
+  for (let i = 0; i < weights.length; i++) { acc += weights[i]; if (t < acc) return i; }
+  return weights.length - 1;
+}
+function demoTeacherForDept(d, grade, dept) {
+  const list = (d.staff || []).filter(m => m.role === '교사' && m.grade === grade && m.department === dept);
+  if (list.length) return list[0];
+  return { id: 'M07', name: '한지민' };
+}
+function demoDateInMonth(month, daySeed) {
+  return `${month}-${demoPad2(1 + (daySeed % 27))}`;
+}
+function demoMonthSundays(month) {
+  return demoServiceDatesInRange(`${month}-01`, `${month}-31`).filter(x => x.service_type === '주일').map(x => x.date);
+}
+
+function applySixMonthDemoHistory(d) {
+  const students = d.students || [];
+  const n = students.length;
+  const services = demoServiceDatesInRange(DEMO_DATA_START, DEMO_DATA_END);
+  const att = [];
+  let attSeq = 1;
+  /* ---------- 1) 출결: 600명 × 주일·수요 전체 ---------- */
+  const weekNoise = {};
+  for (let i = 0; i < services.length; i++) {
+    const wk = Math.floor(i / 2);
+    weekNoise[wk] = (demoHash01(wk * 7919 + 131) - 0.5) * 0.055;
+  }
+  const statusRest = [
+    '영상', '이외 교사 대체', '당일 회관 교사대체', '결석'
+  ];
+  const restWeights = [0.30, 0.24, 0.22, 0.24];
+  const reasonWeights = [0.20, 0.16, 0.12, 0.10, 0.20, 0.10, 0.12];
+  students.forEach((stu, i) => {
+    const level = demoExtLevel(stu.external_stage);
+    const stuBias = (demoHash01(i * 15485863 + 97) - 0.5) * 0.10;
+    const teacher = demoTeacherForDept(d, stu.grade, stu.department);
+    services.forEach((sv, si) => {
+      const month = Number(sv.date.slice(5, 7));
+      const svcOff = sv.service_type === '주일' ? 0.085 : -0.035;
+      const wkNoise = weekNoise[Math.floor(si / 2)] || 0;
+      const recNoise = (demoHash01(i * 104729 + si * 15485863 + 17) - 0.5) * 0.12;
+      let p = 0.42 + 0.30 * level + svcOff + (DEMO_MONTH_TREND[month] || 0) + wkNoise + stuBias + recNoise;
+      p = Math.max(0.04, Math.min(0.96, p));
+      const v = demoHash01(i * 73856093 + si * 19349663 + 3);
+      let status = '본예배', reason = '', memo = '';
+      if (v >= p) {
+        const r = (v - p) / Math.max(0.01, 1 - p);
+        status = statusRest[demoPickWeighted(restWeights, Math.min(0.999, r))];
+        const rt = demoHash01(i * 83492791 + si * 51539607 + 29);
+        reason = ATT_REASONS[demoPickWeighted(reasonWeights, rt)];
+        if (demoHash01(i * 2654435761 + si * 40503 + 7) < 0.32) memo = DEMO_REASON_MEMOS[reason] || '';
+      }
+      const minute = 10 + (attSeq % 45);
+      att.push({
+        id: 'A' + String(attSeq).padStart(5, '0'),
+        date: sv.date, service_type: sv.service_type, student_id: stu.id, student_name: stu.name,
+        grade: stu.grade, department: stu.department, status, reason, memo,
+        recorded_by: teacher.name, updated_at: `${sv.date}T11:${demoPad2(minute > 59 ? 55 : minute)}:00.000Z`
+      });
+      attSeq += 1;
+    });
+  });
+  d.attendance = att;
+
+  /* ---------- 2) 회비: 2026-07 ~ 2026-12 월 10,000원 ---------- */
+  const dues = [];
+  let duesSeq = 1;
+  const monthOffsets = { '2026-07': -0.05, '2026-08': -0.035, '2026-09': -0.02, '2026-10': 0.01, '2026-11': 0.035, '2026-12': 0.06 };
+  students.forEach((stu, i) => {
+    const level = demoExtLevel(stu.external_stage);
+    const teacher = demoTeacherForDept(d, stu.grade, stu.department);
+    DEMO_MONTHS_6.forEach((month, mi) => {
+      const hv = demoHash01(i * 19349663 + mi * 83492791 + 41);
+      let status = '완납';
+      let pp = 0.56 + 0.26 * level + (monthOffsets[month] || 0) + (demoHash01(i * 7919 + 11) - 0.5) * 0.12;
+      pp = Math.max(0.1, Math.min(0.95, pp));
+      if (hv >= pp + 0.035) status = '미납';
+      else if (hv >= pp) status = '면제';
+      const sundays = demoMonthSundays(month);
+      let paidDate = '';
+      if (status === '완납') {
+        const idx = (i + mi) % Math.max(1, Math.min(2, sundays.length - 1));
+        paidDate = sundays[idx] || `${month}-10`;
+      }
+      const amt = status === '면제' ? 0 : DUES_DEFAULT_AMOUNT;
+      dues.push({
+        id: 'D' + String(duesSeq).padStart(5, '0'), student_id: stu.id, month, amount: amt, status,
+        paid_date: paidDate, memo: status === '면제' ? '형편상 면제' : '',
+        updated_by: teacher.name, updated_at: `${paidDate || `${month}-06`}T12:${demoPad2((i + mi * 7) % 60)}:00.000Z`
+      });
+      duesSeq += 1;
+    });
+  });
+  d.dues = dues;
+
+  /* ---------- 3) 내적 성장 체크리스트: 2026-07 ~ 2026-12 월별 ---------- */
+  const stageChecks = [];
+  students.forEach((stu, i) => {
+    const level = demoExtLevel(stu.external_stage);
+    const teacher = demoTeacherForDept(d, stu.grade, stu.department);
+    const baseFinal = level >= 1 ? 6 : level >= 0.8 ? 5 : level >= 0.6 ? 4 : level >= 0.4 ? 3 : level >= 0.25 ? 2 : 1;
+    const finalStage = Math.max(0, Math.min(STAGE_MAX, baseFinal + ((demoHash01(i * 40503 + 9) < 0.35) ? 1 : 0) - ((demoHash01(i * 40503 + 19) < 0.25) ? 1 : 0)));
+    const span = 1 + (demoHash01(i * 7919 + 3) < 0.55 ? 1 : 0);
+    const startStage = Math.max(0, finalStage - span);
+    DEMO_MONTHS_6.forEach((month, mi) => {
+      const f = mi / (DEMO_MONTHS_6.length - 1);
+      const lv = startStage + (finalStage - startStage) * f;
+      const achieved = Math.floor(lv + 1e-9);
+      const frac = lv - achieved;
+      const trueMap = {};
+      STAGE_DEFS.forEach(def => { if (def.stage <= achieved) def.items.forEach(it => { trueMap[it.id] = true; }); });
+      const nextDef = STAGE_DEFS.find(x => x.stage === achieved + 1);
+      if (nextDef && frac > 0.05) {
+        const k = Math.min(nextDef.items.length - 1, Math.floor(frac * nextDef.items.length));
+        nextDef.items.slice(0, k).forEach(it => { trueMap[it.id] = true; });
+      }
+      stageChecks.push({
+        student_id: stu.id, month, checked_items: trueMap,
+        updated_at: `${month}-${mi === 5 ? '20' : '28'}T10:${demoPad2((i + mi) % 60)}:00.000Z`, updated_by: teacher.name
+      });
+    });
+  });
+  d.stageChecks = stageChecks;
+
+  /* ---------- 4) 교사 캘린더: 말씀데이트·심방·상담·행사·자기개발·개인업무·기타 ---------- */
+  const calendar = [];
+  let calSeq = 1;
+  const times = ['10:00', '13:00', '15:00', '17:00', '19:00'];
+  const wdRound = {};
+  const wdTitles = {};
+  const mkEv = (o) => {
+    const st = o.start_time || times[calSeq % times.length];
+    const sh = Number(st.slice(0, 2));
+    const endT = `${demoPad2(Math.min(23, sh + 1))}:${st.slice(3)}`;
+    const done = o.status === '완료';
+    const ev = {
+      id: 'T' + String(calSeq).padStart(5, '0'),
+      teacher_id: o.teacher.id, teacher_name: o.teacher.name, date: o.date, start_time: st, end_time: endT,
+      type: o.type, title: o.title, student_ids: o.student_ids || [], student_names: o.student_names || [],
+      memo: o.memo || '', status: done ? '완료' : '예정', activity: o.activity || '',
+      completed_at: done ? `${o.date}T${demoPad2(Math.min(23, sh + 1))}:10:00.000Z` : '',
+      updated_by: o.teacher.name, updated_at: `${o.date}T08:00:00.000Z`,
+      is_shared: o.is_shared === true
+    };
+    if (o.wdRep) ev.word_date_report = JSON.stringify(o.wdRep);
+    calendar.push(ev);
+    calSeq += 1;
+  };
+  const depts = [];
+  (d.grades || []).forEach((g, gi) => (d.departments || []).forEach((dep, di) => depts.push({ grade: g, dept: dep, gi, di })));
+  const byDept = {};
+  students.forEach(s => { const key = `${s.grade}|${s.department}`; (byDept[key] = byDept[key] || []).push(s); });
+  /* 두 달 연속 미만남 주의 학생이 현실적으로 생기도록, 약 13%는 최근 만남 대상에서 제외되는 '잠잠한' 학생으로 둔다 */
+  const activeFlag = new Map();
+  students.forEach((s, i) => activeFlag.set(s.id, demoHash01(i * 3571 + 23) >= 0.13));
+  depts.forEach((unit, deptNo) => {
+    const teacher = demoTeacherForDept(d, unit.grade, unit.dept);
+    const list = (byDept[`${unit.grade}|${unit.dept}`] || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    if (!list.length) return;
+    const activeList = list.filter(s => activeFlag.get(s.id));
+    const pickFrom = activeList.length >= 5 ? activeList : list;
+    const pickStu = rawIdx => {
+      const len = pickFrom.length;
+      for (let t = 0; t < len; t++) { const s = pickFrom[(((rawIdx + t) % len) + len) % len]; if (activeFlag.get(s.id) || pickFrom === list) return s; }
+      return pickFrom[rawIdx % len];
+    };
+    DEMO_MONTHS_6.forEach((month, mi) => {
+      /* 활동 강도: 3분기→4분기로 갈수록 말씀데이트·심방·상담이 늘어나는 흐름 (부서별 ±10% 변동) */
+      const monthNo = Number(month.slice(5, 7));
+      const actFactor = ({ 7: 0.70, 8: 0.78, 9: 0.86, 10: 1.0, 11: 1.13, 12: 1.28 })[monthNo] || 1;
+      const jitter = 0.9 + 0.2 * demoHash01(deptNo * 97 + mi * 131 + 7);
+      const nWd = Math.max(2, Math.min(5, Math.round(4 * actFactor * jitter)));
+      const nVisit = Math.max(1, Math.min(3, Math.round(2 * actFactor * jitter)));
+      const nCounsel = Math.max(1, Math.min(3, Math.round(1.6 * actFactor * jitter)));
+      /* 말씀데이트 (완료) */
+      for (let j = 0; j < nWd; j++) {
+        const stu = pickStu(mi * 3 + j * 2);
+        if (!stu) continue;
+        const day = demoDateInMonth(month, deptNo * 5 + mi * 7 + j * 3 + 2);
+        const round = (wdRound[stu.id] || 0) + 1;
+        const prevTitles = wdTitles[stu.id] || [];
+        const title = DEMO_WD_TITLES[(round - 1) % DEMO_WD_TITLES.length];
+        let wdRep = null;
+        if ((deptNo * 7 + mi * 3 + j) % 8 === 0) {
+          const decChecked = stageChecks.find(r => r.student_id === stu.id && r.month === '2026-12');
+          const frontier = demoFrontierFromChecked(decChecked ? decChecked.checked_items : {});
+          wdRep = demoWordDateReport(stu, day, round, title, prevTitles, frontier, deptNo + mi + j + round);
+          wdTitles[stu.id] = prevTitles.concat([{ round, title }]);
+        }
+        wdRound[stu.id] = round;
+        mkEv({ teacher, date: day, type: '말씀데이트', title: `말씀데이트 — ${stu.name}`, student_ids: [stu.id], student_names: [stu.name],
+          status: '완료', activity: '말씀 나눔 · 목표 점검 및 다음 모임 약속', wdRep });
+      }
+      /* 심방 (완료) */
+      for (let j = 0; j < nVisit; j++) {
+        const stu = pickStu(mi * 2 + 5 + j);
+        if (!stu) continue;
+        const day = demoDateInMonth(month, deptNo * 3 + mi * 5 + j * 11 + 6);
+        mkEv({ teacher, date: day, type: '심방', title: `심방 — ${stu.name}`, student_ids: [stu.id], student_names: [stu.name],
+          status: '완료', activity: '가정 방문 · 안부 확인 및 말씀 나눔' });
+      }
+      /* 상담 (완료) */
+      for (let j = 0; j < nCounsel; j++) {
+        const stu = pickStu(mi * 3 + 7 + j);
+        if (!stu) continue;
+        const day = demoDateInMonth(month, deptNo * 11 + mi * 2 + j * 13 + 9);
+        mkEv({ teacher, date: day, type: '상담', title: `상담 — ${stu.name}`, student_ids: [stu.id], student_names: [stu.name],
+          status: '완료', activity: '학교 생활·신앙 고민 상담' });
+      }
+      /* 개인업무(월 1회) · 자기개발(격월) · 기타(격월) */
+      const isDec = mi === 5;
+      mkEv({ teacher, date: isDec ? '2026-12-30' : demoDateInMonth(month, deptNo + mi * 4 + 14), type: '개인업무', title: '개인업무 — 주간 보고 정리',
+        status: isDec ? '예정' : '완료', activity: isDec ? '' : '주간 보고 · 출결 정리' });
+      if (mi % 2 === 0) mkEv({ teacher, date: demoDateInMonth(month, deptNo * 7 + mi + 18), type: '자기개발', title: '자기개발 — 말씀 묵상', status: '완료', activity: '말씀 묵상 · 교사 훈련' });
+      if (mi % 2 === 1) mkEv({ teacher, date: demoDateInMonth(month, deptNo * 13 + mi + 21), type: '기타', title: '기타 — 부서 분반 준비', status: '완료', activity: '분반 자료 준비' });
+    });
+    /* 이번 주(2026-12-28~2027-01-03) 예정 일정 */
+    const nextStu = pickStu(5 * 3 + 4);
+    if (nextStu) {
+      mkEv({ teacher, date: deptNo % 2 === 0 ? '2026-12-30' : '2026-12-31', type: '말씀데이트', title: `말씀데이트 — ${nextStu.name}`, student_ids: [nextStu.id], student_names: [nextStu.name], status: '예정' });
+    }
+    if (deptNo % 2 === 0) {
+      const vs = pickStu(5 * 2 + 7);
+      mkEv({ teacher, date: '2026-12-31', type: '심방', title: `심방 — ${vs.name}`, student_ids: [vs.id], student_names: [vs.name], status: '예정' });
+    }
+    if (deptNo % 3 === 0) {
+      const cs = pickStu(5 * 3 + 8);
+      mkEv({ teacher, date: '2027-01-02', type: '상담', title: `상담 — ${cs.name}`, student_ids: [cs.id], student_names: [cs.name], status: '예정' });
+    }
+  });
+  /* 전체 공지 · 행사 (총무 / 서무) */
+  const gm = (d.staff || []).find(m => !isAdminRole(m.role, d.role_defs) && roleTierOf(m.role, d.role_defs) === 2) || (d.staff || [])[0] || { id: 'M04', name: '최민수' };
+  const adm = (d.staff || []).find(m => isAdminRole(m.role, d.role_defs)) || gm;
+  DEMO_MONTHS_6.forEach((month, mi) => {
+    const sundays = demoMonthSundays(month);
+    const sun = sundays[Math.min(1, sundays.length - 1)] || `${month}-14`;
+    mkEv({ teacher: gm, date: sun, type: '행사', title: `${Number(month.slice(5, 7))}월 학생회 행사`, status: mi === 5 ? '예정' : '완료', is_shared: true,
+      activity: mi === 5 ? '' : '학생회 월간 행사 진행', memo: '전체 교사 공유' });
+    mkEv({ teacher: adm, date: `${month}-05`, type: '기타', title: `${Number(month.slice(5, 7))}월 전체 공지`, status: '완료', is_shared: true, activity: '월간 공지 전달', memo: '전체 교사 공유' });
+  });
+  mkEv({ teacher: gm, date: '2027-01-02', type: '행사', title: '신년 학생회 행사', status: '예정', is_shared: true, memo: '전체 교사 공유' });
+  d.teacherCalendar = calendar;
+  return d;
 }
 
 const ICONS = {
@@ -4610,7 +4925,10 @@ const ICONS = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   trendUp: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
-  listCheck: '<line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/>'
+  listCheck: '<line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/>',
+  home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -4929,7 +5247,11 @@ const state = {
   cultureRequests: [],
   cultureFilter: '',
   cultureApprovalFilter: '', /* 승인 관리: 문화부 상태 필터 */
-  cultureModal: null
+  cultureModal: null,
+  /* 캘린더 검색·필터 (과장 이상은 기본 보기에서 내 일정+전체 공지만 보여 주고, 필터 시 전 학년 조회) */
+  calFilter: { grade: '', dept: '', teacher: '', q: '' },
+  /* 보고서 기간 퀵 탭: 'week' | 'month' | 'quarter' | 'year' */
+  calRepPeriod: 'week'
 };
 
 /* =========================================================
@@ -5225,16 +5547,35 @@ function attScopeRecords(staff) {
   return [];
 }
 function attRecordsByStudent(studentId) {
-  return state.attendance.filter(r => r.student_id === studentId)
-    .sort((a, b) => (b.date + b.service_type).localeCompare(a.date + a.service_type));
+  const idx = attIndex();
+  return idx.byStudent.get(studentId) || [];
 }
 function attRecordsForStudents(studentIds) {
   const set = new Set(studentIds);
   return state.attendance.filter(r => set.has(r.student_id));
 }
 function attFindRecord(studentId, date, serviceType) {
-  return state.attendance.find(r => r.student_id === studentId && r.date === date && r.service_type === serviceType) || null;
+  return attIndex().byKey.get(`${studentId}|${date}|${serviceType}`) || null;
 }
+/* 6개월 데이터(3만여 건) 성능용 인덱스 — 원본 배열이 바뀌면 자동 재구축 */
+let __attIndexCache = null;
+function attIndex() {
+  const src = state.attendance || [];
+  if (__attIndexCache && __attIndexCache.src === src && __attIndexCache.len === src.length) return __attIndexCache;
+  const byStudent = new Map();
+  const byKey = new Map();
+  src.forEach(r => {
+    if (!r) return;
+    let list = byStudent.get(r.student_id);
+    if (!list) { list = []; byStudent.set(r.student_id, list); }
+    list.push(r);
+    byKey.set(`${r.student_id}|${r.date}|${r.service_type}`, r);
+  });
+  byStudent.forEach(list => list.sort((a, b) => String(b.date + b.service_type).localeCompare(String(a.date + a.service_type))));
+  __attIndexCache = { src, len: src.length, byStudent, byKey };
+  return __attIndexCache;
+}
+function invalidateAttIndex() { __attIndexCache = null; }
 /* 로그인한 사람의 담당 범위 학생 */
 function attViewerScopeStudents() {
   const me = state.me;
@@ -5308,7 +5649,7 @@ function validateAttendanceInput(input, students) {
   if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
   const date = String((input && input.date) || '').trim();
   if (!parseYmd(date)) fail('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
-  if (date < ATT_START_DATE) fail('bad_request', '출결 관리는 2026년 12월부터 기록할 수 있습니다.');
+  if (date < ATT_START_DATE) fail('bad_request', '출결 관리는 2026년 7월 1일부터 기록할 수 있습니다.');
   const service_type = String((input && input.service_type) || '').trim();
   if (!ATT_SERVICE_TYPES.includes(service_type)) fail('bad_request', '예배 구분은 주일 또는 수요만 가능합니다.');
   const status = String((input && input.status) || '').trim();
@@ -5438,7 +5779,7 @@ function validateDuesInput(input, students) {
   if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
   const month = String((input && input.month) || '').trim();
   if (!isValidMonth(month)) fail('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
-  if (month < DUES_START_MONTH) fail('bad_request', '회비 관리는 2026년 12월부터 기록할 수 있습니다.');
+  if (month < DUES_START_MONTH) fail('bad_request', '회비 관리는 2026년 7월부터 기록할 수 있습니다.');
   const status = String((input && input.status) || '').trim();
   if (!DUES_STATUSES.includes(status)) fail('bad_request', '납부 상태는 완납·미납·면제 중 하나여야 합니다.');
   const hasAmount = input && input.amount !== undefined && input.amount !== null && input.amount !== '';
@@ -5574,10 +5915,10 @@ function calBirthdayStudentsOn(dateYmd, students, me) {
     .filter(s => birthdayMmddInYear(parseBirthMmdd(s), y) === md)
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
 }
-function calBirthdaysInYearMonth(me, year, month) {
+function calBirthdaysInYearMonth(me, year, month, studentsList) {
   const monthPrefix = pad2(month);
   const out = [];
-  (state.students || []).forEach(s => {
+  (studentsList || state.students || []).forEach(s => {
     if (!s || !canViewStudent(me, s)) return;
     const mmdd = parseBirthMmdd(s);
     if (!mmdd) return;
@@ -6063,8 +6404,34 @@ function stageTrueMap(checked) {
   STAGE_ITEM_IDS.forEach(id => { if (checked && checked[id] === true) out[id] = true; });
   return out;
 }
+/* 6개월 데이터(3,600건 체크리스트 · 3천여 일정) 성능용 인덱스 */
+let __stageIndexCache = null;
+function stageIndex() {
+  const sc = state.stageChecks || [];
+  const cal = state.calendar || [];
+  if (__stageIndexCache && __stageIndexCache.sc === sc && __stageIndexCache.scLen === sc.length && __stageIndexCache.cal === cal && __stageIndexCache.calLen === cal.length) return __stageIndexCache;
+  const recBySM = new Map();
+  sc.forEach(r => { if (r) recBySM.set(r.student_id + '|' + r.month, r); });
+  const meetByS = new Map();
+  cal.forEach(ev => {
+    if (!ev || ev.is_shared || ev.status !== CAL_STATUS_DONE || !STAGE_MEETING_TYPES.includes(ev.type)) return;
+    const d = String(ev.date || '');
+    if (!d) return;
+    (Array.isArray(ev.student_ids) ? ev.student_ids : []).forEach(sid => {
+      let m = meetByS.get(sid);
+      if (!m) { m = { dates: [], byMonth: new Map(), events: [] }; meetByS.set(sid, m); }
+      m.dates.push(d); m.events.push(ev);
+      const mon = d.slice(0, 7);
+      m.byMonth.set(mon, (m.byMonth.get(mon) || 0) + 1);
+    });
+  });
+  meetByS.forEach(m => m.dates.sort());
+  __stageIndexCache = { sc, scLen: sc.length, cal, calLen: cal.length, recBySM, meetByS };
+  return __stageIndexCache;
+}
+function invalidateStageIndex() { __stageIndexCache = null; }
 function stageCheckRecordFor(studentId, month) {
-  return (state.stageChecks || []).find(r => r && r.student_id === studentId && r.month === month) || null;
+  return stageIndex().recBySM.get(studentId + '|' + month) || null;
 }
 function stageCheckedMap(studentId, month) {
   const rec = stageCheckRecordFor(studentId, month);
@@ -6089,16 +6456,16 @@ function stageRecordFor(studentId, month) {
 }
 /* 말씀데이트 · 심방 완료 일정 = 만남 기록 (이중 입력 없이 교사 캘린더에서 자동 집계) */
 function stageMeetingEvents(studentId) {
-  return (state.calendar || []).filter(ev => ev && !ev.is_shared && ev.status === CAL_STATUS_DONE && STAGE_MEETING_TYPES.includes(ev.type)
-    && Array.isArray(ev.student_ids) && ev.student_ids.includes(studentId));
+  const m = stageIndex().meetByS.get(studentId);
+  return m ? m.events : [];
 }
 function stageMeetingCount(studentId, month) {
-  const prefix = String(month || '') + '-';
-  return stageMeetingEvents(studentId).filter(ev => String(ev.date || '').startsWith(prefix)).length;
+  const m = stageIndex().meetByS.get(studentId);
+  return m ? (m.byMonth.get(month) || 0) : 0;
 }
 function stageLastMeeting(studentId) {
-  const dates = stageMeetingEvents(studentId).map(ev => String(ev.date || '')).filter(Boolean).sort();
-  return dates.length ? dates[dates.length - 1] : '';
+  const m = stageIndex().meetByS.get(studentId);
+  return m && m.dates.length ? m.dates[m.dates.length - 1] : '';
 }
 function stageDaysBetween(fromYmd, toYmd) {
   const a = parseYmd(fromYmd), b = parseYmd(toYmd);
@@ -6249,13 +6616,183 @@ function datetimeLocalValue(v) {
 
 /* =========================================================
    5. 데모 스토어 (localStorage)
+   ---------------------------------------------------------
+   v7부터 6개월 데이터(출결 3만여 건 · 회비 3,600건 · 체크리스트 3,600건 · 캘린더 3천여 건)를
+   그대로 JSON으로 저장하면 localStorage 5MB를 넘기므로, 큰 배열은 컬럼형 컴팩트 배열로
+   인코딩해 저장하고 불러올 때 원래 객체 모양으로 복원한다. (pack: 'v7c')
    ========================================================= */
+const DEMO_PACK_TAG = 'v7c';
+function packStrTable() {
+  const list = [''];
+  const map = new Map([['', 0]]);
+  return {
+    list,
+    idx(s) {
+      const v = s === null || s === undefined ? '' : String(s);
+      if (map.has(v)) return map.get(v);
+      const i = list.length;
+      list.push(v); map.set(v, i);
+      return i;
+    }
+  };
+}
+function packDemoData(d) {
+  if (!d) return d;
+  const students = d.students || [];
+  const stuIdx = new Map();
+  students.forEach((s, i) => stuIdx.set(s.id, i));
+  const out = { ...d };
+  out.pack = DEMO_PACK_TAG;
+  out.seedVersion = d.seedVersion || DEMO_SEED_VERSION;
+  /* ----- 출결 ----- */
+  const svcMap = new Map(); const svcs = [];
+  const attMemo = packStrTable(); const attBy = packStrTable();
+  const attSnaps = {};
+  const attArr = (d.attendance || []).map((r, i) => {
+    const key = `${r.date}|${r.service_type}`;
+    if (!svcMap.has(key)) { svcMap.set(key, svcs.length); svcs.push(key); }
+    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const stu = si >= 0 ? students[si] : null;
+    if (!stu || stu.name !== r.student_name || stu.grade !== r.grade || stu.department !== r.department) {
+      attSnaps[i] = [r.student_id || '', r.student_name || '', r.grade || '', r.department || ''];
+    }
+    const stI = ATT_STATUSES.indexOf(r.status);
+    const rsI = ATT_REASONS.includes(r.reason) ? 1 + ATT_REASONS.indexOf(r.reason) : 0;
+    return [svcMap.get(key), si, stI, rsI, attMemo.idx(r.memo || ''), attBy.idx(r.recorded_by || '')];
+  });
+  out.att = { svcs, memo: attMemo.list, by: attBy.list, snap: attSnaps, rows: attArr };
+  delete out.attendance;
+  /* ----- 회비 ----- */
+  const monthsMap = new Map(); const months = [];
+  const duesMemo = packStrTable(); const duesBy = packStrTable();
+  const duesArr = (d.dues || []).map(r => {
+    if (!monthsMap.has(r.month)) { monthsMap.set(r.month, months.length); months.push(r.month); }
+    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const pd = /^\d{4}-\d{2}-(\d{2})$/.test(String(r.paid_date || '')) ? Number(String(r.paid_date).slice(8, 10)) : 0;
+    const amt = Number(r.amount) || 0;
+    const memo = r.memo && r.memo !== '형편상 면제' ? r.memo : (r.memo === '형편상 면제' ? '' : (r.memo || ''));
+    return [monthsMap.get(r.month), si, DUES_STATUSES.indexOf(r.status), pd, amt === DUES_DEFAULT_AMOUNT ? -1 : amt, r.memo === '형편상 면제' ? 0 : duesMemo.idx(memo), duesBy.idx(r.updated_by || '')];
+  });
+  out.duesP = { months, memo: duesMemo.list, by: duesBy.list, rows: duesArr };
+  delete out.dues;
+  /* ----- 성장 체크리스트 ----- */
+  const scMonthsMap = new Map(); const scMonths = [];
+  const scBy = packStrTable();
+  const stIdx = new Map(STAGE_ITEM_IDS.map((id, i) => [id, i]));
+  const scArr = (d.stageChecks || []).map(r => {
+    if (!scMonthsMap.has(r.month)) { scMonthsMap.set(r.month, scMonths.length); scMonths.push(r.month); }
+    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const checked = r.checked_items || {};
+    const items = [];
+    STAGE_ITEM_IDS.forEach(id => { if (checked[id] === true || checked[id] === 'true' || checked[id] === 'TRUE') items.push(stIdx.get(id)); });
+    return [scMonthsMap.get(r.month), si, items, scBy.idx(r.updated_by || '')];
+  });
+  out.scP = { months: scMonths, by: scBy.list, rows: scArr };
+  delete out.stageChecks;
+  /* ----- 교사 캘린더 ----- */
+  const calStr = packStrTable();
+  const calArr = (d.teacherCalendar || []).map(ev => {
+    const sids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+    const snames = Array.isArray(ev.student_names) ? ev.student_names : [];
+    return [
+      ev.date || '',
+      calStr.idx(ev.teacher_id || ''), calStr.idx(ev.teacher_name || ''), Math.max(0, CAL_TYPES.indexOf(ev.type)),
+      calStr.idx(ev.title || ''), calStr.idx(sids.join(',')), calStr.idx(snames.join(',')),
+      ev.status === CAL_STATUS_DONE ? 1 : 0, calStr.idx(ev.activity || ''), calStr.idx(ev.memo || ''),
+      calStr.idx(ev.start_time || ''), calStr.idx(ev.end_time || ''), ev.is_shared === true ? 1 : 0,
+      calStr.idx(ev.word_date_report || ''), calStr.idx(ev.completed_at || ''), calStr.idx(ev.updated_by || ''),
+      calStr.idx(ev.updated_at || ''), calStr.idx(ev.id || '')
+    ];
+  });
+  out.calP = { s: calStr.list, rows: calArr };
+  delete out.teacherCalendar;
+  return out;
+}
+function unpackDemoData(raw) {
+  if (!raw || raw.pack !== DEMO_PACK_TAG) return raw;
+  const d = { ...raw };
+  delete d.pack; delete d.att; delete d.duesP; delete d.scP; delete d.calP;
+  const students = d.students || [];
+  const stuById = new Map(students.map(s => [s.id, s]));
+  /* ----- 출결 복원 ----- */
+  const A = raw.att || {};
+  const svcs = A.svcs || [];
+  const attMemo = A.memo || ['']; const attBy = A.by || ['']; const attSnap = A.snap || {};
+  d.attendance = (A.rows || []).map((r, i) => {
+    const key = svcs[r[0]] || '|';
+    const cut = key.indexOf('|');
+    const date = key.slice(0, cut), service_type = key.slice(cut + 1);
+    const stu = r[1] >= 0 ? students[r[1]] : null;
+    const snap = attSnap[i] || attSnap[String(i)];
+    const sid = stu ? stu.id : (snap ? snap[0] : '');
+    const sname = snap ? snap[1] : (stu ? stu.name : '');
+    const grade = snap ? snap[2] : (stu ? stu.grade : '');
+    const department = snap ? snap[3] : (stu ? stu.department : '');
+    const status = ATT_STATUSES[r[2]] || ATT_MAIN_STATUS;
+    const reason = r[3] > 0 ? (ATT_REASONS[r[3] - 1] || '') : '';
+    return {
+      id: 'A' + String(i + 1).padStart(5, '0'), date, service_type, student_id: sid, student_name: sname,
+      grade, department, status, reason: status === ATT_MAIN_STATUS ? '' : reason,
+      memo: attMemo[r[4]] || '', recorded_by: attBy[r[5]] || '',
+      updated_at: `${date}T11:${demoPad2(10 + (i % 45))}:00.000Z`
+    };
+  });
+  /* ----- 회비 복원 ----- */
+  const P = raw.duesP || {};
+  const months = P.months || []; const dMemo = P.memo || ['']; const dBy = P.by || [''];
+  d.dues = (P.rows || []).map((r, i) => {
+    const month = months[r[0]] || '';
+    const stu = r[1] >= 0 ? students[r[1]] : null;
+    const status = DUES_STATUSES[r[2]] || '미납';
+    const paid_date = r[3] ? `${month}-${demoPad2(r[3])}` : '';
+    return {
+      id: 'D' + String(i + 1).padStart(5, '0'), student_id: stu ? stu.id : '', month,
+      amount: r[4] < 0 ? DUES_DEFAULT_AMOUNT : r[4], status, paid_date,
+      memo: status === '면제' ? '형편상 면제' : (dMemo[r[5]] || ''),
+      updated_by: dBy[r[6]] || '', updated_at: `${paid_date || `${month}-06`}T12:00:00.000Z`
+    };
+  });
+  /* ----- 성장 체크리스트 복원 ----- */
+  const S = raw.scP || {};
+  const scMonths = S.months || []; const scBy = S.by || [''];
+  d.stageChecks = (S.rows || []).map(r => {
+    const stu = r[1] >= 0 ? students[r[1]] : null;
+    const checked = {};
+    (r[2] || []).forEach(ix => { const id = STAGE_ITEM_IDS[ix]; if (id) checked[id] = true; });
+    return {
+      student_id: stu ? stu.id : '', month: scMonths[r[0]] || '', checked_items: checked,
+      updated_at: `${scMonths[r[0]] || '2026-12'}-28T10:00:00.000Z`, updated_by: scBy[r[3]] || ''
+    };
+  });
+  /* ----- 교사 캘린더 복원 ----- */
+  const C = raw.calP || {};
+  const cs = C.s || [''];
+  d.teacherCalendar = (C.rows || []).map(r => {
+    const sids = (cs[r[5]] || '').split(',').filter(Boolean);
+    const snames = (cs[r[6]] || '').split(',').filter(Boolean);
+    const ev = {
+      id: cs[r[17]] || '', teacher_id: cs[r[1]] || '', teacher_name: cs[r[2]] || '', date: r[0] || '',
+      start_time: cs[r[10]] || '', end_time: cs[r[11]] || '', type: CAL_TYPES[r[3]] || CAL_TYPES[CAL_TYPES.length - 1],
+      title: cs[r[4]] || '', student_ids: sids, student_names: snames, memo: cs[r[9]] || '',
+      status: r[7] ? CAL_STATUS_DONE : CAL_STATUS_PLANNED, activity: cs[r[8]] || '',
+      completed_at: cs[r[14]] || '', updated_by: cs[r[15]] || '', updated_at: cs[r[16]] || ''
+    };
+    if (r[12]) ev.is_shared = true;
+    const wdr = cs[r[13]] || '';
+    if (wdr) ev.word_date_report = wdr;
+    return ev;
+  });
+  return d;
+}
 const DemoStore = {
   _data: null,
   load() {
     if (this._data) return this._data;
     let d = null;
     try { d = JSON.parse(localStorage.getItem(STORE_KEYS.demoData) || 'null'); } catch (e) { d = null; }
+    if (d && d.pack === DEMO_PACK_TAG) {
+      try { d = unpackDemoData(d); } catch (e) { d = null; }
+    }
     /* 구버전 시드(seedVersion 불일치)나 깨진 저장 데이터는 최신 DEMO_SEED로 깨끗이 재초기화한다. */
     const invalid = !d || !Array.isArray(d.staff) || !Array.isArray(d.students) || !Array.isArray(d.grades) || !Array.isArray(d.departments);
     if (invalid || d.seedVersion !== DEMO_SEED_VERSION) {
@@ -6294,7 +6831,21 @@ const DemoStore = {
     if (state && state.org) state.org.role_defs = d.role_defs;
     return d;
   },
-  save() { localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(this._data)); },
+  save() {
+    if (this._persistOff) return;
+    try {
+      localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(packDemoData(this._data)));
+    } catch (e) {
+      try {
+        localStorage.removeItem(STORE_KEYS.demoData);
+        localStorage.setItem(STORE_KEYS.demoData, JSON.stringify(packDemoData(this._data)));
+      } catch (e2) {
+        this._persistOff = true;
+        try { console.warn('org-hr: localStorage 용량 초과 — 이번 세션은 메모리에만 유지합니다.', e2); } catch (e3) {}
+      }
+    }
+  },
+  packedJson() { return JSON.stringify(packDemoData(this._data)); },
   reset() { this._data = buildDemoSeedData(); this.save(); if (state && state.org) state.org.role_defs = this._data.role_defs; },
   _publicStaff(s) {
     return { id: s.id, name: s.name, role: s.role, grade: s.grade || '', department: s.department || '', sort: s.sort || 0,
@@ -7696,7 +8247,7 @@ function applyAuth(data) {
   state.duesMonth = duesDefaultMonth();
   state.calMode = 'month';
   state.calAnchor = todayYmd();
-  state.calReportAnchor = todayYmd();
+  state.calReportAnchor = attDefaultSelection().date;
   state.calRepMode = '';
   state.calRepGrade = '';
   state.calRepTeacherId = '';
@@ -7713,6 +8264,9 @@ function applyAuth(data) {
   state.cultureFilter = '';
   state.cultureApprovalFilter = '';
   state.cultureModal = null;
+  state.calFilter = { grade: '', dept: '', teacher: '', q: '' };
+  state.calRepPeriod = 'week';
+  invalidateAttIndex(); invalidateStageIndex();
 }
 function applyDataPayload(data) {
   if (data.me) state.me = data.me;
@@ -7734,6 +8288,7 @@ function applyDataPayload(data) {
   if (data.roomBookings) state.roomBookings = data.roomBookings;
   if (data.cultureRequests) state.cultureRequests = data.cultureRequests;
   if (data.token) state.token = data.token;
+  invalidateAttIndex(); invalidateStageIndex();
   sanitizeOrgStateRefs();
 }
 
@@ -7742,7 +8297,8 @@ function enterApp(data) {
   saveSession(data.token);
   const h = location.hash;
   if (!h || h === '#' || h === '#/login' || h === '#/org') {
-    history.replaceState(null, '', location.pathname + location.search + '#/org');
+    /* v7: 기본 진입 화면은 대/중/소 메뉴 홈 (#/home) — #/org는 그대로 조직도 */
+    history.replaceState(null, '', location.pathname + location.search + '#/home');
   }
   routeFromHash();
 }
@@ -7751,8 +8307,14 @@ function routeFromHash() {
   if (!isGatePassed()) { showGate(); return; } /* 게이트 통과 전에는 어떤 해시(#/admin 등)도 무시하고 게이트 화면만 */
   if (!state.token) { showLogin(); return; }
   const { parts } = parseHash();
-  const p0 = parts[0] || 'org';
-  if (p0 === 'org') {
+  const p0 = parts[0] || 'home';
+  if (p0 === 'home') {
+    state.view = 'home';
+    render();
+  } else if (p0 === 'my') {
+    state.view = 'my';
+    render();
+  } else if (p0 === 'org') {
     state.view = 'org';
     render();
   } else if (p0 === 'students') {
@@ -7786,15 +8348,15 @@ function routeFromHash() {
     render();
   } else if (p0 === 'calendar') {
     if (!state.calAnchor) state.calAnchor = todayYmd();
-    if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
+    if (!state.calReportAnchor) state.calReportAnchor = attDefaultSelection().date;
     /* #/calendar 로 새로 진입하면 월간 달력부터 — 주간보고서는 #/report 또는 서브탭으로 연다 */
     state.calMode = 'month';
     state.view = 'calendar';
     render();
   } else if (p0 === 'report') {
-    /* #/report — 일정·보고 → 주간보고서 탭 바로 열기 */
+    /* #/report — 일정·보고 → 보고서 탭 바로 열기 */
     if (!state.calAnchor) state.calAnchor = todayYmd();
-    if (!state.calReportAnchor) state.calReportAnchor = todayYmd();
+    if (!state.calReportAnchor) state.calReportAnchor = attDefaultSelection().date;
     state.calMode = 'report';
     state.view = 'calendar';
     render();
@@ -7805,8 +8367,8 @@ function routeFromHash() {
   } else if (p0 === 'rooms') {
     if (!canViewRoomsMenu(state.me)) {
       toast('룸 신청 메뉴는 주교사 이상 또는 룸 관리 권한을 위임받은 교사만 사용할 수 있습니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7819,8 +8381,8 @@ function routeFromHash() {
   } else if (p0 === 'approvals') {
     if (!canAccessApprovals(state.me)) {
       toast('승인 관리는 서무 또는 권한을 위임받은 담당 관리자만 접근할 수 있습니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7831,8 +8393,8 @@ function routeFromHash() {
     const target = state.staff.find(x => x.id === id);
     if (!target || !isStaffInViewerScope(state.me, target)) {
       toast('해당 교사 프로필은 조회 범위 밖입니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7843,8 +8405,8 @@ function routeFromHash() {
     const name = parts[1] || '';
     if (!canViewDeptProfile(state.me, name)) {
       toast('해당 부서 프로필은 조회 범위 밖입니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7855,8 +8417,8 @@ function routeFromHash() {
     const name = parts[1] || '';
     if (!canViewGradeProfile(state.me, name)) {
       toast('해당 학년 프로필은 조회 범위 밖입니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7866,8 +8428,8 @@ function routeFromHash() {
   } else if (p0 === 'admin') {
     if (!isAdmin(state.me)) {
       toast('조직 관리는 서무만 접근할 수 있습니다.', 'error');
-      history.replaceState(null, '', location.pathname + location.search + '#/org');
-      state.view = 'org';
+      history.replaceState(null, '', location.pathname + location.search + '#/home');
+      state.view = 'home';
       render();
       return;
     }
@@ -7877,8 +8439,8 @@ function routeFromHash() {
     state.orgEditing = null;
     render();
   } else {
-    history.replaceState(null, '', location.pathname + location.search + '#/org');
-    state.view = 'org';
+    history.replaceState(null, '', location.pathname + location.search + '#/home');
+    state.view = 'home';
     render();
   }
 }
@@ -8163,35 +8725,33 @@ function applyOrgChartScale() {
   }
 }
 
-/* 통합 내비게이션 모델 — 6개 이하 그룹 (조직도 · 학생 · 출결·회비 · 일정·보고 · 협조·룸/문화부 · 관리)
-   기존 해시 라우트(#/dues, #/stages, #/rooms, #/culture, #/approvals, #/report, #/calendar)는 그대로 진입 가능. */
+/* 통합 내비게이션 모델 (v7) — 고정 내비 5개 이하:
+   홈 · 나의 페이지 · 출결·회비 · 일정·보고 · 관리(서무 전용).
+   기존 해시 라우트(#/org, #/students, #/dues, #/stages, #/rooms, #/culture, #/approvals, #/report, #/calendar, #/admin 등)는 그대로 진입 가능. */
 function navModel() {
   const me = state.me;
-  const canRooms = canViewRoomsMenu(me);
-  const canAp = canAccessApprovals(me);
-  const ap = approvalPendingCounts();
-  const collabOnlyCulture = !canRooms && !canAp;
   const items = [
-    { id: 'org', label: '조직도', short: '조직도', icon: 'org', href: '#/org', active: ['org', 'deptProfile', 'gradeProfile', 'staffProfile'].includes(state.view) },
-    { id: 'students', label: '학생', short: '학생', icon: 'students', href: '#/students', active: ['list', 'profile', 'stages'].includes(state.view) },
+    { id: 'home', label: '홈', short: '홈', icon: 'home', href: '#/home', active: state.view === 'home' },
+    { id: 'my', label: '나의 페이지', short: '나의 페이지', icon: 'star', href: '#/my', active: state.view === 'my' },
     { id: 'attendance', label: '출결·회비', short: '출결·회비', icon: 'checkSquare', href: '#/attendance', active: ['attendance', 'dues'].includes(state.view) },
-    { id: 'calendar', label: '일정·보고', short: '일정·보고', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' },
-    { id: 'collab', label: collabOnlyCulture ? '문화부 협조' : '협조·룸', short: collabOnlyCulture ? '문화부' : '협조·룸', icon: 'megaphone',
-      href: canRooms ? '#/rooms' : (canAp ? '#/approvals' : '#/culture'), active: ['rooms', 'culture', 'approvals'].includes(state.view), badge: canAp ? ap.total : 0 }
+    { id: 'calendar', label: '일정·보고', short: '일정·보고', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' }
   ];
   if (isAdmin(me)) items.push({ id: 'admin', label: '관리', short: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin', admin: true });
   return items;
 }
 
-/* 통합 탭 안의 상단 서브탭(학생 목록↔성장 추이 · 출결↔회비 · 룸↔문화부↔승인 관리) */
+/* 통합 탭 안의 상단 서브탭(조직도↔학생↔성장 · 출결↔회비 · 룸↔문화부↔승인 관리) */
 function renderSectionSubtabs(kind) {
   const me = state.me;
   const badge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
-  if (kind === 'students') {
+  if (kind === 'students' || kind === 'orgstudents') {
+    const inOrg = state.view === 'org';
     const inStages = state.view === 'stages';
-    return `<nav class="subtabs section-subtabs" role="tablist" aria-label="학생 보기 전환" data-testid="students-subtabs">
-      <a class="subtab ${!inStages ? 'active' : ''}" href="#/students" role="tab" aria-selected="${!inStages}" data-testid="students-subtab-list">${icon('students', 15)} 학생 목록</a>
-      <a class="subtab ${inStages ? 'active' : ''}" href="#/stages" role="tab" aria-selected="${inStages}" data-testid="students-subtab-stages">${icon('trendUp', 15)} 성장 추이</a>
+    const inList = !inOrg && !inStages;
+    return `<nav class="subtabs section-subtabs" role="tablist" aria-label="조직·학생 보기 전환" data-testid="students-subtabs">
+      <a class="subtab ${inOrg ? 'active' : ''}" href="#/org" role="tab" aria-selected="${inOrg}" data-testid="orgstudents-subtab-org">${icon('org', 15)} 조직도</a>
+      <a class="subtab ${inList ? 'active' : ''}" href="#/students" role="tab" aria-selected="${inList}" data-testid="students-subtab-list">${icon('students', 15)} 학생</a>
+      <a class="subtab ${inStages ? 'active' : ''}" href="#/stages" role="tab" aria-selected="${inStages}" data-testid="students-subtab-stages">${icon('trendUp', 15)} 성장</a>
     </nav>`;
   }
   if (kind === 'attendance') {
@@ -8220,6 +8780,8 @@ function renderShell() {
   const navItems = navModel();
   const navBadge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
   const viewHtml =
+    state.view === 'home' ? renderHomeView() :
+    state.view === 'my' ? renderMyPageView() :
     state.view === 'org' ? renderOrgView() :
     state.view === 'list' ? renderListView() :
     state.view === 'profile' ? renderProfileView() :
@@ -8238,12 +8800,12 @@ function renderShell() {
   return `
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/org" aria-label="조직 인사데이터 홈">
+      <a class="brand" href="#/home" aria-label="조직 인사데이터 홈">
         <span class="brand-mark">${icon('org', 19)}</span>
         <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
       </a>
       <nav class="topnav" aria-label="주요 메뉴">
-        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ''}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, n.id === 'collab' ? 'approvals-badge' : `nav-badge-${n.id}`)}</a>`).join('')}
+        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ` data-testid="nav-${n.id}"`}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, `nav-badge-${n.id}`)}</a>`).join('')}
       </nav>
       <div class="topbar-right">
         <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span class="mode-full">${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span><span class="mode-short">${mode === 'sheet' ? '시트' : '데모'}</span></button>
@@ -8257,8 +8819,257 @@ function renderShell() {
   </header>
   <main class="main" id="main">${viewHtml}</main>
   <nav class="bottomnav" aria-label="하단 메뉴">
-    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.short}</span>${navBadge(n.badge || 0, n.id === 'collab' ? 'approvals-badge-m' : `nav-badge-m-${n.id}`)}</a>`).join('')}
+    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.short}</span>${navBadge(n.badge || 0, `nav-badge-m-${n.id}`)}</a>`).join('')}
   </nav>`;
+}
+
+/* =========================================================
+   11-1. 홈 (대/중/소 메뉴 목록) · ★ 나의 페이지
+   ========================================================= */
+function myScopeStudents() {
+  const me = state.me;
+  if (!me) return [];
+  if (isManagerUp(me)) return (state.students || []).slice();
+  return attViewerScopeStudents();
+}
+function myLatestServiceRate(records, serviceType) {
+  let latest = '';
+  records.forEach(r => { if (r.service_type === serviceType && r.date > latest) latest = r.date; });
+  if (!latest) return null;
+  const st = attStats(records.filter(r => r.service_type === serviceType && r.date === latest));
+  return { date: latest, rate: st.total ? st.mainRate : null, main: st.counts[ATT_MAIN_STATUS], total: st.total };
+}
+function mySummaryData() {
+  const me = state.me;
+  const students = myScopeStudents();
+  const ids = new Set(students.map(s => s.id));
+  const recs = (state.attendance || []).filter(r => ids.has(r.student_id) && r.archived !== true);
+  const sun = myLatestServiceRate(recs, '주일');
+  const wed = myLatestServiceRate(recs, '수요');
+  const month = duesDefaultMonth();
+  const dm = duesSummaryFor(students, state.dues, month);
+  const dmTarget = dm.total - dm.exemptCount;
+  const duesRate = dmTarget > 0 ? Math.round(dm.paidCount / dmTarget * 100) : 0;
+  const curM = todayMonth();
+  const prevM = shiftMonth(curM, -1);
+  let missed = 0;
+  students.forEach(s => { if (stageMeetingCount(s.id, curM) === 0 && stageMeetingCount(s.id, prevM) === 0) missed += 1; });
+  const wk = calWeekRange(todayYmd());
+  const myWeekPlanned = (state.calendar || []).filter(ev => ev && ev.teacher_id === me.id && ev.status !== CAL_STATUS_DONE && ev.date >= wk.start && ev.date <= wk.end)
+    .sort((a, b) => String(a.date + ' ' + (a.start_time || '')).localeCompare(String(b.date + ' ' + (b.start_time || ''))));
+  const myWeekDoneCounts = { '말씀데이트': 0, '심방': 0, '상담': 0 };
+  (state.calendar || []).forEach(ev => {
+    if (!ev || ev.teacher_id !== me.id || ev.status !== CAL_STATUS_DONE) return;
+    if (ev.date < wk.start || ev.date > wk.end) return;
+    if (myWeekDoneCounts[ev.type] !== undefined) myWeekDoneCounts[ev.type] += 1;
+  });
+  return { students, count: students.length, sun, wed, dues: dm, duesRate, duesMonth: month, missed, curM, prevM, myWeekPlanned, myWeekDoneCounts, weekRange: wk };
+}
+function myScopeLinks(me) {
+  const links = [];
+  const profile = { label: '내 프로필', href: `#/staff/${encodeURIComponent(me.id)}`, icon: 'user', testid: 'my-link-profile' };
+  if (isManagerUp(me)) {
+    links.push({ label: '전체 조직도', href: '#/org', icon: 'org', testid: 'my-link-org' });
+    links.push({ label: '전체 학생', href: '#/students', icon: 'students', testid: 'my-link-students' });
+    links.push({ label: '성장 현황', href: '#/stages', icon: 'trendUp', testid: 'my-link-stages' });
+    if (me.grade && state.org.grades.includes(me.grade)) links.push({ label: `나의 소속 · ${me.grade}`, href: `#/grade/${encodeURIComponent(me.grade)}`, icon: 'school', testid: 'my-link-own-grade' });
+    if (me.department) links.push({ label: `나의 소속 · ${me.department}`, href: `#/dept/${encodeURIComponent(me.department)}`, icon: 'org', testid: 'my-link-own-dept' });
+    links.push(profile);
+  } else if (isLeadTeacherRole(me.role)) {
+    links.push({ label: `${me.grade} 학년 프로필`, href: `#/grade/${encodeURIComponent(me.grade || '')}`, icon: 'school', testid: 'my-link-grade' });
+    links.push({ label: '담당 학생 목록', href: '#/students', icon: 'students', testid: 'my-link-students' });
+    links.push({ label: '출결 입력', href: '#/attendance', icon: 'checkSquare', testid: 'my-link-attendance' });
+    links.push(profile);
+  } else if (isTeacherRole(me.role)) {
+    if (me.department) links.push({ label: `${me.grade ? me.grade + ' ' : ''}${me.department} 프로필`, href: `#/dept/${encodeURIComponent(me.department)}`, icon: 'org', testid: 'my-link-dept' });
+    links.push({ label: me.club ? `${me.club} · 담당 학생` : '담당 학생 목록', href: '#/students', icon: 'students', testid: 'my-link-students' });
+    links.push({ label: '출결 입력', href: '#/attendance', icon: 'checkSquare', testid: 'my-link-attendance' });
+    links.push(profile);
+  } else {
+    links.push(profile);
+  }
+  return links;
+}
+function renderMyProfileCard() {
+  const me = state.me;
+  const info = staffScopeInfo(me);
+  const cls = roleClass(me.role);
+  const subParts = [];
+  if (isLeadTeacherRole(me.role) && me.grade) subParts.push(`${me.grade} 담당`);
+  if (isTeacherRole(me.role)) {
+    if (me.department) subParts.push(`${me.grade ? me.grade + ' ' : ''}${me.department} 담당`);
+    if (me.club) subParts.push(`${me.club} 담당`);
+  }
+  if (isManagerUp(me)) subParts.push(info.scope || '전체 학생 열람·관리');
+  return `<section class="my-profile-card" data-testid="my-profile-card">
+    <span class="my-avatar" aria-hidden="true">${icon('user', 24)}</span>
+    <div class="my-profile-main">
+      <div class="my-profile-name">
+        <b data-testid="my-profile-name">${esc(me.name)}</b>
+        <span class="role-badge role-${cls}" data-testid="my-profile-role">${esc(me.role)}</span>
+      </div>
+      <p class="my-profile-scope" data-testid="my-profile-scope">${esc(subParts.join(' · ') || '조직 구성원')}</p>
+    </div>
+    <span class="my-profile-tag">${icon('star', 13)} 나</span>
+  </section>`;
+}
+function renderMySummaryCards(sum) {
+  const sunTxt = sum.sun && sum.sun.rate !== null ? fmtRate(sum.sun.rate) : '–';
+  const wedTxt = sum.wed && sum.wed.rate !== null ? fmtRate(sum.wed.rate) : '–';
+  const card = (testid, label, value, unit, sub, tone) => `<div class="my-stat ${tone || ''}" data-testid="${testid}">
+      <small>${esc(label)}</small>
+      <b>${esc(value)}${unit ? `<span>${esc(unit)}</span>` : ''}</b>
+      <span class="my-stat-sub">${esc(sub)}</span>
+    </div>`;
+  return `<div class="my-stat-grid" data-testid="my-summary-cards">
+    ${card('my-stat-count', '담당 학생', String(sum.count), '명', isManagerUp(state.me) ? '전체 학생' : '내 조회 범위')}
+    ${card('my-stat-sun', '최근 주일 출석률', sunTxt, '', sum.sun ? `${sum.sun.date} · 본예배 ${sum.sun.main}/${sum.sun.total}` : '기록 없음', sunTxt !== '–' ? 'sun' : '')}
+    ${card('my-stat-wed', '최근 수요 출석률', wedTxt, '', sum.wed ? `${sum.wed.date} · 본예배 ${sum.wed.main}/${sum.wed.total}` : '기록 없음', wedTxt !== '–' ? 'wed' : '')}
+    ${card('my-stat-dues', `${Number(sum.duesMonth.slice(5, 7))}월 회비 납부율`, String(sum.duesRate), '%', `완납 ${sum.dues.paidCount} / 면제 제외 ${sum.dues.total - sum.dues.exemptCount}명`, 'dues')}
+    ${card('my-stat-missed', '두 달 연속 미만남', String(sum.missed), '명', `${Number(sum.prevM.slice(5, 7))}·${Number(sum.curM.slice(5, 7))}월 말씀데이트·심방 0회`, sum.missed ? 'warn' : '')}
+  </div>`;
+}
+function renderMyWeekSection(sum) {
+  const me = state.me;
+  const d0 = parseYmd(sum.weekRange.start), d1 = parseYmd(sum.weekRange.end);
+  const rangeTxt = `${d0 ? `${d0.getMonth() + 1}/${d0.getDate()}` : sum.weekRange.start} ~ ${d1 ? `${d1.getMonth() + 1}/${d1.getDate()}` : sum.weekRange.end}`;
+  const quick = [['말씀데이트', 'worddate'], ['심방', 'visit'], ['상담', 'counsel']].map(([t, cls]) =>
+    `<button type="button" class="btn btn-outline btn-sm my-quick-btn q-${cls}" data-action="quick-cal-new" data-type="${escAttr(t)}" data-testid="my-quick-${cls}">${icon('plus', 14)} ${esc(t)} 등록</button>`).join('');
+  const rows = sum.myWeekPlanned.map(ev => {
+    const d = parseYmd(ev.date);
+    const dTxt = d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : ev.date;
+    return `<button type="button" class="my-week-row cal-list-${CAL_TYPE_CLASS[ev.type] || 'etc'}" data-action="calendar-open" data-id="${escAttr(ev.id)}" data-testid="my-week-ev-${escAttr(ev.id)}">
+      ${calTypeBadge(ev.type)}
+      <span class="my-week-title"><b>${esc(ev.title || ev.type)}</b><small>${esc(dTxt)}${calTimeText(ev) ? ` ${esc(calTimeText(ev))}` : ''}</small></span>
+      <span class="my-week-status">예정</span>
+    </button>`;
+  }).join('');
+  return `<section class="my-section" data-testid="my-week-section">
+    <header class="my-section-head">
+      <h2>${icon('clock', 17)} 이번 주 일정 &amp; 할 일</h2>
+      <span class="my-week-range">${esc(rangeTxt)} · 이번 주 내 완료 말씀데이트 ${sum.myWeekDoneCounts['말씀데이트']} · 심방 ${sum.myWeekDoneCounts['심방']} · 상담 ${sum.myWeekDoneCounts['상담']}</span>
+    </header>
+    <div class="my-quick-row" data-testid="my-quick-row">${quick}</div>
+    <div class="my-week-list" data-testid="my-week-list">
+      ${rows || '<p class="att-empty" data-testid="my-week-empty">이번 주에 미진행(예정) 일정이 없습니다. 위 버튼으로 말씀데이트·심방·상담을 바로 등록할 수 있어요.</p>'}
+    </div>
+  </section>`;
+}
+function renderMyReportCard(sum) {
+  return `<section class="my-section my-report-card" data-testid="my-report-section">
+    <header class="my-section-head"><h2>${icon('listCheck', 17)} 내 보고서</h2></header>
+    <div class="my-report-body">
+      <div class="my-report-text">
+        <b>이번 주 내 활동</b>
+        <small>말씀데이트 ${sum.myWeekDoneCounts['말씀데이트']}건 · 심방 ${sum.myWeekDoneCounts['심방']}건 · 상담 ${sum.myWeekDoneCounts['상담']}건 완료</small>
+      </div>
+      <a class="btn btn-primary" href="#/report" data-action="open-week-report" data-testid="my-report-link">${icon('calendar', 15)} 이번 주 주간보고서 열기</a>
+    </div>
+  </section>`;
+}
+function renderMyHomeCard() {
+  const sum = mySummaryData();
+  const sunTxt = sum.sun && sum.sun.rate !== null ? fmtRate(sum.sun.rate) : '–';
+  const wedTxt = sum.wed && sum.wed.rate !== null ? fmtRate(sum.wed.rate) : '–';
+  return `<section class="my-home-card" data-testid="my-home-section">
+    <div class="my-home-top">
+      <div class="my-home-title"><span aria-hidden="true">★</span> 나의 페이지</div>
+      <a class="my-home-more" href="#/my" data-testid="my-home-link-page">전체 보기 ${icon('chevron', 14)}</a>
+    </div>
+    ${renderMyProfileCard()}
+    <div class="my-home-stats" data-testid="my-home-stats">
+      <span class="my-home-pill"><small>담당</small><b>${sum.count}명</b></span>
+      <span class="my-home-pill sun"><small>주일</small><b>${esc(sunTxt)}</b></span>
+      <span class="my-home-pill wed"><small>수요</small><b>${esc(wedTxt)}</b></span>
+      <span class="my-home-pill dues"><small>회비</small><b>${sum.duesRate}%</b></span>
+      <span class="my-home-pill ${sum.missed ? 'warn' : ''}"><small>두 달 미만남</small><b>${sum.missed}명</b></span>
+    </div>
+    <div class="my-home-actions">
+      <a class="btn btn-outline btn-sm" href="#/my" data-testid="my-home-action-week">${icon('clock', 14)} 이번 주 할 일 ${sum.myWeekPlanned.length}건</a>
+      <a class="btn btn-outline btn-sm" href="#/report" data-action="open-week-report" data-testid="my-home-action-report">${icon('copy', 14)} 내 보고서</a>
+      <a class="btn btn-outline btn-sm" href="#/attendance" data-testid="my-home-action-att">${icon('checkSquare', 14)} 출결·회비</a>
+    </div>
+  </section>`;
+}
+function renderMyPageView() {
+  const me = state.me;
+  const sum = mySummaryData();
+  const links = myScopeLinks(me).map(l => `<a class="my-link-chip" href="${l.href}" data-testid="${l.testid}">${icon(l.icon, 15)} ${esc(l.label)}</a>`).join('');
+  return `<div class="page my-page" data-testid="my-page-view">
+    <div class="page-head">
+      <div><h1><span aria-hidden="true">★</span> 나의 페이지</h1><p>${esc(me.name)} 님의 담당 요약과 이번 주 할 일, 바로가기를 한곳에 모았습니다.</p></div>
+    </div>
+    ${renderMyProfileCard()}
+    <section class="my-section" data-testid="my-links-section">
+      <header class="my-section-head"><h2>${icon('link', 17)} 내 담당 바로가기</h2></header>
+      <div class="my-link-grid" data-testid="my-links">${links}</div>
+    </section>
+    <section class="my-section" data-testid="my-summary-section">
+      <header class="my-section-head"><h2>${icon('students', 17)} 내 학생 요약</h2></header>
+      ${renderMySummaryCards(sum)}
+    </section>
+    ${renderMyWeekSection(sum)}
+    ${renderMyReportCard(sum)}
+  </div>`;
+}
+function renderHomeView() {
+  const me = state.me;
+  const canRooms = canViewRoomsMenu(me);
+  const canAp = canAccessApprovals(me);
+  const ap = approvalPendingCounts();
+  const sections = [
+    { no: 1, id: 'orgstudents', title: '조직 · 학생', icon: 'org', items: [
+      { label: '조직도', desc: '전체 조직도 · 교사 프로필', href: '#/org', icon: 'org', testid: 'home-menu-org' },
+      { label: '학생 관리', desc: '학생 목록 · 학생 프로필', href: '#/students', icon: 'students', testid: 'home-menu-students' },
+      { label: '성장 현황', desc: '단계 분포 · 두 달 연속 미만남', href: '#/stages', icon: 'trendUp', testid: 'home-menu-stages' }
+    ] },
+    { no: 2, id: 'attdues', title: '출결 · 회비', icon: 'checkSquare', items: [
+      { label: '예배 출결', desc: '주일·수요 출결 입력 · 출석 통계', href: '#/attendance', icon: 'checkSquare', testid: 'home-menu-attendance' },
+      { label: '회비', desc: '납부 기록 · 납부 요약', href: '#/dues', icon: 'wallet', testid: 'home-menu-dues' }
+    ] },
+    { no: 3, id: 'calrep', title: '일정 · 보고', icon: 'calendar', items: [
+      { label: '캘린더', desc: '월간/주간 달력 · 일정 등록', href: '#/calendar', icon: 'calendar', testid: 'home-menu-calendar' },
+      { label: '보고서', desc: '주간·월간·분기·연간 · 비교·그래프', href: '#/report', icon: 'listCheck', testid: 'home-menu-report' }
+    ] }
+  ];
+  const collabItems = [];
+  if (canRooms) collabItems.push({ label: '룸 신청', desc: '룸 대여 신청 · 내 신청 관리', href: '#/rooms', icon: 'door', testid: 'home-menu-rooms' });
+  collabItems.push({ label: '문화부 협조', desc: '협조 요청 · 진행 상태 확인', href: '#/culture', icon: 'megaphone', testid: 'home-menu-culture' });
+  if (canAp) collabItems.push({ label: '승인 관리', desc: '룸 승인·반려 · 문화부 수정 지시' + (ap.total ? ` · 대기 ${ap.total}건` : ''), href: '#/approvals', icon: 'shield', testid: 'home-menu-approvals', badge: ap.total });
+  if (collabItems.length) sections.push({ no: 4, id: 'collab', title: '협조 · 룸', icon: 'megaphone', items: collabItems });
+  if (isAdmin(me)) {
+    sections.push({ no: 5, id: 'admin', title: '관리', icon: 'admin', adminOnly: true, items: [
+      { label: '학년 · 부서 · 동아리 · 직책 설정', desc: '조직 구조 관리', href: '#/admin/org', icon: 'admin', testid: 'home-menu-admin-org' },
+      { label: '조직 인원 · 권한 관리', desc: '구성원 · 권한 위임', href: '#/admin/staff', icon: 'org', testid: 'home-menu-admin-staff' },
+      { label: '조직 배치', desc: '진급 · 이동 · 예약 배치', href: '#/admin/placement', icon: 'students', testid: 'home-menu-admin-placement' },
+      { label: '시스템', desc: '구글 시트 연동 · 보안 설정', href: '#/admin/sheet', icon: 'shield', testid: 'home-menu-admin-system' }
+    ] });
+  }
+  const sectionsHtml = sections.map(sec => `
+    <section class="home-section ${sec.adminOnly ? 'is-admin' : ''}" data-testid="home-section-${sec.id}">
+      <header class="home-section-head">
+        <span class="home-section-no">${sec.no}</span>
+        <h2>${esc(sec.title)}</h2>
+        ${sec.adminOnly ? `<span class="admin-only-badge">${icon('shield', 12)} 서무 전용</span>` : ''}
+      </header>
+      <div class="home-menu-grid">
+        ${sec.items.map(it => `<a class="home-menu-card" href="${it.href}" data-testid="${it.testid}">
+          <span class="home-menu-ico">${icon(it.icon, 19)}</span>
+          <span class="home-menu-text"><b>${esc(it.label)}${it.badge ? ` <span class="nav-badge inline">${it.badge}</span>` : ''}</b><small>${esc(it.desc)}</small></span>
+          ${icon('chevron', 16, 'home-menu-chev')}
+        </a>`).join('')}
+      </div>
+    </section>`).join('');
+  return `<div class="page home-page" data-testid="home-view">
+    <div class="page-head home-head">
+      <div>
+        <h1>${esc(me.name)} 님, 안녕하세요</h1>
+        <p>자주 쓰는 메뉴를 대분류별로 모았습니다. 눌러서 바로 이동하세요.</p>
+      </div>
+    </div>
+    ${renderMyHomeCard()}
+    <div class="home-menu-list" data-testid="home-menu">${sectionsHtml}</div>
+  </div>`;
 }
 
 /* =========================================================
@@ -8485,6 +9296,7 @@ function renderOrgView() {
         <span class="stat-chip">${icon('students', 15)} 내가 볼 수 있는 학생 <b>${visibleCount}</b>명</span>
       </div>
     </div>
+    ${renderSectionSubtabs('orgstudents')}
     <div class="org-chart-toolbar" data-testid="org-chart-toolbar" role="group" aria-label="조직도 보기 방식">
       <div class="org-zoom-toggle">
         <button type="button" class="org-zoom-btn ${(state.orgZoom || 'fit') === 'fit' ? 'active' : ''}" data-action="org-zoom" data-mode="fit" data-testid="org-zoom-fit" aria-pressed="${(state.orgZoom || 'fit') === 'fit'}">${icon('grid', 13)} 한눈에 보기</button>
@@ -8791,7 +9603,7 @@ function renderListView() {
   <div class="page" data-testid="list-view">
     <div class="list-head">
       <a class="back-link" href="#/org" data-testid="back-to-org">${icon('back', 16)} 조직도</a>
-      ${renderSectionSubtabs('students')}
+      ${renderSectionSubtabs('orgstudents')}
       <div class="list-head-row">
         <div>
           <h1 data-testid="list-title">${esc(ctx.title)}</h1>
@@ -10690,7 +11502,7 @@ function renderAttendanceView() {
     <div class="page-head">
       <div>
         <h1>주일 · 수요예배 출결</h1>
-        <p>2026년 12월부터의 주일·수요예배 출결을 기록합니다. <b>본예배</b>는 클릭 즉시 저장되고, 나머지 4개 상태는 사유·메모를 입력한 뒤 저장됩니다.</p>
+        <p>${esc(ATT_START_DATE)}부터의 주일·수요예배 출결을 기록합니다. <b>본예배</b>는 클릭 즉시 저장되고, 나머지 4개 상태는 사유·메모를 입력한 뒤 저장됩니다.</p>
       </div>
       <div class="stat-chips">
         <span class="stat-chip">${icon('students', 15)} 담당 학생 <b>${visible.length}</b>명</span>
@@ -10809,6 +11621,7 @@ async function saveAttendanceRecord(record) {
       const i = state.attendance.findIndex(r => r.id === res.record.id);
       if (i >= 0) state.attendance[i] = res.record; else state.attendance.push(res.record);
     }
+    invalidateAttIndex();
     return res.record || null;
   } catch (err) {
     handleApiError(err, '출결을 저장하지 못했습니다.');
@@ -11321,7 +12134,7 @@ function renderDuesView() {
     <div class="page-head">
       <div>
         <h1>학생 회비 관리</h1>
-        <p>월 회비 <b>${fmtWon(DUES_DEFAULT_AMOUNT)}</b> · 2026년 12월부터 월별 납부를 기록합니다. 상태 버튼을 누르면 바로 저장되고, 연필을 누르면 금액·납부일·메모를 상세 입력합니다.</p>
+        <p>월 회비 <b>${fmtWon(DUES_DEFAULT_AMOUNT)}</b> · 2026년 7월부터 월별 납부를 기록합니다. 상태 버튼을 누르면 바로 저장되고, 연필을 누르면 금액·납부일·메모를 상세 입력합니다.</p>
       </div>
       <div class="stat-chips">
         <span class="stat-chip">${icon('students', 15)} 담당 학생 <b>${students.length}</b>명</span>
@@ -11744,7 +12557,8 @@ function goWeeklyReportForStaff(targetId, mode) {
   if (!target) return;
   const grades = (state.org && state.org.grades) || [];
   const isLead = isLeadTeacherRole(target.role);
-  state.calReportAnchor = state.calReportAnchor || todayYmd();
+  state.calReportAnchor = state.calReportAnchor || attDefaultSelection().date;
+  state.calRepPeriod = 'week';
   state.calMode = 'report';
   if (isLead && mode !== 'teacher') {
     state.calRepMode = 'grade';
@@ -12214,15 +13028,395 @@ function buildNextWeekPlanText(plan) {
   return lines.join('\n');
 }
 
+/* =========================================================
+   4-2-3. 보고서 기간 퀵 탭 (주간 · 월간 · 분기 · 연간)
+   - 비교 분석(지난 기간 대비 ▲/▼/=) · SVG 꺾은선 그래프 · 100% 누적 색상 막대그래프
+   ========================================================= */
+const REP_PERIODS = [
+  { id: 'week', label: '주간', prevLabel: '지난주', thisLabel: '이번 주', lastLabel: '지난 주' },
+  { id: 'month', label: '월간', prevLabel: '지난달', thisLabel: '이번 달', lastLabel: '지난 달' },
+  { id: 'quarter', label: '분기', prevLabel: '지난 분기', thisLabel: '이번 분기', lastLabel: '지난 분기' },
+  { id: 'year', label: '연간', prevLabel: '지난해', thisLabel: '올해', lastLabel: '지난해' }
+];
+function repPeriod() { return ['week', 'month', 'quarter', 'year'].includes(state.calRepPeriod) ? state.calRepPeriod : 'week'; }
+function repPeriodDef(period) { return REP_PERIODS.find(p => p.id === period) || REP_PERIODS[0]; }
+function repRange(period, anchorYmd) { return attPeriodRange(period, anchorYmd || todayYmd()); }
+function repPrevRangeOf(period, range) { return repRange(period, addDaysYmd(range.start, -1)); }
+function repShiftReportAnchor(dir) {
+  const period = repPeriod();
+  const anchor = state.calReportAnchor || todayYmd();
+  const r = repRange(period, anchor);
+  state.calReportAnchor = dir > 0 ? addDaysYmd(r.end, 1) : addDaysYmd(r.start, -1);
+  render();
+}
+function repJumpReportPrev() {
+  const period = repPeriod();
+  const anchor = state.calReportAnchor || todayYmd();
+  const r = repRange(period, anchor);
+  state.calReportAnchor = addDaysYmd(r.start, -1);
+  render();
+}
+function repRangeLabel(period, range) {
+  const s = parseYmd(range.start), e = parseYmd(range.end);
+  if (period === 'week') {
+    return `${s ? `${s.getFullYear()}.${pad2(s.getMonth() + 1)}.${pad2(s.getDate())}(${CAL_DOW_KO[s.getDay()]})` : range.start} ~ ${e ? `${pad2(e.getMonth() + 1)}.${pad2(e.getDate())}(${CAL_DOW_KO[e.getDay()]})` : range.end}`;
+  }
+  if (period === 'month') return monthLabel(range.start.slice(0, 7));
+  if (period === 'quarter') {
+    const q = Math.floor((Number(range.start.slice(5, 7)) - 1) / 3) + 1;
+    return `${range.start.slice(0, 4)}년 ${q}분기 (${Number(range.start.slice(5, 7))}월~${Number(range.end.slice(5, 7))}월)`;
+  }
+  return `${range.start.slice(0, 4)}년 연간`;
+}
+function repMonthRange(month) {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return { start: `${month}-01`, end: `${month}-${pad2(last)}` };
+}
+function repQuarterRange(y, q) {
+  const sm = (q - 1) * 3 + 1, em = sm + 2;
+  const last = new Date(y, em, 0).getDate();
+  return { start: `${y}-${pad2(sm)}-01`, end: `${y}-${pad2(em)}-${pad2(last)}` };
+}
+function repBuildCache(students) {
+  const ids = new Set((students || []).map(s => s.id));
+  const recs = (state.attendance || []).filter(r => r && r.archived !== true && ids.has(r.student_id));
+  const events = (state.calendar || []).filter(ev => ev && ev.status === CAL_STATUS_DONE && !ev.is_shared && CAL_STUDENT_TYPES.includes(ev.type) && Array.isArray(ev.student_ids) && ev.student_ids.some(id => ids.has(id)));
+  return { ids, recs, events, count: (students || []).length };
+}
+function repStatsFrom(cache, start, end) {
+  const recs = cache.recs.filter(r => r.date >= start && r.date <= end);
+  const sun = attStats(recs.filter(r => r.service_type === '주일'));
+  const wed = attStats(recs.filter(r => r.service_type === '수요'));
+  const all = attStats(recs);
+  const counts = { '말씀데이트': 0, '심방': 0, '상담': 0 };
+  let totalEv = 0;
+  cache.events.forEach(ev => {
+    if (ev.date < start || ev.date > end) return;
+    totalEv += 1;
+    if (counts[ev.type] !== undefined) counts[ev.type] += 1;
+  });
+  return { sun, wed, all, counts, totalEv, start, end, recs };
+}
+function repDataBounds(cache) {
+  let min = '', max = '';
+  cache.recs.forEach(r => { if (r.date) { if (!min || r.date < min) min = r.date; if (!max || r.date > max) max = r.date; } });
+  return { min: min || ATT_START_DATE, max: max || todayYmd() };
+}
+/* 기간별 추이 시리즈 (차트·표 공용) */
+function repTrendSeries(period, anchor, cache) {
+  const bounds = repDataBounds(cache);
+  const points = [];
+  if (period === 'week') {
+    const cur = calWeekRange(anchor);
+    for (let i = 7; i >= 0; i--) {
+      const start = addDaysYmd(cur.start, -7 * i), end = addDaysYmd(cur.end, -7 * i);
+      const sd = parseYmd(start);
+      points.push({ label: `${sd.getMonth() + 1}/${sd.getDate()}`, start, end, stats: repStatsFrom(cache, start, end) });
+    }
+    return { points, unit: 'weeks' };
+  }
+  if (period === 'month') {
+    const baseMonth = String(anchor).slice(0, 7);
+    for (let i = 5; i >= 0; i--) {
+      const m = shiftMonth(baseMonth, -i);
+      const r = repMonthRange(m);
+      points.push({ label: `${Number(m.slice(5, 7))}월`, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+    }
+    return { points, unit: 'months' };
+  }
+  if (period === 'quarter') {
+    const endRange = repRange('quarter', anchor);
+    const ey = Number(endRange.start.slice(0, 4)), eq = Math.floor((Number(endRange.start.slice(5, 7)) - 1) / 3) + 1;
+    const sy = Number(bounds.min.slice(0, 4)), sm = Number(bounds.min.slice(5, 7));
+    const sq = Math.floor((sm - 1) / 3) + 1;
+    let y = sy, q = sq, guard = 0;
+    while (guard < 24) {
+      guard += 1;
+      const r = repQuarterRange(y, q);
+      points.push({ label: `${String(y).slice(2)} ${q}Q`, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+      if (y === ey && q === eq) break;
+      q += 1; if (q > 4) { q = 1; y += 1; }
+      if (y > ey || (y === ey && q > eq)) break;
+    }
+    if (points.length < 2) {
+      /* 데이터가 한 분기뿐이면 이전 분기도 함께 표시해 비교가 보이게 */
+      const py = eq === 1 ? ey - 1 : ey, pq = eq === 1 ? 4 : eq - 1;
+      const r = repQuarterRange(py, pq);
+      points.unshift({ label: `${String(py).slice(2)} ${pq}Q`, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+    }
+    return { points, unit: 'quarters' };
+  }
+  /* year: 데이터가 있는 해의 진행된 달 (월별) */
+  const ay = Number(String(anchor).slice(0, 4));
+  const ayMonth = String(anchor).slice(0, 7);
+  let startM = `${ay}-01`;
+  if (bounds.min > startM) startM = bounds.min.slice(0, 7);
+  let endM = `${ay}-12`;
+  if (ayMonth < endM) endM = ayMonth;
+  if (bounds.max.slice(0, 7) < endM && bounds.max.slice(0, 4) >= String(ay)) endM = bounds.max.slice(0, 7);
+  if (startM > endM) return { points, unit: 'months-year' };
+  let m = startM, guard = 0;
+  while (m <= endM && guard < 12) {
+    guard += 1;
+    const r = repMonthRange(m);
+    points.push({ label: `${Number(m.slice(5, 7))}월`, month: m, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+    m = shiftMonth(m, 1);
+  }
+  return { points, unit: 'months-year' };
+}
+function repDeltaHtml(cur, prev, unit) {
+  if (cur === null || cur === undefined) return '<span class="rep-delta none">–</span>';
+  if (prev === null || prev === undefined) return '<span class="rep-delta none">비교 없음</span>';
+  const d = cur - prev;
+  const eps = unit === '%p' ? 0.05 : 0.0001;
+  if (Math.abs(d) < eps) return '<span class="rep-delta same">= 0' + (unit === '%p' ? '%p' : '건') + '</span>';
+  const up = d > 0;
+  const txt = unit === '%p' ? `${up ? '+' : ''}${d.toFixed(1)}%p` : `${up ? '+' : ''}${Math.round(d)}건`;
+  return `<span class="rep-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(txt)}</span>`;
+}
+function repRateOf(st) { return st && st.total ? st.mainRate : null; }
+function repCompareHtml(period, cur, prev, prevRange, compareLabel) {
+  const pdef = repPeriodDef(period);
+  const prevHasData = !!(prev && ((prev.all && prev.all.total > 0) || (prev.totalEv || 0) > 0));
+  const pv = (v) => prevHasData ? v : null;
+  const items = [
+    { key: 'worddate', label: '말씀데이트 완료', cur: cur.counts['말씀데이트'], prev: pv(prev.counts['말씀데이트']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['말씀데이트']}건` : '데이터 없음' },
+    { key: 'visit', label: '심방 완료', cur: cur.counts['심방'], prev: pv(prev.counts['심방']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['심방']}건` : '데이터 없음' },
+    { key: 'counsel', label: '상담 완료', cur: cur.counts['상담'], prev: pv(prev.counts['상담']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['상담']}건` : '데이터 없음' },
+    { key: 'sun', label: '주일 출석률', cur: repRateOf(cur.sun), prev: pv(repRateOf(prev.sun)), unit: '%p', fmt: v => fmtRate(v), prevTxt: prevHasData && prev.sun.total ? fmtRate(prev.sun.mainRate) : '데이터 없음', sub: cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음' },
+    { key: 'wed', label: '수요 출석률', cur: repRateOf(cur.wed), prev: pv(repRateOf(prev.wed)), unit: '%p', fmt: v => fmtRate(v), prevTxt: prevHasData && prev.wed.total ? fmtRate(prev.wed.mainRate) : '데이터 없음', sub: cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음' }
+  ];
+  const cards = items.map(it => {
+    const delta = (it.cur === null || it.cur === undefined || it.prev === null || it.prev === undefined) ? 'none' : (Math.abs(it.cur - it.prev) < (it.unit === '%p' ? 0.05 : 0.0001) ? 0 : (it.cur > it.prev ? 1 : -1));
+    return `<div class="rep-cmp-card ${it.cur === null ? 'is-empty' : ''}" data-testid="rep-cmp-${it.key}" data-cur="${it.cur === null ? '' : escAttr(String(it.cur))}" data-prev="${it.prev === null ? '' : escAttr(String(it.prev))}" data-delta="${delta}">
+      <small class="rep-cmp-label">${esc(it.label)}</small>
+      <b class="rep-cmp-value">${it.cur === null || it.cur === undefined ? '–' : esc(it.fmt(it.cur))}</b>
+      <span class="rep-cmp-sub">${esc(it.sub || (it.unit === '건' ? '완료 일정' : ''))}</span>
+      <div class="rep-cmp-foot"><span class="rep-cmp-prev">${esc(pdef.prevLabel)} ${esc(it.prevTxt)}</span><span data-testid="rep-cmp-${it.key}-delta">${repDeltaHtml(it.cur, it.prev, it.unit)}</span></div>
+    </div>`;
+  }).join('');
+  const prevLb = repRangeLabel(period, prevRange);
+  const headNote = prevHasData ? compareLabel : `${prevLb} 기록 없음 — 비교 데이터 없음`;
+  return `<section class="rep-cmp" data-testid="rep-compare" data-period="${escAttr(period)}" data-prev-has-data="${prevHasData ? '1' : '0'}">
+    <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(pdef.prevLabel)} 대비 증감 <small>(비교 대상: ${esc(prevLb)})</small></h3><span class="rep-block-note">${esc(headNote || '')}</span></header>
+    <div class="rep-cmp-grid" data-testid="rep-cmp-grid">${cards}</div>
+  </section>`;
+}
+function repLegendHtml(items) {
+  return `<div class="rep-legend" data-testid="rep-legend">${items.map(it => `<span class="rep-legend-item"><i style="background:${it.color}"></i>${esc(it.label)}</span>`).join('')}</div>`;
+}
+function repNiceMax(v) {
+  if (!(v > 0)) return 5;
+  if (v <= 5) return 5; if (v <= 10) return 10; if (v <= 15) return 15; if (v <= 20) return 20; if (v <= 30) return 30; if (v <= 40) return 40; if (v <= 50) return 50;
+  return Math.ceil(v / 20) * 20;
+}
+function buildRepLineSvg(opts) {
+  const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
+  const W = compact ? 360 : 560, H = compact ? 216 : 236, padL = compact ? 34 : 44, padR = compact ? 16 : 26, padT = compact ? 26 : 30, padB = compact ? 36 : 42;
+  const labels = opts.labels || [];
+  const series = opts.series || [];
+  const n = Math.max(1, labels.length);
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const yMax = opts.yMax || 100, yMin = 0;
+  const xOf = i => n === 1 ? padL + innerW / 2 : padL + (innerW * i) / (n - 1);
+  const yOf = v => padT + innerH - innerH * ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin));
+  const ticks = opts.ticks || 4;
+  let grid = '';
+  for (let k = 0; k <= ticks; k++) {
+    const val = yMin + ((yMax - yMin) * k) / ticks;
+    const y = yOf(val).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${k === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
+    grid += `<text x="${padL - 7}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" class="rep-svg-tick">${opts.tickFmt ? esc(opts.tickFmt(val)) : Math.round(val)}</text>`;
+  }
+  let xlab = '';
+  labels.forEach((lb, i) => { xlab += `<text x="${xOf(i).toFixed(1)}" y="${H - 16}" text-anchor="middle" class="rep-svg-xlab">${esc(lb)}</text>`; });
+  let lines = '';
+  let dots = '';
+  series.forEach(s => {
+    const segs = [];
+    let open = false;
+    s.values.forEach((v, i) => {
+      if (v === null || v === undefined || Number.isNaN(v)) { open = false; return; }
+      const x = xOf(i), y = yOf(v);
+      segs.push(`${open ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`);
+      open = true;
+    });
+    if (segs.length) lines += `<path d="${segs.join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"${s.dash ? ' stroke-dasharray="5 4"' : ''} data-testid="rep-line-path-${escAttr(s.key)}"/>`;
+    s.values.forEach((v, i) => {
+      if (v === null || v === undefined) return;
+      const x = xOf(i), y = yOf(v);
+      const valTxt = s.fmt ? s.fmt(v) : (opts.valueFmt ? opts.valueFmt(v) : String(Math.round(v * 10) / 10));
+      const last = i === n - 1;
+      dots += `<g class="rep-svg-pt" data-series="${escAttr(s.key)}" data-index="${i}" data-value="${escAttr(String(v))}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="${s.color}" stroke-width="2.4"><title>${esc(`${s.name} · ${labels[i] || ''} · ${valTxt}`)}</title></circle>${last ? `<text x="${(x + (n > 1 ? 4 : 0)).toFixed(1)}" y="${(y - 9).toFixed(1)}" text-anchor="${n > 1 ? 'end' : 'middle'}" class="rep-svg-last" fill="${s.color}">${esc(valTxt)}</text>` : ''}</g>`;
+    });
+  });
+  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${lines}${dots}</svg>`;
+}
+function repDataTableHtml(labels, columns) {
+  return `<div class="rep-table-wrap"><table class="rep-mini-table" data-testid="rep-mini-table"><thead><tr><th>기간</th>${columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${labels.map((lb, i) => `<tr><th>${esc(lb)}</th>${columns.map(c => `<td>${c.values[i] === null || c.values[i] === undefined ? '–' : esc(String(c.fmt ? c.fmt(c.values[i]) : c.values[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function repStackedBarHtml(title, stats, key, missing) {
+  const total = stats.total + (missing || 0);
+  if (!total) return `<div class="rep-stack-row" data-testid="rep-stack-${key}"><div class="rep-stack-head"><span class="rep-stack-title">${esc(title)}</span></div><p class="att-empty">기간 내 출결 기록이 없습니다.</p></div>`;
+  const segs = ATT_STATUSES.map(st => ({ name: st, count: stats.counts[st], pct: (stats.counts[st] / total) * 100, color: ATT_STATUS_COLORS[st], ink: ATT_STATUS_INKS[st], border: ATT_STATUS_BORDERS[st], cls: ATT_STATUS_CLASS[st] }));
+  if (missing > 0) segs.push({ name: '미기록', count: missing, pct: (missing / total) * 100, color: ATT_MISSING_COLOR, ink: ATT_MISSING_INK, border: '#cbd5e1', cls: 'missing' });
+  const shortName = s => s.name === '당일 회관 교사대체' ? '회관대체' : s.name === '이외 교사 대체' ? '이외대체' : s.name;
+  const segHtml = segs.filter(s => s.count > 0).map(s => `<button type="button" class="rep-stack-seg" style="width:${s.pct.toFixed(2)}%;background:${s.color};color:${s.ink}" data-action="rep-stack-detail" data-key="${escAttr(key)}" data-status="${escAttr(s.name)}" data-count="${s.count}" data-pct="${s.pct.toFixed(1)}" data-total="${total}" data-title="${escAttr(title)}" data-testid="rep-stack-seg-${key}-${escAttr(s.cls)}" aria-label="${escAttr(`${s.name} ${s.count}건 ${s.pct.toFixed(1)}%`)}" title="${escAttr(`${s.name} · ${s.count}건 · ${s.pct.toFixed(1)}%`)}">${s.pct >= 9 ? `<span>${esc(shortName(s))} ${s.pct.toFixed(1)}%</span>` : ''}</button>`).join('');
+  const legendHtml = segs.map(s => `<button type="button" class="rep-stack-legend-item ${s.count ? '' : 'is-zero'}" data-action="rep-stack-detail" data-key="${escAttr(key)}" data-status="${escAttr(s.name)}" data-count="${s.count}" data-pct="${s.pct.toFixed(1)}" data-total="${total}" data-title="${escAttr(title)}" data-testid="rep-stack-legend-${key}-${escAttr(s.cls)}"><i style="background:${s.color};border-color:${s.border}"></i><span>${esc(s.name)}</span><b>${s.count}</b><small>${s.pct.toFixed(1)}%</small></button>`).join('');
+  return `<div class="rep-stack-row" data-testid="rep-stack-${key}">
+    <div class="rep-stack-head"><span class="rep-stack-title">${esc(title)}</span><small class="rep-stack-total">총 ${total}건</small></div>
+    <div class="rep-stack-bar" role="img" aria-label="${escAttr(`${title} 출결 상태 100% 누적 막대`)}" data-testid="rep-stack-bar-${key}">${segHtml}</div>
+    <div class="rep-stack-legend" data-testid="rep-stack-legend-box-${key}">${legendHtml}</div>
+  </div>`;
+}
+function openRepStackDetailModal(d) {
+  const status = d.status;
+  if (!status) return;
+  const count = Number(d.count) || 0;
+  const pct = d.pct || '0.0';
+  const total = d.total || '';
+  const title = d.title || '출결 상태';
+  const isMissing = status === '미기록';
+  const color = isMissing ? ATT_MISSING_COLOR : (ATT_STATUS_COLORS[status] || '#e5e7eb');
+  const ink = isMissing ? ATT_MISSING_INK : (ATT_STATUS_INKS[status] || '#334155');
+  const desc = isMissing ? '해당 예배 칸에 출결 기록이 없는 학생 수입니다.' : `${status} 상태로 기록된 예배 출석입니다.`;
+  modalOpen(`
+    <div class="modal-head"><h2>출결 상태 상세</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기">${icon('x', 18)}</button></div>
+    <div class="rep-stack-modal" data-testid="rep-stack-detail-modal">
+      <span class="rep-stack-swatch" style="background:${color};color:${ink}">${esc(status)}</span>
+      <b data-testid="rep-stack-detail-count">${count}건 · ${esc(String(pct))}%</b>
+      <small>${esc(title)} · 전체 ${esc(String(total))}건 기준</small>
+      <p class="modal-message">${esc(desc)}</p>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="rep-stack-detail-close">닫기</button></div>`);
+}
+function repExpectedMissing(cache, stats) {
+  /* 기간 안의 예배 칸 수 × 학생 수 − 기록된 건수 = 미기록 */
+  const keys = new Set();
+  cache.recs.forEach(r => { if (r.date >= stats.start && r.date <= stats.end) keys.add(`${r.date}|${r.service_type}`); });
+  const expected = keys.size * cache.count;
+  return Math.max(0, expected - stats.all.total);
+}
+function repStackedSectionHtml(cache, cur, periodLabel) {
+  const allMissing = repExpectedMissing(cache, cur);
+  const sunKeys = new Set(); const wedKeys = new Set();
+  cache.recs.forEach(r => { if (r.date >= cur.start && r.date <= cur.end) { if (r.service_type === '주일') sunKeys.add(r.date); else if (r.service_type === '수요') wedKeys.add(r.date); } });
+  const sunMissing = Math.max(0, sunKeys.size * cache.count - cur.sun.total);
+  const wedMissing = Math.max(0, wedKeys.size * cache.count - cur.wed.total);
+  return `<section class="rep-card rep-stack-card" data-testid="rep-stacked-section">
+    <header class="rep-block-head"><h3>${icon('listCheck', 16)} 출결 상태 100% 누적 막대 <small>(${esc(periodLabel)})</small></h3><span class="rep-block-note">막대 조각을 누르면 상세 · 색상은 5종 상태 공통 색</span></header>
+    ${repStackedBarHtml(`전체 (${periodLabel})`, cur.all, 'all', allMissing)}
+    ${repStackedBarHtml('주일예배', cur.sun, 'sun', sunMissing)}
+    ${repStackedBarHtml('수요예배', cur.wed, 'wed', wedMissing)}
+  </section>`;
+}
+function repChartsSectionHtml(period, anchor, cache, cur, prevRange) {
+  const pdef = repPeriodDef(period);
+  const tr = repTrendSeries(period, anchor, cache);
+  const pts = tr.points;
+  const labels = pts.map(p => p.label);
+  const sunVals = pts.map(p => repRateOf(p.stats.sun));
+  const wedVals = pts.map(p => repRateOf(p.stats.wed));
+  const wdVals = pts.map(p => p.stats.counts['말씀데이트']);
+  const viVals = pts.map(p => p.stats.counts['심방']);
+  const coVals = pts.map(p => p.stats.counts['상담']);
+  const isYear = period === 'year';
+  const cum = arr => { let s = 0; return arr.map(v => (s += v)); };
+  const wdValsC = isYear ? cum(wdVals) : wdVals;
+  const viValsC = isYear ? cum(viVals) : viVals;
+  const coValsC = isYear ? cum(coVals) : coVals;
+  const attSeries = [
+    { key: 'sun', name: '주일 출석률', color: '#2563eb', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
+    { key: 'wed', name: '수요 출석률', color: '#0d9488', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
+  ];
+  const actColors = { '말씀데이트': '#7c3aed', '심방': '#ea580c', '상담': '#0891b2' };
+  const actSeries = [
+    { key: 'worddate', name: '말씀데이트', color: actColors['말씀데이트'], values: wdValsC, fmt: v => `${v}건` },
+    { key: 'visit', name: '심방', color: actColors['심방'], values: viValsC, fmt: v => `${v}건` },
+    { key: 'counsel', name: '상담', color: actColors['상담'], values: coValsC, fmt: v => `${v}건` }
+  ];
+  const maxAct = Math.max(1, ...wdValsC, ...viValsC, ...coValsC);
+  const titleByPeriod = {
+    week: ['최근 8주 예배 출석률 추이', '최근 8주 사역 활동 건수 추이'],
+    month: ['최근 6개월 예배 출석률 추이', '최근 6개월 사역 활동 건수 추이'],
+    quarter: ['분기별 예배 출석률 추이', '분기별 사역 활동 건수 추이'],
+    year: [`${String(anchor).slice(0, 4)}년 월별 예배 출석률 추이 (${pts.length ? pts[0].label + '~' + pts[pts.length - 1].label : ''})`, `${String(anchor).slice(0, 4)}년 월별 누적 사역 활동 건수 추이`]
+  };
+  if (!pts.length) {
+    return `<section class="rep-card rep-chart-card" data-testid="rep-charts-section"><p class="att-empty">이 기간에 표시할 추이 데이터가 없습니다.</p></section>`;
+  }
+  const attSvg = buildRepLineSvg({
+    testid: 'rep-line-attendance', label: titleByPeriod[period][0], labels,
+    series: attSeries, yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, valueFmt: v => `${v.toFixed(1)}%`
+  });
+  const actSvg = buildRepLineSvg({
+    testid: 'rep-line-activity', label: titleByPeriod[period][1], labels,
+    series: actSeries, yMax: repNiceMax(maxAct), ticks: 4, tickFmt: v => `${Math.round(v)}`, valueFmt: v => `${v}건`
+  });
+  const attTable = repDataTableHtml(labels, [
+    { label: '주일 출석률', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
+    { label: '수요 출석률', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
+  ]);
+  const actTable = repDataTableHtml(labels, actSeries.map(s => ({ label: s.name + (isYear ? ' 누적' : ''), values: s.values, fmt: v => `${v}건` })));
+  return `<section class="rep-card rep-chart-card" data-testid="rep-charts-section" data-period="${escAttr(period)}">
+    <div class="rep-chart-block" data-testid="rep-chart-attendance">
+      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][0])}</h3></header>
+      ${repLegendHtml(attSeries.map(s => ({ label: s.name, color: s.color })))}
+      ${attSvg}
+      ${attTable}
+    </div>
+    <div class="rep-chart-block" data-testid="rep-chart-activity">
+      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][1])}</h3></header>
+      ${repLegendHtml(actSeries.map(s => ({ label: s.name + (isYear ? ' (누적)' : ''), color: s.color })))}
+      ${actSvg}
+      ${actTable}
+    </div>
+  </section>`;
+}
+/* 기간별 요약 타일 (월간·분기·연간 공통) */
+function repPeriodTilesHtml(cur, prev) {
+  const tile = (key, label, val, sub, deltaHtml) => `<div class="rep-tile-card" data-testid="rep-tile-${key}">
+      <small>${esc(label)}</small><b>${esc(val)}</b><span class="rep-tile-sub">${esc(sub)}</span>${deltaHtml || ''}
+    </div>`;
+  return `<div class="rep-tiles-grid" data-testid="rep-period-tiles">
+    ${tile('worddate', '말씀데이트 완료', `${cur.counts['말씀데이트']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['말씀데이트'], prev.counts['말씀데이트'], '건'))}
+    ${tile('visit', '심방 완료', `${cur.counts['심방']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['심방'], prev.counts['심방'], '건'))}
+    ${tile('counsel', '상담 완료', `${cur.counts['상담']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['상담'], prev.counts['상담'], '건'))}
+    ${tile('sun', '주일 출석률', cur.sun.total ? fmtRate(cur.sun.mainRate) : '–', cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음', repDeltaHtml(repRateOf(cur.sun), repRateOf(prev.sun), '%p'))}
+    ${tile('wed', '수요 출석률', cur.wed.total ? fmtRate(cur.wed.mainRate) : '–', cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음', repDeltaHtml(repRateOf(cur.wed), repRateOf(prev.wed), '%p'))}
+  </div>`;
+}
+function repPeriodReportText(period, rangeLabel, prevLabel, cur, prev, cache) {
+  const pdef = repPeriodDef(period);
+  const lines = [];
+  lines.push(`■ ${rangeLabel} ${pdef.label} 보고서`);
+  lines.push(`- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 대비: 말씀데이트 ${cur.counts['말씀데이트'] - prev.counts['말씀데이트'] >= 0 ? '+' : ''}${cur.counts['말씀데이트'] - prev.counts['말씀데이트']}건 · 심방 ${cur.counts['심방'] - prev.counts['심방'] >= 0 ? '+' : ''}${cur.counts['심방'] - prev.counts['심방']}건 · 상담 ${cur.counts['상담'] - prev.counts['상담'] >= 0 ? '+' : ''}${cur.counts['상담'] - prev.counts['상담']}건)`);
+  lines.push(`- 주일 출석률 ${cur.sun.total ? fmtRate(cur.sun.mainRate) : '–'} (본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}, ${pdef.prevLabel} ${prev.sun.total ? fmtRate(prev.sun.mainRate) : '–'})`);
+  lines.push(`- 수요 출석률 ${cur.wed.total ? fmtRate(cur.wed.mainRate) : '–'} (본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}, ${pdef.prevLabel} ${prev.wed.total ? fmtRate(prev.wed.mainRate) : '–'})`);
+  lines.push(`- 출결 상태 분포: ${ATT_STATUSES.map(s => `${s} ${cur.all.counts[s]}건(${cur.all.total ? (cur.all.counts[s] / cur.all.total * 100).toFixed(1) : '0.0'}%)`).join(' · ')}`);
+  const reasons7 = ATT_REASONS.map(r => `${r} ${cur.all.reasons[r]}`).join(' · ');
+  lines.push(`- 사유 7종: ${reasons7} (합계 ${cur.all.reasonTotal}건)`);
+  const tr = repTrendSeries(period, state.calReportAnchor || todayYmd(), cache);
+  if (tr.points.length) {
+    lines.push(`- 추이 (${tr.points.map(p => p.label).join(', ')}):`);
+    tr.points.forEach(p => {
+      lines.push(`  · ${p.label}: 주일 ${repRateOf(p.stats.sun) === null ? '–' : fmtRate(p.stats.sun.mainRate)} · 수요 ${repRateOf(p.stats.wed) === null ? '–' : fmtRate(p.stats.wed.mainRate)} · 말씀데이트 ${p.stats.counts['말씀데이트']}건 · 심방 ${p.stats.counts['심방']}건 · 상담 ${p.stats.counts['상담']}건`);
+    });
+  }
+  return lines.join('\n');
+}
+
 function renderCalendarReportPanel() {
   const me = state.me;
+  const period = repPeriod();
+  const pdef = repPeriodDef(period);
   const anchor = state.calReportAnchor || todayYmd();
-  const range = calWeekRange(anchor);
-  const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
-  const viewerStudents = calRepViewerStudents(me);
-  const startD = parseYmd(range.start), endD = parseYmd(range.end);
-  const rangeLabel = `${startD ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())}(${CAL_DOW_KO[startD.getDay()]})` : range.start} ~ ${endD ? `${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}(${CAL_DOW_KO[endD.getDay()]})` : range.end}`;
+  const range = repRange(period, anchor);
+  const prevRange = repPrevRangeOf(period, range);
+  const rangeLabel = repRangeLabel(period, range);
   const ctx = calRepWeekCtx(range.start, range.end);
+  const viewerStudents = calRepViewerStudents(me);
   const kind = calRepViewerKind(me);
   const isManager = kind === 'manager';
   const isTeacherOnly = kind === 'teacher';
@@ -12242,60 +13436,80 @@ function renderCalendarReportPanel() {
   const viewMode = (isTeacherOnly || (mode === 'teacher' && staffSel)) ? 'individual' : 'grade';
   let heroTitle = '', heroSub = '', bodyHtml = '', controlsHtml = '';
   let reportStudents = [];
+  let scopeTitle = '';
+  const scopeNoteOf = staff => staff.department ? [staff.grade, staff.department].filter(Boolean).join(' ') : (staff.club || staff.name || '');
+  const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
   if (viewMode === 'individual' && staffSel) {
     const students = calRepTeacherStudents(staffSel);
     reportStudents = students;
-    heroTitle = calRepIndividualTitle(staffSel);
     const scopeNote = staffSel.department ? [staffSel.grade, staffSel.department].filter(Boolean).join(' ') : (staffSel.club || '');
-    heroSub = `대상 기간: ${rangeLabel} · 담당 교사: ${staffSel.name}${scopeNote ? ` (${scopeNote})` : ''} · 담당 학생: ${students.length}명`;
-    bodyHtml = calRepIndividualViewHtml(staffSel, students, ctx);
+    scopeTitle = scopeNote || staffSel.name;
+    if (period === 'week') {
+      heroTitle = calRepIndividualTitle(staffSel);
+      heroSub = `대상 기간: ${rangeLabel} · 담당 교사: ${staffSel.name}${scopeNote ? ` (${scopeNote})` : ''} · 담당 학생: ${students.length}명`;
+      bodyHtml = calRepIndividualViewHtml(staffSel, students, ctx);
+    } else {
+      const axis = period === 'month' ? '월간 보고서' : period === 'quarter' ? '분기 보고서' : '연간 총결산';
+      heroTitle = `${scopeTitle} ${axis}`;
+      heroSub = `대상 기간: ${rangeLabel} · 담당 교사: ${staffSel.name}${scopeNote ? ` (${scopeNote})` : ''} · 담당 학생: ${students.length}명`;
+    }
   } else if (viewMode === 'grade') {
     const students = calRepGradeStudents(gradeSel);
     reportStudents = students;
     const lead = calRepLeadTeacherOf(gradeSel);
     const depts = gradeDepts(gradeSel).filter(d => students.some(s => s.department === d));
     const deptRange = depts.length > 1 ? `${depts[0]}~${depts[depts.length - 1]}` : (depts[0] || '');
-    heroTitle = `${gradeSel} 주교사 주간보고서`;
-    heroSub = `대상 기간: ${rangeLabel} · 학년 담당: ${lead ? `${lead.name} 주교사` : '미배정'} · ${gradeSel} 전체 ${students.length}명${deptRange ? ` (${deptRange})` : ''}`;
-    bodyHtml = calRepGradeViewHtml(gradeSel, students, depts, ctx);
+    scopeTitle = `${gradeSel} 학년`;
+    if (period === 'week') {
+      heroTitle = `${gradeSel} 주교사 주간보고서`;
+      heroSub = `대상 기간: ${rangeLabel} · 학년 담당: ${lead ? `${lead.name} 주교사` : '미배정'} · ${gradeSel} 전체 ${students.length}명${deptRange ? ` (${deptRange})` : ''}`;
+      bodyHtml = calRepGradeViewHtml(gradeSel, students, depts, ctx);
+    } else {
+      const axis = period === 'month' ? '월간 보고서' : period === 'quarter' ? '분기 보고서' : '연간 총결산';
+      heroTitle = `${gradeSel} 학년 ${axis}`;
+      heroSub = `대상 기간: ${rangeLabel} · 학년 담당: ${lead ? `${lead.name} 주교사` : '미배정'} · ${gradeSel} 전체 ${students.length}명${deptRange ? ` (${deptRange})` : ''}`;
+    }
   } else {
-    bodyHtml = '<p class="att-empty">주간보고서를 볼 수 있는 권한이 없습니다.</p>';
+    bodyHtml = '<p class="att-empty">보고서를 볼 수 있는 권한이 없습니다.</p>';
   }
-  /* 차주 계획 (다음 주 월~일) — 학생 활동 예정 + 예정 행사(이벤트) */
-  const nextRange = calRepNextWeekRange(range);
-  const nextPlan = viewMode === 'individual' && staffSel
-    ? calRepNextWeekPlan(reportStudents, staffSel, '', nextRange.start, nextRange.end)
-    : (viewMode === 'grade' ? calRepNextWeekPlan(reportStudents, null, gradeSel, nextRange.start, nextRange.end) : null);
-  const text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end) + (nextPlan ? '\n\n' + buildNextWeekPlanText(nextPlan) : '');
+  /* --- 기간 분석(비교·그래프·100% 누적 막대) --- */
+  const cache = repBuildCache(reportStudents);
+  const cur = repStatsFrom(cache, range.start, range.end);
+  const prev = repStatsFrom(cache, prevRange.start, prevRange.end);
+  if (period === 'year' && reportStudents.length) {
+    const yb = repDataBounds(cache);
+    heroSub += ` · 데이터 기간 ${yb.min} ~ ${yb.max} (${Number(yb.min.slice(5, 7))}~${Number(yb.max.slice(5, 7))}월 누적)`;
+  }
+  const compareLabel = viewMode === 'individual' && staffSel ? `${staffSel.name} 담당 ${reportStudents.length}명` : `${gradeSel} ${reportStudents.length}명`;
+  if (period !== 'week' && viewMode !== 'none') {
+    bodyHtml = `${repPeriodTilesHtml(cur, prev)}
+      ${repCompareHtml(period, cur, prev, prevRange, compareLabel)}
+      ${repChartsSectionHtml(period, anchor, cache, cur, prevRange)}
+      ${repStackedSectionHtml(cache, cur, pdef.label)}`;
+  }
+  let nextHtml = '';
+  let nextPlan = null;
+  let text = '';
+  if (period === 'week') {
+    /* 차주 계획 (다음 주 월~일) — 학생 활동 예정 + 예정 행사(이벤트) */
+    const nextRange = calRepNextWeekRange(range);
+    nextPlan = viewMode === 'individual' && staffSel
+      ? calRepNextWeekPlan(reportStudents, staffSel, '', nextRange.start, nextRange.end)
+      : (viewMode === 'grade' ? calRepNextWeekPlan(reportStudents, null, gradeSel, nextRange.start, nextRange.end) : null);
+    if (nextPlan) nextHtml = calRepNextWeekHtml(nextPlan);
+    text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end) + (nextPlan ? '\n\n' + buildNextWeekPlanText(nextPlan) : '');
+  } else {
+    text = repPeriodReportText(period, rangeLabel, pdef.prevLabel, cur, prev, cache);
+  }
+  const weeklyExtra = period === 'week' && viewMode !== 'none' ? `${repCompareHtml('week', cur, prev, prevRange, compareLabel)}
+      ${repChartsSectionHtml('week', anchor, cache, cur, prevRange)}
+      ${repStackedSectionHtml(cache, cur, '주간')}` : '';
   if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'individual' ? 'teacher' : 'grade', teacherOpts, staffSel ? staffSel.id : '');
   const heroCls = viewMode === 'individual' ? 'cal-rep-hero is-individual' : 'cal-rep-hero is-grade';
-  const kicker = viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서';
-  return `
-  <section class="cal-report cal-rep" data-testid="cal-report-panel" data-view="${viewMode}">
-    <header class="${heroCls}">
-      <div class="cal-rep-hero-text">
-        <div class="cal-rep-kicker">조직 인사·출결 시스템 | ${kicker}</div>
-        <h2 data-testid="cal-rep-title">${esc(heroTitle)}</h2>
-        <p data-testid="cal-rep-subtitle">${esc(heroSub)}</p>
-      </div>
-      <div class="cal-rep-actions">
-        <button type="button" class="cal-rep-act-btn is-primary" data-action="cal-rep-print" data-testid="cal-rep-print">${icon('calendar', 14)} 인쇄 / PDF</button>
-        <button type="button" class="cal-rep-act-btn" data-action="cal-report-copy" data-testid="cal-rep-copy">${icon('copy', 14)} 텍스트 복사</button>
-      </div>
-    </header>
-    <div class="cal-rep-navrow">
-      <div class="cal-report-period" data-testid="cal-report-period">${icon('calendar', 14)} ${esc(rangeLabel)}</div>
-      <div class="cal-report-nav">
-        <button type="button" class="icon-btn" data-action="cal-report-prev" data-testid="cal-report-prev" aria-label="지난 주">${icon('back', 18)}</button>
-        <input type="date" id="cal-report-date" class="text-input cal-report-date" value="${escAttr(anchor)}" aria-label="주간보고서 기준일" data-testid="cal-report-date">
-        <button type="button" class="icon-btn" data-action="cal-report-next" data-testid="cal-report-next" aria-label="다음 주">${icon('chevron', 18)}</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-this" data-testid="cal-report-this">이번 주</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-last" data-testid="cal-report-last">지난 주</button>
-      </div>
-    </div>
-    ${controlsHtml}
-    ${bodyHtml}
-    ${nextPlan ? calRepNextWeekHtml(nextPlan) : ''}
+  const kicker = period === 'week'
+    ? (viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서')
+    : `${pdef.label} 보고서 · ${viewMode === 'individual' ? '개별 교사 보기' : '학년 취합 보기'}`;
+  const legacyBlock = period === 'week' ? `
     <details class="cal-rep-legacy" data-testid="cal-rep-legacy">
       <summary>기존 주간보고서 요약 · 전체 텍스트 <small>(유형별 건수 · 학생별 · 교사별 · 복사용 텍스트)</small></summary>
       <div class="cal-rep-legacy-body">
@@ -12332,7 +13546,50 @@ function renderCalendarReportPanel() {
           <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
         </div>
       </div>
-    </details>
+    </details>` : `
+    <details class="cal-rep-legacy" data-testid="cal-rep-legacy">
+      <summary>${pdef.label} 보고서 전체 텍스트 <small>(복사용)</small></summary>
+      <div class="cal-rep-legacy-body">
+        <div class="cal-report-output">
+          <div class="cal-report-output-head">
+            <h3>보고서 전체 텍스트</h3>
+            <button type="button" class="btn btn-primary btn-sm" data-action="cal-report-copy" data-testid="cal-report-copy">${icon('copy', 14)} 전체 텍스트 복사</button>
+          </div>
+          <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
+        </div>
+      </div>
+    </details>`;
+  return `
+  <section class="cal-report cal-rep" data-testid="cal-report-panel" data-view="${viewMode}" data-period="${escAttr(period)}">
+    <div class="rep-quick-tabs" role="tablist" aria-label="보고서 기간 전환" data-testid="rep-quick-tabs">
+      ${REP_PERIODS.map(p => `<button type="button" class="rep-quick-tab ${period === p.id ? 'active' : ''}" data-action="cal-rep-period" data-period="${p.id}" role="tab" aria-selected="${period === p.id}" data-testid="cal-rep-tab-${p.id}">${p.label}</button>`).join('')}
+    </div>
+    <header class="${heroCls}">
+      <div class="cal-rep-hero-text">
+        <div class="cal-rep-kicker">조직 인사·출결 시스템 | ${esc(kicker)}</div>
+        <h2 data-testid="cal-rep-title">${esc(heroTitle)}</h2>
+        <p data-testid="cal-rep-subtitle">${esc(heroSub)}</p>
+      </div>
+      <div class="cal-rep-actions">
+        <button type="button" class="cal-rep-act-btn is-primary" data-action="cal-rep-print" data-testid="cal-rep-print">${icon('calendar', 14)} 인쇄 / PDF</button>
+        <button type="button" class="cal-rep-act-btn" data-action="cal-report-copy" data-testid="cal-rep-copy">${icon('copy', 14)} 텍스트 복사</button>
+      </div>
+    </header>
+    <div class="cal-rep-navrow">
+      <div class="cal-report-period" data-testid="cal-report-period">${icon('calendar', 14)} ${esc(rangeLabel)}</div>
+      <div class="cal-report-nav">
+        <button type="button" class="icon-btn" data-action="cal-report-prev" data-testid="cal-report-prev" aria-label="${esc(pdef.prevLabel)}">${icon('back', 18)}</button>
+        <input type="date" id="cal-report-date" class="text-input cal-report-date" value="${escAttr(anchor)}" aria-label="보고서 기준일" data-testid="cal-report-date">
+        <button type="button" class="icon-btn" data-action="cal-report-next" data-testid="cal-report-next" aria-label="다음 기간">${icon('chevron', 18)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-this" data-testid="cal-report-this">${esc(pdef.thisLabel)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cal-report-last" data-testid="cal-report-last">${esc(pdef.lastLabel)}</button>
+      </div>
+    </div>
+    ${controlsHtml}
+    ${bodyHtml}
+    ${weeklyExtra}
+    ${nextHtml}
+    ${legacyBlock}
   </section>`;
 }
 
@@ -12360,37 +13617,171 @@ function buildWeeklyReportAttText(students, weekStart, weekEnd) {
   return lines.join('\n');
 }
 
-function renderCalendarView() {
-  const me = state.me;
-  const mode = state.calMode || 'month';
+/* ---------- 캘린더 검색·필터 (v7) ----------
+   · 일반 교사: 본인 일정 + 담당 학년·부서 학생 일정/생일 + 전체 공지
+   · 학년 주교사: 본인 일정 + 담당 학년 교사들 일정/생일 + 전체 공지
+   · 과장·총무·서무·부장: 열람/검색 권한은 전 학년 그대로이되,
+     기본 화면에서는 내 일정 + 전체 공지 위주로만 보여 주고
+     학년/부서/교사/학생 필터·검색을 하면 전 학년 일정과 생일을 모두 보여 준다. */
+function calFilterActive() {
+  const f = state.calFilter || {};
+  return !!(f.grade || f.dept || f.teacher || String(f.q || '').trim());
+}
+function calFilterGradeOptions(me) {
+  if (isManagerUp(me)) return (state.org.grades || []).slice();
+  return Array.from(new Set((state.students || []).map(s => s.grade).filter(Boolean)));
+}
+function calFilterDeptOptions(me) {
+  const f = state.calFilter || {};
+  if (f.grade) return deptOptionsForGrade(f.grade, f.dept || '');
+  if (isManagerUp(me)) return (state.org.departments || []).slice();
+  return Array.from(new Set((state.students || []).map(s => s.department).filter(Boolean)));
+}
+function calFilterTeacherOptions(me) {
+  return (state.staff || []).filter(m => m && m.id !== me.id && (isTeacherRole(m.role) || isLeadTeacherRole(m.role)) && isStaffInViewerScope(me, m))
+    .sort((a, b) => sortStaff(a, b))
+    .map(m => ({ id: m.id, label: `${m.grade ? m.grade + ' ' : ''}${m.department || m.club || ''} · ${m.name} (${m.role})`.replace(/\s+/g, ' ') }));
+}
+/* 필터에 맞는 학생 목록 (생일 표시 대상) — 이미 조회 권한으로 걸러진 state.students 기준 */
+function calViewStudents(me) {
+  const base = (state.students || []).filter(s => canViewStudent(me, s));
+  const f = state.calFilter || {};
+  if (!calFilterActive()) return base;
+  let list = base;
+  if (f.grade) list = list.filter(s => s.grade === f.grade);
+  if (f.dept) list = list.filter(s => s.department === f.dept);
+  if (f.teacher) {
+    const t = (state.staff || []).find(x => x.id === f.teacher);
+    if (!t) list = [];
+    else list = list.filter(s => (t.club && s.club === t.club) || teacherScopeMatches(t, s.grade, s.department));
+  }
+  const q = String(f.q || '').trim().toLowerCase();
+  if (q) list = list.filter(s => `${s.name} ${s.grade} ${s.department} ${s.club || ''}`.toLowerCase().includes(q));
+  return list;
+}
+function calEventMatchesFilter(ev, f) {
+  if (!ev) return false;
+  const author = calAuthorStaff(ev);
+  const studs = (Array.isArray(ev.student_ids) ? ev.student_ids : []).map(id => studentById(id)).filter(Boolean);
+  if (f.teacher) {
+    const t = (state.staff || []).find(x => x.id === f.teacher);
+    const isAuthor = ev.teacher_id === f.teacher || (t && !ev.teacher_id && ev.teacher_name === t.name);
+    const linked = !!t && studs.some(s => (t.club && s.club === t.club) || teacherScopeMatches(t, s.grade, s.department));
+    if (!isAuthor && !linked) return false;
+  }
+  if (f.grade) {
+    const okStu = studs.some(s => s.grade === f.grade);
+    const okAuthor = !!author && author.grade === f.grade;
+    if (!okStu && !okAuthor) return false;
+  }
+  if (f.dept) {
+    const okStu = studs.some(s => s.department === f.dept);
+    const okAuthor = !!author && author.department === f.dept;
+    if (!okStu && !okAuthor) return false;
+  }
+  const q = String(f.q || '').trim().toLowerCase();
+  if (q) {
+    const hay = [
+      ev.title, ev.memo, ev.activity, ev.type, ev.teacher_name, author ? author.role : '',
+      (ev.student_names || []).join(' '),
+      ...studs.map(s => `${s.name} ${s.grade} ${s.department} ${s.club || ''}`)
+    ].join(' ').toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+/* 이번 달력 화면에 실제로 그릴 일정 */
+function calViewEvents(me) {
+  const all = state.calendar || [];
+  const active = calFilterActive();
+  if (isManagerUp(me) && !active) {
+    /* 기본 보기: 내 일정 + 전체 공지 (전 학년 학생 일정은 숨김) */
+    return all.filter(ev => ev && (ev.teacher_id === me.id || ev.is_shared === true));
+  }
+  if (!active) return all.filter(Boolean);
+  return all.filter(ev => calEventMatchesFilter(ev, state.calFilter || {}));
+}
+/* 생일 표시 대상 학생 — 과장 이상 기본 보기에서는 숨김 */
+function calBirthdayViewStudents(me) {
+  if (isManagerUp(me) && !calFilterActive()) return [];
+  return calViewStudents(me);
+}
+function calViewContext(me) {
+  const mode = state.calMode === 'week' ? 'week' : 'month';
+  const anchor = state.calAnchor || todayYmd();
+  const week = calWeekRange(anchor);
+  const month = calMonthInfo(anchor);
+  const events = calViewEvents(me);
+  const bdayStudents = calBirthdayViewStudents(me);
+  let bdayItems = [];
+  if (mode === 'week') {
+    for (let i = 0; i < 7; i++) {
+      const date = addDaysYmd(week.start, i);
+      calBirthdayStudentsOn(date, bdayStudents, me).forEach(s => bdayItems.push({ student: s, date }));
+    }
+  } else {
+    bdayItems = calBirthdaysInYearMonth(me, month.year, month.month, bdayStudents);
+  }
+  const periodEvents = mode === 'week'
+    ? events.filter(ev => ev.date >= week.start && ev.date <= week.end)
+    : events.filter(ev => { const d = parseYmd(ev.date); return d && d.getFullYear() === month.year && d.getMonth() + 1 === month.month; });
+  return { mode, anchor, week, month, events, bdayStudents, bdayItems, periodEvents };
+}
+function calHeaderChipsHtml(me) {
+  const c = calViewContext(me);
+  const planned = c.periodEvents.filter(ev => ev.status !== CAL_STATUS_DONE).length;
+  const done = c.periodEvents.length - planned;
+  return `<span class="stat-chip">${icon('calendar', 15)} ${c.mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${done}</b>건</span>
+    <span class="stat-chip">${icon('clock', 15)} 미진행 <b>${planned}</b>건</span>
+    <span class="stat-chip" data-testid="cal-bday-chip-count">${icon('cake', 14)} 생일 <b>${c.bdayItems.length}</b>명</span>`;
+}
+function calFilterBarHtml(me) {
+  const f = state.calFilter || { grade: '', dept: '', teacher: '', q: '' };
+  const active = calFilterActive();
+  const manager = isManagerUp(me);
+  const grades = calFilterGradeOptions(me);
+  const depts = calFilterDeptOptions(me);
+  const teachers = calFilterTeacherOptions(me);
+  const vc = calViewContext(me);
+  const shown = vc.periodEvents.length;
+  const bdayShown = vc.bdayItems.length;
+  let note;
+  if (manager && !active) note = '기본 보기 — 내 일정과 전체 공지입니다. 학년·부서·교사·학생을 고르거나 검색하면 전 학년 일정과 생일을 조회할 수 있습니다.';
+  else if (active) note = `필터 적용 중 — 조건에 맞는 일정 ${shown}건 · 생일 ${bdayShown}명`;
+  else note = '담당 범위의 일정과 생일입니다. 학년·부서·교사·학생으로 좁혀 볼 수 있습니다.';
+  return `<section class="cal-filterbar ${active ? 'is-active' : ''}" data-testid="cal-filter-bar">
+    <div class="cal-filter-row">
+      <label class="cal-filter-field"><span>학년</span><select id="cal-filter-grade" class="text-input select" data-testid="cal-filter-grade" aria-label="캘린더 학년 필터"><option value="">전체 학년</option>${grades.map(g => `<option value="${escAttr(g)}" ${f.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
+      <label class="cal-filter-field"><span>부서</span><select id="cal-filter-dept" class="text-input select" data-testid="cal-filter-dept" aria-label="캘린더 부서 필터"><option value="">전체 부서</option>${depts.map(d => `<option value="${escAttr(d)}" ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
+      <label class="cal-filter-field"><span>교사</span><select id="cal-filter-teacher" class="text-input select" data-testid="cal-filter-teacher" aria-label="캘린더 교사 필터"><option value="">전체 교사</option>${teachers.map(t => `<option value="${escAttr(t.id)}" ${f.teacher === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
+      <label class="cal-filter-field cal-filter-q"><span>학생 검색</span><input id="cal-filter-q" type="search" class="text-input" placeholder="학생·교사·일정 검색" value="${escAttr(f.q || '')}" data-testid="cal-filter-q" autocomplete="off"></label>
+      ${active ? `<button type="button" class="btn btn-ghost btn-sm cal-filter-reset" data-action="cal-filter-reset" data-testid="cal-filter-reset">${icon('refresh', 13)} 초기화</button>` : ''}
+    </div>
+    <p class="cal-filter-note ${active ? 'is-active' : ''}" data-testid="cal-filter-note">${icon(active ? 'search' : 'info', 13)} <span>${esc(note)}</span></p>
+    ${(manager && !active) ? `<p class="cal-filter-hint" data-testid="cal-filter-hint">${icon('search', 12)} <span>검색/필터 시 전 학년 조회 가능</span></p>` : ''}
+  </section>`;
+}
+function renderCalendarMainInner(me) {
+  const mode = state.calMode === 'week' ? 'week' : 'month';
   const anchor = state.calAnchor || todayYmd();
   const today = todayYmd();
   const week = calWeekRange(anchor);
   const month = calMonthInfo(anchor);
-  const all = state.calendar || [];
-  const monthEvents = all.filter(ev => { const d = parseYmd(ev.date); return d && d.getFullYear() === month.year && d.getMonth() + 1 === month.month; });
-  const weekEvents = all.filter(ev => ev.date >= week.start && ev.date <= week.end);
-  const eventsOn = date => all.filter(ev => ev.date === date).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
-  const birthdaysOn = date => calBirthdayStudentsOn(date, state.students, me);
+  const ctx = calViewContext(me);
+  const viewEvents = ctx.events;
+  const bdayStudents = ctx.bdayStudents;
+  const eventsOn = date => viewEvents.filter(ev => ev.date === date).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+  const birthdaysOn = date => calBirthdayStudentsOn(date, bdayStudents, me);
   const bdayChipsOn = date => birthdaysOn(date).map(s => calBirthdayChipHTML(s, date)).join('');
-  const plannedCount = (mode === 'week' ? weekEvents : monthEvents).filter(ev => ev.status !== CAL_STATUS_DONE).length;
-  const doneCount = (mode === 'week' ? weekEvents : monthEvents).length - plannedCount;
-  const d0 = parseYmd(anchor) || parseYmd(today);
   const startD = parseYmd(week.start), endD = parseYmd(week.end);
   const labelText = mode === 'week'
     ? `${startD.getFullYear()}.${pad2(startD.getMonth() + 1)}.${pad2(startD.getDate())} ~ ${pad2(endD.getMonth() + 1)}.${pad2(endD.getDate())}`
     : `${month.year}년 ${month.month}월`;
+  const bdaySummaryItems = ctx.bdayItems;
   let gridHtml = '';
-  /* 생일 요약 목록: 월간=보고 있는 연·월 / 주간=보고 있는 주(7일) — 열람 가능한 학생만 */
-  let bdaySummaryItems = [];
   if (mode === 'week') {
-    const days = month.grid.flat().filter(d => d >= week.start && d <= week.end);
-    days.forEach(date => { birthdaysOn(date).forEach(s => bdaySummaryItems.push({ student: s, date })); });
-  } else {
-    bdaySummaryItems = calBirthdaysInYearMonth(me, month.year, month.month);
-  }
-  if (mode === 'week') {
-    const days = month.grid.flat().filter(d => d >= week.start && d <= week.end);
+    const days = [];
+    for (let i = 0; i < 7; i++) days.push(addDaysYmd(week.start, i));
     gridHtml = `<div class="cal-week-wrap"><div class="cal-week-grid" data-testid="cal-week-grid">${days.map(date => {
       const d = parseYmd(date);
       const isToday = date === today;
@@ -12418,27 +13809,14 @@ function renderCalendarView() {
       }).join('')}
     </div></div>`;
   }
-  const isReport = mode === 'report';
-  return `
-  <div class="page cal-page" data-testid="calendar-view">
-    <div class="page-head cal-page-head">
-      <div>
-        <h1>교사 캘린더</h1>
-        ${isReport ? '' : `<div class="cal-summary-line" data-testid="cal-summary-line"><span class="cal-summary-text">일정·주간보고서 관리 · 예정 일정은 빗금 표시</span><details class="cal-help" data-testid="cal-help"><summary title="달력 사용 안내" aria-label="달력 사용 안내">?</summary><div class="cal-help-body">등록한 일정은 기본 <b>예정(미진행)</b>으로 빗금 표시되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장되고, 말씀데이트·심방 완료는 성장 추이의 만남 횟수에 반영됩니다. 학생 대상 일정은 말씀데이트·심방·상담, 공지성 일정은 행사·기타를 고르세요.</div></details></div>`}
-      </div>
-      ${isReport ? '' : `<div class="stat-chips">
-        <span class="stat-chip">${icon('calendar', 15)} ${mode === 'week' ? '이번 주' : '이번 달'} 완료 <b>${doneCount}</b>건</span>
-        <span class="stat-chip">${icon('clock', 15)} 미진행 <b>${plannedCount}</b>건</span>
-        <span class="stat-chip" data-testid="cal-bday-chip-count">🎂 생일 <b>${bdaySummaryItems.length}</b>명</span>
-      </div>`}
-    </div>
-    <div class="subtabs" role="tablist" aria-label="교사 캘린더 보기">
-      <button type="button" class="subtab ${mode === 'month' ? 'active' : ''}" data-action="cal-mode" data-mode="month" role="tab" aria-selected="${mode === 'month'}" data-testid="cal-subtab-month">${icon('calendar', 15)} 월간 달력</button>
-      <button type="button" class="subtab ${mode === 'week' ? 'active' : ''}" data-action="cal-mode" data-mode="week" role="tab" aria-selected="${mode === 'week'}" data-testid="cal-subtab-week">${icon('calendar', 15)} 주간 달력</button>
-      <button type="button" class="subtab ${mode === 'report' ? 'active' : ''}" data-action="cal-mode" data-mode="report" role="tab" aria-selected="${mode === 'report'}" data-testid="cal-subtab-report">${icon('copy', 15)} 주간보고서 취합</button>
-    </div>
-    ${mode === 'report' ? renderCalendarReportPanel() : `
+  return `${calFilterBarHtml(me)}
     <section class="cal-main" data-testid="cal-main">
+      <div class="cal-mode-row">
+        <div class="att-period-tabs cal-mode-tabs" role="tablist" aria-label="달력 보기">
+          <button type="button" class="att-period-tab ${mode === 'month' ? 'active' : ''}" data-action="cal-mode" data-mode="month" role="tab" aria-selected="${mode === 'month'}" data-testid="cal-subtab-month">${icon('calendar', 14)} 월간 달력</button>
+          <button type="button" class="att-period-tab ${mode === 'week' ? 'active' : ''}" data-action="cal-mode" data-mode="week" role="tab" aria-selected="${mode === 'week'}" data-testid="cal-subtab-week">${icon('calendar', 14)} 주간 달력</button>
+        </div>
+      </div>
       ${renderCalendarWeekNav(mode, anchor, labelText)}
       <div class="cal-legend" data-testid="cal-legend">
         ${CAL_TYPES.map(t => `<span class="cal-legend-item lg-${CAL_TYPE_CLASS[t] || 'etc'}" data-type="${escAttr(t)}" data-testid="cal-legend-${escAttr(t)}"><i class="cal-legend-badge">${esc(calTypeShort(t))}</i>${esc(t)}</span>`).join('')}
@@ -12446,18 +13824,48 @@ function renderCalendarView() {
       </div>
       ${gridHtml}
       ${bdaySummaryItems.length ? `<section class="cal-bday-section" data-testid="cal-bday-summary">
-        <h2>🎂 ${mode === 'week' ? '이번 주' : '이번 달'} 생일 <span class="count-badge">${bdaySummaryItems.length}</span></h2>
+        <h2>${icon('cake', 16)} ${mode === 'week' ? '이번 주' : '이번 달'} 생일 <span class="count-badge">${bdaySummaryItems.length}</span></h2>
         <div class="cal-bday-list">${bdaySummaryItems.map(it => {
           const d = parseYmd(it.date);
           const s = it.student;
-          return `<span class="cal-bday-item" data-testid="cal-bday-item-${escAttr(s.id)}" data-date="${escAttr(it.date)}" title="${escAttr(s.name)} 생일 · ${escAttr(s.grade)} ${escAttr(s.department)}">🎂 <b>${esc(s.name)}</b> 생일 <small>(${esc(s.grade)} · ${esc(s.department)}) · ${d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : esc(it.date)}</small></span>`;
+          return `<span class="cal-bday-item" data-testid="cal-bday-item-${escAttr(s.id)}" data-date="${escAttr(it.date)}" title="${escAttr(s.name)} 생일 · ${escAttr(s.grade)} ${escAttr(s.department)}">${icon('cake', 12)} <b>${esc(s.name)}</b> 생일 <small>(${esc(s.grade)} · ${esc(s.department)}) · ${d ? `${d.getMonth() + 1}/${d.getDate()}(${CAL_DOW_KO[d.getDay()]})` : esc(it.date)}</small></span>`;
         }).join('')}</div>
       </section>` : ''}
       <section class="cal-list-section" data-testid="cal-list-section">
-        <h2>${mode === 'week' ? '이번 주' : '이번 달'} 일정 목록 <span class="count-badge">${mode === 'week' ? weekEvents.length : monthEvents.length}</span></h2>
-        ${renderCalendarEventList(mode === 'week' ? weekEvents : monthEvents, mode === 'week' ? '이번 주' : '이번 달')}
+        <h2>${mode === 'week' ? '이번 주' : '이번 달'} 일정 목록 <span class="count-badge">${ctx.periodEvents.length}</span></h2>
+        ${renderCalendarEventList(ctx.periodEvents.slice(0, 40), mode === 'week' ? '이번 주' : '이번 달')}
+        ${ctx.periodEvents.length > 40 ? `<p class="cal-list-more" data-testid="cal-list-more">${icon('info', 13)} 일정이 ${ctx.periodEvents.length}건으로 많아 목록에는 앞의 40건만 표시합니다. 달력 칸에서 확인하거나 위 학년·부서·교사·학생 필터로 좁혀 보세요.</p>` : ''}
       </section>
-    </section>`}
+    </section>`;
+}
+function updateCalendarMain(focusQ) {
+  const host = document.querySelector('[data-testid="cal-main-host"]');
+  if (!host || state.view !== 'calendar' || state.calMode === 'report') { render(); return; }
+  host.innerHTML = renderCalendarMainInner(state.me);
+  const chips = document.querySelector('[data-testid="cal-head-chips-host"]');
+  if (chips) chips.innerHTML = calHeaderChipsHtml(state.me);
+  if (focusQ === false) return;
+  const inp = document.getElementById('cal-filter-q');
+  if (inp) { try { inp.focus(); const v = inp.value; inp.setSelectionRange(v.length, v.length); } catch (e) {} }
+}
+function renderCalendarView() {
+  const me = state.me;
+  const mode = state.calMode || 'month';
+  const isReport = mode === 'report';
+  return `
+  <div class="page cal-page" data-testid="calendar-view">
+    <div class="page-head cal-page-head">
+      <div>
+        <h1>교사 캘린더</h1>
+        ${isReport ? '' : `<div class="cal-summary-line" data-testid="cal-summary-line"><span class="cal-summary-text">일정·보고서 관리 · 예정 일정은 빗금 표시</span><details class="cal-help" data-testid="cal-help"><summary title="달력 사용 안내" aria-label="달력 사용 안내">?</summary><div class="cal-help-body">등록한 일정은 기본 <b>예정(미진행)</b>으로 빗금 표시되며, 진행 후 활동 내용을 입력해 완료하면 선명하게 활성화됩니다. 학생이 연결된 완료 일정은 학생 프로필 <b>활동 이력</b>에 자동 저장되고, 말씀데이트·심방 완료는 성장 추이의 만남 횟수에 반영됩니다. 학생 대상 일정은 말씀데이트·심방·상담, 공지성 일정은 행사·기타를 고르세요.</div></details></div>`}
+      </div>
+      ${isReport ? '' : `<div class="stat-chips" data-testid="cal-head-chips-host">${calHeaderChipsHtml(me)}</div>`}
+    </div>
+    <nav class="subtabs section-subtabs" role="tablist" aria-label="일정·보고 보기 전환" data-testid="calendar-subtabs">
+      <a class="subtab ${!isReport ? 'active' : ''}" href="#/calendar" role="tab" aria-selected="${!isReport}" data-testid="calendar-subtab-calendar">${icon('calendar', 15)} 캘린더</a>
+      <a class="subtab ${isReport ? 'active' : ''}" href="#/report" role="tab" aria-selected="${isReport}" data-testid="calendar-subtab-report">${icon('listCheck', 15)} 보고서</a>
+    </nav>
+    ${isReport ? renderCalendarReportPanel() : `<div data-testid="cal-main-host">${renderCalendarMainInner(me)}</div>`}
   </div>`;
 }
 
@@ -12467,7 +13875,7 @@ function openCalendarModal(eventId, opts) {
   if (eventId && !ev) { toast('일정을 찾을 수 없거나 조회 범위 밖입니다.', 'error'); return; }
   const own = !ev || ev.teacher_id === me.id || isAdmin(me);
   const date = ev ? ev.date : ((opts && opts.date) || state.calAnchor || todayYmd());
-  const data = ev || { id: '', type: '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '', is_shared: false };
+  const data = ev || { id: '', type: (opts && opts.type) || '말씀데이트', title: '', date, start_time: '', end_time: '', student_ids: [], memo: '', status: CAL_STATUS_PLANNED, activity: '', is_shared: false };
   const visibleStudents = state.students.filter(s => canViewStudent(me, s));
   const hasStudents = CAL_STUDENT_TYPES.includes(data.type) && !data.is_shared;
   const canShare = canShareCalendar(me);
@@ -13077,6 +14485,7 @@ function refreshStudentStagesDom(studentId) {
 }
 
 function applyLocalStageRecord(studentId, month, trueMap) {
+  invalidateStageIndex();
   const list = state.stageChecks || (state.stageChecks = []);
   const now = nowISO();
   const meName = state.me ? state.me.name : '';
@@ -13280,7 +14689,7 @@ function renderStagesView() {
         <button type="button" class="btn btn-ghost btn-sm" data-action="stage-anchor-now" data-testid="stage-anchor-now">이번 달</button>
       </div>
     </div>
-    ${renderSectionSubtabs('students')}
+    ${renderSectionSubtabs('orgstudents')}
     <div class="stage-kpi-grid" data-testid="stage-kpi-grid">
       ${stageKpiCard('stage-kpi-avg', `${monthLabel(anchor)} 평균 단계`, sum.avg === null ? '–' : sum.avg.toFixed(1), sum.avg === null ? '' : '단계', 'avg')}
       ${stageKpiCard('stage-kpi-up', '전월 대비 ▲ 상향', sum.up, '명', 'up')}
@@ -14010,12 +15419,17 @@ document.addEventListener('click', (e) => {
       case 'cal-next': shiftCalAnchor(1); break;
       case 'cal-today': state.calAnchor = todayYmd(); render(); break;
       case 'calendar-new': openCalendarModal(null, { date: el.dataset.date || state.calAnchor }); break;
+      case 'quick-cal-new': openCalendarModal(null, { date: todayYmd(), type: el.dataset.type || '말씀데이트' }); break;
       case 'calendar-open': openCalendarModal(el.dataset.id); break;
       case 'cal-delete': handleCalendarDelete(el.dataset.id); break;
-      case 'cal-report-prev': state.calReportAnchor = addDaysYmd(state.calReportAnchor || todayYmd(), -7); render(); break;
-      case 'cal-report-next': state.calReportAnchor = addDaysYmd(state.calReportAnchor || todayYmd(), 7); render(); break;
+      case 'cal-filter-reset': state.calFilter = { grade: '', dept: '', teacher: '', q: '' }; render(); break;
+      case 'open-week-report': state.calRepPeriod = 'week'; state.calReportAnchor = attDefaultSelection().date; state.calRepMode = ''; break;
+      case 'cal-rep-period': state.calRepPeriod = ['week', 'month', 'quarter', 'year'].includes(el.dataset.period) ? el.dataset.period : 'week'; render(); break;
+      case 'rep-stack-detail': openRepStackDetailModal(el.dataset); break;
+      case 'cal-report-prev': repShiftReportAnchor(-1); break;
+      case 'cal-report-next': repShiftReportAnchor(1); break;
       case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
-      case 'cal-report-last': state.calReportAnchor = addDaysYmd(todayYmd(), -7); render(); break;
+      case 'cal-report-last': repJumpReportPrev(); break;
       case 'cal-report-copy': handleCalReportCopy(); break;
       case 'cal-rep-mode': state.calRepMode = el.dataset.mode === 'teacher' ? 'teacher' : 'grade'; render(); break;
       case 'cal-rep-cell': openCalRepCellModal(el.dataset.student, el.dataset.metric); break;
@@ -14170,6 +15584,11 @@ document.addEventListener('input', (e) => {
     state.calStudentFilter.q = e.target.value;
     refreshCalStudentList();
   }
+  if (e.target && e.target.id === 'cal-filter-q') {
+    state.calFilter = state.calFilter || { grade: '', dept: '', teacher: '', q: '' };
+    state.calFilter.q = e.target.value;
+    updateCalendarMain();
+  }
   if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-wd-goal-input')) {
     const d = state.calWordDraft;
     if (d) {
@@ -14288,7 +15707,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'att-date-input') {
     const v = t.value;
     if (!parseYmd(v)) return;
-    if (v < ATT_START_DATE) { toast('출결 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
+    if (v < ATT_START_DATE) { toast('출결 관리는 2026년 7월 1일부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.attDate = v;
     state.attPage = 1;
     const d = parseYmd(v);
@@ -14314,7 +15733,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'dues-month-input') {
     const v = t.value;
     if (!isValidMonth(v)) return;
-    if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 12월부터 기록할 수 있습니다.', 'error'); render(); return; }
+    if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 7월부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.duesMonth = v; state.duesPage = 1; render();
   }
   else if (t.id === 'cal-type' || t.id === 'cal-shared') {
@@ -14367,6 +15786,14 @@ document.addEventListener('change', (e) => {
     state.calRepMode = 'teacher';
     render();
   }
+  else if (t.id === 'cal-filter-grade') {
+    state.calFilter = state.calFilter || { grade: '', dept: '', teacher: '', q: '' };
+    state.calFilter.grade = t.value || '';
+    if (state.calFilter.dept && !gradeHasDept(state.calFilter.grade, state.calFilter.dept)) state.calFilter.dept = '';
+    render();
+  }
+  else if (t.id === 'cal-filter-dept') { state.calFilter.dept = t.value || ''; updateCalendarMain(false); }
+  else if (t.id === 'cal-filter-teacher') { state.calFilter.teacher = t.value || ''; updateCalendarMain(false); }
   else if (t.id === 'stage-month-input') {
     if (isValidMonth(t.value)) { if (state.editing) collectDraftFromForm(); state.stageMonth = t.value; rerenderKeepScroll(); }
   }
@@ -14442,7 +15869,7 @@ async function boot() {
       const data = await Api.getData(sess.token);
       applyAuth(data);
       const h = location.hash;
-      if (!h || h === '#' || h === '#/login') history.replaceState(null, '', location.pathname + location.search + '#/org');
+      if (!h || h === '#' || h === '#/login') history.replaceState(null, '', location.pathname + location.search + '#/home');
       routeFromHash();
       return;
     } catch (e) {
