@@ -65,14 +65,14 @@ const STORE_KEYS = {
   demoGatePassword: 'org_hr_gate_password_v1' /* localStorage: 데모 모드 입장 비밀번호 */
 };
 const GATE_DEFAULT_PASSWORD = '1234';     /* 데모 모드 기본 입장 비밀번호 (시트 모드는 Code.gs 스크립트 속성 ORG_GATE_PASSWORD) */
-const DEMO_SEED_VERSION = 7;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 / v7: 2026-07-01~2026-12-29 6개월 데이터 · 컴팩트 저장) */
+const DEMO_SEED_VERSION = 8;     /* 데모 시드 개편 버전 — localStorage의 시드 버전이 다르면 최신 DEMO_SEED로 자동 재초기화 (v5: 전 부서 10명 = 600명 / v6: 사명자 외적 A 일치 / v7: 6개월·컴팩트 저장 / v8: 2026-01-01~2026-12-27 1년치 12개월·4분기 데이터 · 초경량 저장 pack v8d) */
 const GATE_PASSWORD_MIN = 4;
 const GATE_PASSWORD_MAX = 20;
 
-/* ---------- 출결 관리 (2026-07-01~2026-12-29 6개월 주일·수요예배) ---------- */
-const ATT_START_DATE = '2026-07-01';
-const DEMO_DATA_START = '2026-07-01';
-const DEMO_DATA_END = '2026-12-29';
+/* ---------- 출결 관리 (2026-01-01~2026-12-27 1년치 주일·수요예배) ---------- */
+const ATT_START_DATE = '2026-01-01';
+const DEMO_DATA_START = '2026-01-01';
+const DEMO_DATA_END = '2026-12-27';
 /* 출결 5종 고정 색상 (사용자 확정) — 분포 막대 · 배지 · 보고서 100% 누적 막대 공통 */
 const ATT_STATUS_COLORS = {
   '본예배': '#16a34a',
@@ -111,8 +111,8 @@ const ATT_PERIODS = [
 ];
 const ARCHIVE_SCORE_RESET = 3;   /* 새 학년 내·외적 점수 초기값 (기본 3점) */
 
-/* ---------- 회비 관리 (2026-07부터 월 10,000원) ---------- */
-const DUES_START_MONTH = '2026-07';
+/* ---------- 회비 관리 (2026-01부터 월 10,000원) ---------- */
+const DUES_START_MONTH = '2026-01';
 const DUES_END_MONTH = '2026-12';
 const DUES_DEFAULT_AMOUNT = 10000;
 const DUES_STATUSES = ['완납', '미납', '면제'];
@@ -215,7 +215,7 @@ const STAGE_ITEMS = STAGE_DEFS.reduce((acc, def) => acc.concat(def.items.map(it 
 const STAGE_ITEM_IDS = STAGE_ITEMS.map(it => it.id);
 const STAGE_MAX = 8;
 const STAGE_MEETING_TYPES = ['말씀데이트', '심방'];
-const STAGE_START_MONTH = '2026-07';
+const STAGE_START_MONTH = '2026-01';
 
 /* ---------- 룸 신청 · 문화부 협조 ---------- */
 const ROOM_TIME_START_MIN = 8 * 60;            /* 08:00 */
@@ -4604,14 +4604,16 @@ function buildDemoSeedData() {
     if (normalizeDutyList(s.duties || []).length) s.external_stage = 'A';
   });
   const out = expandDemoSeed(d);
-  applySixMonthDemoHistory(out);
+  applyYearDemoHistory(out);
   return out;
 }
 
 /* =========================================================
-   2-2. 6개월치 데이터 (2026-07-01 ~ 2026-12-29 · v7)
-   - 600명 전원: 주일·수요 출결(약 31,200건), 회비(7~12월 3,600건),
-     내적 성장 체크리스트(월별 3,600건), 교사 캘린더 활동(약 3,600건)
+   2-2. 1년치 데이터 (2026-01-01 ~ 2026-12-27 · v8)
+   - 600명 전원: 주일·수요 출결(103회 × 600 = 61,800건), 회비(1~12월 7,200건),
+     내적 성장 체크리스트(월별 7,200건), 교사 캘린더 활동(연 7천여 건)
+   - 1Q 출발 → 2Q 소폭 상승 → 3Q 여름 소폭 변동 → 4Q 상승의 계절성과
+     학년별 차이(출석률 · 회비 납부율 · 사역 활동 건수 · 두 달 연속 미만남)를 결정적으로 설계
    - 모두 결정적(seedless) 생성 — 같은 시드는 같은 결과
    ========================================================= */
 function demoHash01(n) {
@@ -4643,9 +4645,24 @@ function demoExtLevel(ext) {
   if (c === 'F' || c === 'G') return 0.1;
   return 0.5;
 }
-const DEMO_MONTH_TREND = { 7: -0.055, 8: -0.04, 9: -0.02, 10: 0.01, 11: 0.035, 12: 0.06 };
+/* 월별 계수 — 1Q 출발 → 2Q 소폭 상승 → 3Q(여름) 소폭 변동 → 4Q 상승 */
+const DEMO_MONTH_TREND = { 1: -0.050, 2: -0.030, 3: -0.015, 4: 0.000, 5: 0.020, 6: 0.030, 7: 0.010, 8: -0.005, 9: 0.020, 10: 0.035, 11: 0.055, 12: 0.075 };
+const DEMO_DUES_MONTH_OFFSET = { '2026-01': -0.050, '2026-02': -0.025, '2026-03': -0.010, '2026-04': 0.005, '2026-05': 0.020, '2026-06': 0.030, '2026-07': 0.000, '2026-08': 0.010, '2026-09': 0.025, '2026-10': 0.040, '2026-11': 0.055, '2026-12': 0.070 };
+const DEMO_ACT_MONTH = { 1: 0.70, 2: 0.76, 3: 0.84, 4: 0.92, 5: 0.98, 6: 1.03, 7: 0.90, 8: 0.80, 9: 0.93, 10: 1.05, 11: 1.16, 12: 1.30 };
+/* 학년별 특성 — 출석률(+p) · 회비 납부율(+p) · 사역 활동 배수 · 두 달 연속 미만남 비율
+   중1~고3이 서로 다른 흐름을 보이도록 자연스러운 차이를 둔다. */
+const DEMO_GRADE_PROFILE = {
+  '중1': { att: 0.030, dues: 0.065, act: 1.12, inactive: 0.080 },
+  '중2': { att: 0.010, dues: 0.030, act: 1.02, inactive: 0.100 },
+  '중3': { att: -0.012, dues: -0.010, act: 0.94, inactive: 0.120 },
+  '고1': { att: 0.022, dues: 0.045, act: 1.06, inactive: 0.090 },
+  '고2': { att: -0.015, dues: -0.035, act: 0.90, inactive: 0.140 },
+  '고3': { att: -0.040, dues: -0.085, act: 0.80, inactive: 0.190 }
+};
+const DEMO_GRADE_PROFILE_DEFAULT = { att: 0, dues: 0, act: 1, inactive: 0.12 };
+function demoGradeProfile(grade) { return DEMO_GRADE_PROFILE[grade] || DEMO_GRADE_PROFILE_DEFAULT; }
 const DEMO_REASON_MEMOS = { '병가': '감기 몸살', '타지': '타 지역 방문', '가정행사': '가족 행사', '유약': '몸이 좋지 않음', '학업': '시험 기간', '장결': '장기 결석', '선입교': '선행 입교 프로그램' };
-const DEMO_MONTHS_6 = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+const DEMO_MONTHS_12 = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
 function demoPickWeighted(weights, t) {
   let acc = 0;
   for (let i = 0; i < weights.length; i++) { acc += weights[i]; if (t < acc) return i; }
@@ -4663,25 +4680,23 @@ function demoMonthSundays(month) {
   return demoServiceDatesInRange(`${month}-01`, `${month}-31`).filter(x => x.service_type === '주일').map(x => x.date);
 }
 
-function applySixMonthDemoHistory(d) {
+function applyYearDemoHistory(d) {
   const students = d.students || [];
-  const n = students.length;
   const services = demoServiceDatesInRange(DEMO_DATA_START, DEMO_DATA_END);
   const att = [];
   let attSeq = 1;
-  /* ---------- 1) 출결: 600명 × 주일·수요 전체 ---------- */
+  /* ---------- 1) 출결: 600명 × 주일·수요 전체(103회) ---------- */
   const weekNoise = {};
   for (let i = 0; i < services.length; i++) {
     const wk = Math.floor(i / 2);
     weekNoise[wk] = (demoHash01(wk * 7919 + 131) - 0.5) * 0.055;
   }
-  const statusRest = [
-    '영상', '이외 교사 대체', '당일 회관 교사대체', '결석'
-  ];
+  const statusRest = ['영상', '이외 교사 대체', '당일 회관 교사대체', '결석'];
   const restWeights = [0.30, 0.24, 0.22, 0.24];
   const reasonWeights = [0.20, 0.16, 0.12, 0.10, 0.20, 0.10, 0.12];
   students.forEach((stu, i) => {
     const level = demoExtLevel(stu.external_stage);
+    const gprof = demoGradeProfile(stu.grade);
     const stuBias = (demoHash01(i * 15485863 + 97) - 0.5) * 0.10;
     const teacher = demoTeacherForDept(d, stu.grade, stu.department);
     services.forEach((sv, si) => {
@@ -4689,7 +4704,7 @@ function applySixMonthDemoHistory(d) {
       const svcOff = sv.service_type === '주일' ? 0.085 : -0.035;
       const wkNoise = weekNoise[Math.floor(si / 2)] || 0;
       const recNoise = (demoHash01(i * 104729 + si * 15485863 + 17) - 0.5) * 0.12;
-      let p = 0.42 + 0.30 * level + svcOff + (DEMO_MONTH_TREND[month] || 0) + wkNoise + stuBias + recNoise;
+      let p = 0.42 + 0.30 * level + svcOff + (DEMO_MONTH_TREND[month] || 0) + gprof.att + wkNoise + stuBias + recNoise;
       p = Math.max(0.04, Math.min(0.96, p));
       const v = demoHash01(i * 73856093 + si * 19349663 + 3);
       let status = '본예배', reason = '', memo = '';
@@ -4700,29 +4715,28 @@ function applySixMonthDemoHistory(d) {
         reason = ATT_REASONS[demoPickWeighted(reasonWeights, rt)];
         if (demoHash01(i * 2654435761 + si * 40503 + 7) < 0.32) memo = DEMO_REASON_MEMOS[reason] || '';
       }
-      const minute = 10 + (attSeq % 45);
       att.push({
         id: 'A' + String(attSeq).padStart(5, '0'),
         date: sv.date, service_type: sv.service_type, student_id: stu.id, student_name: stu.name,
         grade: stu.grade, department: stu.department, status, reason, memo,
-        recorded_by: teacher.name, updated_at: `${sv.date}T11:${demoPad2(minute > 59 ? 55 : minute)}:00.000Z`
+        recorded_by: teacher.name, updated_at: `${sv.date}T11:00:00.000Z`
       });
       attSeq += 1;
     });
   });
   d.attendance = att;
 
-  /* ---------- 2) 회비: 2026-07 ~ 2026-12 월 10,000원 ---------- */
+  /* ---------- 2) 회비: 2026-01 ~ 2026-12 월 10,000원 ---------- */
   const dues = [];
   let duesSeq = 1;
-  const monthOffsets = { '2026-07': -0.05, '2026-08': -0.035, '2026-09': -0.02, '2026-10': 0.01, '2026-11': 0.035, '2026-12': 0.06 };
   students.forEach((stu, i) => {
     const level = demoExtLevel(stu.external_stage);
+    const gprof = demoGradeProfile(stu.grade);
     const teacher = demoTeacherForDept(d, stu.grade, stu.department);
-    DEMO_MONTHS_6.forEach((month, mi) => {
+    DEMO_MONTHS_12.forEach((month, mi) => {
       const hv = demoHash01(i * 19349663 + mi * 83492791 + 41);
       let status = '완납';
-      let pp = 0.56 + 0.26 * level + (monthOffsets[month] || 0) + (demoHash01(i * 7919 + 11) - 0.5) * 0.12;
+      let pp = 0.56 + 0.26 * level + (DEMO_DUES_MONTH_OFFSET[month] || 0) + gprof.dues + (demoHash01(i * 7919 + 11) - 0.5) * 0.12;
       pp = Math.max(0.1, Math.min(0.95, pp));
       if (hv >= pp + 0.035) status = '미납';
       else if (hv >= pp) status = '면제';
@@ -4736,14 +4750,14 @@ function applySixMonthDemoHistory(d) {
       dues.push({
         id: 'D' + String(duesSeq).padStart(5, '0'), student_id: stu.id, month, amount: amt, status,
         paid_date: paidDate, memo: status === '면제' ? '형편상 면제' : '',
-        updated_by: teacher.name, updated_at: `${paidDate || `${month}-06`}T12:${demoPad2((i + mi * 7) % 60)}:00.000Z`
+        updated_by: teacher.name, updated_at: `${paidDate || `${month}-06`}T12:00:00.000Z`
       });
       duesSeq += 1;
     });
   });
   d.dues = dues;
 
-  /* ---------- 3) 내적 성장 체크리스트: 2026-07 ~ 2026-12 월별 ---------- */
+  /* ---------- 3) 내적 성장 체크리스트: 2026-01 ~ 2026-12 월별 ---------- */
   const stageChecks = [];
   students.forEach((stu, i) => {
     const level = demoExtLevel(stu.external_stage);
@@ -4752,8 +4766,8 @@ function applySixMonthDemoHistory(d) {
     const finalStage = Math.max(0, Math.min(STAGE_MAX, baseFinal + ((demoHash01(i * 40503 + 9) < 0.35) ? 1 : 0) - ((demoHash01(i * 40503 + 19) < 0.25) ? 1 : 0)));
     const span = 1 + (demoHash01(i * 7919 + 3) < 0.55 ? 1 : 0);
     const startStage = Math.max(0, finalStage - span);
-    DEMO_MONTHS_6.forEach((month, mi) => {
-      const f = mi / (DEMO_MONTHS_6.length - 1);
+    DEMO_MONTHS_12.forEach((month, mi) => {
+      const f = mi / (DEMO_MONTHS_12.length - 1);
       const lv = startStage + (finalStage - startStage) * f;
       const achieved = Math.floor(lv + 1e-9);
       const frac = lv - achieved;
@@ -4766,7 +4780,7 @@ function applySixMonthDemoHistory(d) {
       }
       stageChecks.push({
         student_id: stu.id, month, checked_items: trueMap,
-        updated_at: `${month}-${mi === 5 ? '20' : '28'}T10:${demoPad2((i + mi) % 60)}:00.000Z`, updated_by: teacher.name
+        updated_at: `${month}-${mi === 11 ? '20' : '28'}T10:00:00.000Z`, updated_by: teacher.name
       });
     });
   });
@@ -4800,11 +4814,12 @@ function applySixMonthDemoHistory(d) {
   (d.grades || []).forEach((g, gi) => (d.departments || []).forEach((dep, di) => depts.push({ grade: g, dept: dep, gi, di })));
   const byDept = {};
   students.forEach(s => { const key = `${s.grade}|${s.department}`; (byDept[key] = byDept[key] || []).push(s); });
-  /* 두 달 연속 미만남 주의 학생이 현실적으로 생기도록, 약 13%는 최근 만남 대상에서 제외되는 '잠잠한' 학생으로 둔다 */
+  /* 두 달 연속 미만남 주의 학생이 현실적으로 생기도록, 학년별 비율만큼은 최근 만남 대상에서 제외되는 '잠잠한' 학생으로 둔다 */
   const activeFlag = new Map();
-  students.forEach((s, i) => activeFlag.set(s.id, demoHash01(i * 3571 + 23) >= 0.13));
+  students.forEach((s, i) => activeFlag.set(s.id, demoHash01(i * 3571 + 23) >= demoGradeProfile(s.grade).inactive));
   depts.forEach((unit, deptNo) => {
     const teacher = demoTeacherForDept(d, unit.grade, unit.dept);
+    const gprof = demoGradeProfile(unit.grade);
     const list = (byDept[`${unit.grade}|${unit.dept}`] || []).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
     if (!list.length) return;
     const activeList = list.filter(s => activeFlag.get(s.id));
@@ -4814,17 +4829,20 @@ function applySixMonthDemoHistory(d) {
       for (let t = 0; t < len; t++) { const s = pickFrom[(((rawIdx + t) % len) + len) % len]; if (activeFlag.get(s.id) || pickFrom === list) return s; }
       return pickFrom[rawIdx % len];
     };
-    DEMO_MONTHS_6.forEach((month, mi) => {
-      /* 활동 강도: 3분기→4분기로 갈수록 말씀데이트·심방·상담이 늘어나는 흐름 (부서별 ±10% 변동) */
+    /* 말씀데이트·심방 대상은 커서로 활성 학생을 고루 순환해, 두 달 연속 미만남이 '잠잠한' 학생에게만 생기게 한다 */
+    let meetCursor = deptNo % 5;
+    const pickMeetStu = () => { const s = pickStu(meetCursor); meetCursor += 1; return s; };
+    DEMO_MONTHS_12.forEach((month, mi) => {
+      /* 활동 강도: 1Q 출발 → 2Q 상승 → 3Q 여름 소폭 변동 → 4Q 상승 (부서별 ±10% 변동, 학년별 배수) */
       const monthNo = Number(month.slice(5, 7));
-      const actFactor = ({ 7: 0.70, 8: 0.78, 9: 0.86, 10: 1.0, 11: 1.13, 12: 1.28 })[monthNo] || 1;
+      const actFactor = (DEMO_ACT_MONTH[monthNo] || 1) * gprof.act;
       const jitter = 0.9 + 0.2 * demoHash01(deptNo * 97 + mi * 131 + 7);
-      const nWd = Math.max(2, Math.min(5, Math.round(4 * actFactor * jitter)));
-      const nVisit = Math.max(1, Math.min(3, Math.round(2 * actFactor * jitter)));
-      const nCounsel = Math.max(1, Math.min(3, Math.round(1.6 * actFactor * jitter)));
+      const nWd = Math.max(1, Math.min(6, Math.round(4 * actFactor * jitter)));
+      const nVisit = Math.max(1, Math.min(4, Math.round(2 * actFactor * jitter)));
+      const nCounsel = Math.max(1, Math.min(4, Math.round(1.6 * actFactor * jitter)));
       /* 말씀데이트 (완료) */
       for (let j = 0; j < nWd; j++) {
-        const stu = pickStu(mi * 3 + j * 2);
+        const stu = pickMeetStu();
         if (!stu) continue;
         const day = demoDateInMonth(month, deptNo * 5 + mi * 7 + j * 3 + 2);
         const round = (wdRound[stu.id] || 0) + 1;
@@ -4843,7 +4861,7 @@ function applySixMonthDemoHistory(d) {
       }
       /* 심방 (완료) */
       for (let j = 0; j < nVisit; j++) {
-        const stu = pickStu(mi * 2 + 5 + j);
+        const stu = pickMeetStu();
         if (!stu) continue;
         const day = demoDateInMonth(month, deptNo * 3 + mi * 5 + j * 11 + 6);
         mkEv({ teacher, date: day, type: '심방', title: `심방 — ${stu.name}`, student_ids: [stu.id], student_names: [stu.name],
@@ -4858,35 +4876,37 @@ function applySixMonthDemoHistory(d) {
           status: '완료', activity: '학교 생활·신앙 고민 상담' });
       }
       /* 개인업무(월 1회) · 자기개발(격월) · 기타(격월) */
-      const isDec = mi === 5;
+      const isDec = mi === 11;
       mkEv({ teacher, date: isDec ? '2026-12-30' : demoDateInMonth(month, deptNo + mi * 4 + 14), type: '개인업무', title: '개인업무 — 주간 보고 정리',
         status: isDec ? '예정' : '완료', activity: isDec ? '' : '주간 보고 · 출결 정리' });
       if (mi % 2 === 0) mkEv({ teacher, date: demoDateInMonth(month, deptNo * 7 + mi + 18), type: '자기개발', title: '자기개발 — 말씀 묵상', status: '완료', activity: '말씀 묵상 · 교사 훈련' });
       if (mi % 2 === 1) mkEv({ teacher, date: demoDateInMonth(month, deptNo * 13 + mi + 21), type: '기타', title: '기타 — 부서 분반 준비', status: '완료', activity: '분반 자료 준비' });
     });
     /* 이번 주(2026-12-28~2027-01-03) 예정 일정 */
-    const nextStu = pickStu(5 * 3 + 4);
+    const nextStu = pickStu(11 * 3 + 4);
     if (nextStu) {
       mkEv({ teacher, date: deptNo % 2 === 0 ? '2026-12-30' : '2026-12-31', type: '말씀데이트', title: `말씀데이트 — ${nextStu.name}`, student_ids: [nextStu.id], student_names: [nextStu.name], status: '예정' });
     }
     if (deptNo % 2 === 0) {
-      const vs = pickStu(5 * 2 + 7);
+      const vs = pickStu(11 * 2 + 7);
       mkEv({ teacher, date: '2026-12-31', type: '심방', title: `심방 — ${vs.name}`, student_ids: [vs.id], student_names: [vs.name], status: '예정' });
     }
     if (deptNo % 3 === 0) {
-      const cs = pickStu(5 * 3 + 8);
+      const cs = pickStu(11 * 3 + 8);
       mkEv({ teacher, date: '2027-01-02', type: '상담', title: `상담 — ${cs.name}`, student_ids: [cs.id], student_names: [cs.name], status: '예정' });
     }
   });
-  /* 전체 공지 · 행사 (총무 / 서무) */
+  /* 전체 공지 · 행사 (총무 / 서무) — 월 1~2건 */
   const gm = (d.staff || []).find(m => !isAdminRole(m.role, d.role_defs) && roleTierOf(m.role, d.role_defs) === 2) || (d.staff || [])[0] || { id: 'M04', name: '최민수' };
   const adm = (d.staff || []).find(m => isAdminRole(m.role, d.role_defs)) || gm;
-  DEMO_MONTHS_6.forEach((month, mi) => {
+  DEMO_MONTHS_12.forEach((month, mi) => {
     const sundays = demoMonthSundays(month);
     const sun = sundays[Math.min(1, sundays.length - 1)] || `${month}-14`;
-    mkEv({ teacher: gm, date: sun, type: '행사', title: `${Number(month.slice(5, 7))}월 학생회 행사`, status: mi === 5 ? '예정' : '완료', is_shared: true,
-      activity: mi === 5 ? '' : '학생회 월간 행사 진행', memo: '전체 교사 공유' });
-    mkEv({ teacher: adm, date: `${month}-05`, type: '기타', title: `${Number(month.slice(5, 7))}월 전체 공지`, status: '완료', is_shared: true, activity: '월간 공지 전달', memo: '전체 교사 공유' });
+    const mm = Number(month.slice(5, 7));
+    mkEv({ teacher: gm, date: sun, type: '행사', title: `${mm}월 학생회 행사`, status: mi === 11 ? '예정' : '완료', is_shared: true,
+      activity: mi === 11 ? '' : '학생회 월간 행사 진행', memo: '전체 교사 공유' });
+    mkEv({ teacher: adm, date: `${month}-05`, type: '기타', title: `${mm}월 전체 공지`, status: '완료', is_shared: true, activity: '월간 공지 전달', memo: '전체 교사 공유' });
+    if (mi % 2 === 0) mkEv({ teacher: adm, date: `${month}-19`, type: '기타', title: `${mm}월 중간 공지`, status: '완료', is_shared: true, activity: '월간 공지 전달', memo: '전체 교사 공유' });
   });
   mkEv({ teacher: gm, date: '2027-01-02', type: '행사', title: '신년 학생회 행사', status: '예정', is_shared: true, memo: '전체 교사 공유' });
   d.teacherCalendar = calendar;
@@ -5557,7 +5577,7 @@ function attRecordsForStudents(studentIds) {
 function attFindRecord(studentId, date, serviceType) {
   return attIndex().byKey.get(`${studentId}|${date}|${serviceType}`) || null;
 }
-/* 6개월 데이터(3만여 건) 성능용 인덱스 — 원본 배열이 바뀌면 자동 재구축 */
+/* 1년 데이터(6만여 건) 성능용 인덱스 — 원본 배열이 바뀌면 자동 재구축 */
 let __attIndexCache = null;
 function attIndex() {
   const src = state.attendance || [];
@@ -5649,7 +5669,7 @@ function validateAttendanceInput(input, students) {
   if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
   const date = String((input && input.date) || '').trim();
   if (!parseYmd(date)) fail('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
-  if (date < ATT_START_DATE) fail('bad_request', '출결 관리는 2026년 7월 1일부터 기록할 수 있습니다.');
+  if (date < ATT_START_DATE) fail('bad_request', '출결 관리는 2026년 1월 1일부터 기록할 수 있습니다.');
   const service_type = String((input && input.service_type) || '').trim();
   if (!ATT_SERVICE_TYPES.includes(service_type)) fail('bad_request', '예배 구분은 주일 또는 수요만 가능합니다.');
   const status = String((input && input.status) || '').trim();
@@ -5779,7 +5799,7 @@ function validateDuesInput(input, students) {
   if (!student) fail('not_found', '학생 정보를 찾을 수 없습니다.');
   const month = String((input && input.month) || '').trim();
   if (!isValidMonth(month)) fail('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
-  if (month < DUES_START_MONTH) fail('bad_request', '회비 관리는 2026년 7월부터 기록할 수 있습니다.');
+  if (month < DUES_START_MONTH) fail('bad_request', '회비 관리는 2026년 1월부터 기록할 수 있습니다.');
   const status = String((input && input.status) || '').trim();
   if (!DUES_STATUSES.includes(status)) fail('bad_request', '납부 상태는 완납·미납·면제 중 하나여야 합니다.');
   const hasAmount = input && input.amount !== undefined && input.amount !== null && input.amount !== '';
@@ -6404,7 +6424,7 @@ function stageTrueMap(checked) {
   STAGE_ITEM_IDS.forEach(id => { if (checked && checked[id] === true) out[id] = true; });
   return out;
 }
-/* 6개월 데이터(3,600건 체크리스트 · 3천여 일정) 성능용 인덱스 */
+/* 1년 데이터(7,200건 체크리스트 · 6천여 일정) 성능용 인덱스 */
 let __stageIndexCache = null;
 function stageIndex() {
   const sc = state.stageChecks || [];
@@ -6617,11 +6637,21 @@ function datetimeLocalValue(v) {
 /* =========================================================
    5. 데모 스토어 (localStorage)
    ---------------------------------------------------------
-   v7부터 6개월 데이터(출결 3만여 건 · 회비 3,600건 · 체크리스트 3,600건 · 캘린더 3천여 건)를
-   그대로 JSON으로 저장하면 localStorage 5MB를 넘기므로, 큰 배열은 컬럼형 컴팩트 배열로
-   인코딩해 저장하고 불러올 때 원래 객체 모양으로 복원한다. (pack: 'v7c')
+   v8부터 1년치 데이터(출결 6만여 건 · 회비 7,200건 · 체크리스트 7,200건 · 캘린더 6천여 건)를
+   그대로 JSON으로 저장하면 localStorage 5MB를 넘기므로, 배열을 그리드 문자 인코딩/컬럼 인코딩으로
+   압축해 저장하고 불러올 때 원래 객체 모양으로 복원한다. (pack: 'v8d')
+   - 출결 : (예배일 × 학생) 셀 1글자(상태 5종 × 사유 7종) + 희소 예외 맵(메모·스냅샷·기록자·수정시각)
+   - 회비 : (월 × 학생) 셀 2글자(상태·납부일) + 희소 예외 맵(금액·메모·납부일·기록자·수정시각)
+   - 성장 체크리스트 : (월 × 학생) 토큰 1개 — 접두형 'p<개수>' 또는 비트마스크 'b<36진>'
+   - 교사 캘린더 : 컬럼 배열 + 문자열 테이블(말씀데이트 양식은 사전 치환으로 압축) + 희소 예외 맵
+   - 학생 : 컬럼 배열(키 이름 1회)
+   사용자 수정분은 같은 인코딩 안에 덮어쓰기/예외 맵/추가 행(extra)으로 반영되어 새로고침 뒤에도 유지된다.
    ========================================================= */
-const DEMO_PACK_TAG = 'v7c';
+const DEMO_PACK_TAG = 'v8d';
+const PACK64 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
+const PACK_EMPTY = '.';
+const PACK64_MAP = (() => { const m = {}; for (let i = 0; i < PACK64.length; i++) m[PACK64.charAt(i)] = i; return m; })();
+
 function packStrTable() {
   const list = [''];
   const map = new Map([['', 0]]);
@@ -6636,152 +6666,512 @@ function packStrTable() {
     }
   };
 }
+/* ---------- 학생 (컬럼 배열) ---------- */
+const STU_PACK_COLS = ['id', 'name', 'grade', 'department', 'birthdate', 'club', 'photo_url', 'external_stage']
+  .concat(DEMO_STUDENT_SCORE_KEYS).concat(['updated_at', 'duties', 'duty_history']);
+function packStudents(students) {
+  const list = students || [];
+  const x = {};
+  const rows = list.map((s, i) => {
+    let extra = null;
+    Object.keys(s).forEach(k => { if (!STU_PACK_COLS.includes(k)) { (extra = extra || {})[k] = s[k]; } });
+    if (extra) x[i] = extra;
+    return STU_PACK_COLS.map(k => { const v = s[k]; return (v === undefined || v === '') ? 0 : v; });
+  });
+  const out = { c: STU_PACK_COLS, r: rows };
+  if (Object.keys(x).length) out.x = x;
+  return out;
+}
+function unpackStudents(P) {
+  const cols = (P && P.c) || STU_PACK_COLS;
+  const numCols = new Set(DEMO_STUDENT_SCORE_KEYS);
+  return ((P && P.r) || []).map((row, i) => {
+    const o = {};
+    cols.forEach((k, j) => { const v = row[j]; o[k] = (v === 0 && !numCols.has(k)) ? '' : v; });
+    if (P && P.x && P.x[i]) Object.assign(o, P.x[i]);
+    return o;
+  });
+}
+/* ---------- 출결 (그리드 1글자 + 희소 예외) ---------- */
+function packAttendance(d, stuIdx, n, byTab, baseBy, bys) {
+  const rows = d.attendance || [];
+  const svcs = [];
+  const svcMap = new Map();
+  rows.forEach(r => { if (r && r.archived !== true) { const k = `${r.date}|${r.service_type}`; if (!svcMap.has(k)) { svcMap.set(k, -1); svcs.push(k); } } });
+  svcs.sort();
+  svcs.forEach((k, i) => svcMap.set(k, i));
+  const S = svcs.length;
+  const code = new Array(S * n).fill(PACK_EMPTY);
+  const memo = {}, snap = {}, by = {}, upd = {};
+  const extra = [];
+  rows.forEach(r => {
+    if (!r) return;
+    const ui = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const key = `${r.date}|${r.service_type}`;
+    const si = svcMap.has(key) ? svcMap.get(key) : -1;
+    const stI = ATT_STATUSES.indexOf(r.status);
+    if (r.archived === true || ui < 0 || si < 0 || stI < 0) { extra.push(deepClone(r)); return; }
+    const cell = si * n + ui;
+    if (code[cell] !== PACK_EMPTY) { extra.push(deepClone(r)); return; }
+    const rsI = (stI === 0 || !ATT_REASONS.includes(r.reason)) ? 0 : 1 + ATT_REASONS.indexOf(r.reason);
+    code[cell] = PACK64.charAt(stI * 8 + rsI);
+    const stu = d.students[ui];
+    if (r.student_name !== stu.name || r.grade !== stu.grade || r.department !== stu.department) {
+      snap[cell] = [r.student_id || '', r.student_name || '', r.grade || '', r.department || ''];
+    }
+    const m = r.memo || '';
+    if (m) memo[cell] = String(m);
+    const bv = r.recorded_by || '';
+    if (bv !== (bys[baseBy[ui]] || '')) by[cell] = byTab.idx(bv);
+    const defUpd = `${r.date}T11:00:00.000Z`;
+    if (r.updated_at !== defUpd) upd[cell] = r.updated_at || '';
+  });
+  const out = { svcs, codes: code.join(''), extra };
+  if (Object.keys(memo).length) out.memo = memo;
+  if (Object.keys(snap).length) out.snap = snap;
+  if (Object.keys(by).length) out.by = by;
+  if (Object.keys(upd).length) out.upd = upd;
+  return out;
+}
+function unpackAttendance(P, students, bys, baseBy) {
+  const svcs = (P && P.svcs) || [];
+  const S = svcs.length, n = students.length;
+  const codes = (P && P.codes) || '';
+  const memo = (P && P.memo) || {};
+  const snap = (P && P.snap) || {};
+  const byX = (P && P.by) || {};
+  const upd = (P && P.upd) || {};
+  const out = [];
+  let seq = 0;
+  for (let u = 0; u < n; u++) {
+    const stu = students[u];
+    const baseName = bys[baseBy[u]] || '';
+    for (let s = 0; s < S; s++) {
+      const cell = s * n + u;
+      const ch = codes.charAt(cell);
+      if (!ch || ch === PACK_EMPTY) continue;
+      const v = PACK64_MAP[ch];
+      if (v === undefined) continue;
+      const stI = Math.floor(v / 8), rsI = v % 8;
+      const key = svcs[s] || '|';
+      const cut = key.indexOf('|');
+      const date = key.slice(0, cut), service_type = key.slice(cut + 1);
+      const st = ATT_STATUSES[stI] || ATT_MAIN_STATUS;
+      const reason = rsI > 0 ? (ATT_REASONS[rsI - 1] || '') : '';
+      const sn = snap[cell];
+      const m = memo[cell];
+      seq += 1;
+      out.push({
+        id: 'A' + String(seq).padStart(5, '0'), date, service_type,
+        student_id: sn ? sn[0] : stu.id, student_name: sn ? sn[1] : stu.name,
+        grade: sn ? sn[2] : stu.grade, department: sn ? sn[3] : stu.department,
+        status: st, reason: st === ATT_MAIN_STATUS ? '' : reason,
+        memo: (m !== undefined && m !== null) ? m : '',
+        recorded_by: (byX[cell] !== undefined && byX[cell] !== null) ? (bys[byX[cell]] || '') : baseName,
+        updated_at: (upd[cell] !== undefined && upd[cell] !== null) ? upd[cell] : `${date}T11:00:00.000Z`
+      });
+    }
+  }
+  /* 그리드에 담지 못한 행(아카이브 · 중복 등)은 뒤에 그대로 붙인다 */
+  ((P && P.extra) || []).forEach(r => {
+    seq += 1;
+    const row = deepClone(r);
+    if (!row.id) row.id = 'A' + String(seq).padStart(5, '0');
+    out.push(row);
+  });
+  return out;
+}
+/* ---------- 회비 (월 × 학생, 셀 2글자) ---------- */
+function packDues(d, stuIdx, n, byTab, baseBy, bys) {
+  const rows = d.dues || [];
+  const months = [];
+  const monthMap = new Map();
+  rows.forEach(r => { if (r && r.month && !monthMap.has(r.month)) { monthMap.set(r.month, -1); months.push(r.month); } });
+  months.sort();
+  months.forEach((m, i) => monthMap.set(m, i));
+  const M = months.length;
+  const code = new Array(M * n * 2).fill(PACK_EMPTY);
+  const amtX = {}, memoX = {}, dateX = {}, byX = {}, updX = {};
+  const extra = [];
+  rows.forEach(r => {
+    if (!r) return;
+    const ui = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const mi = monthMap.has(r.month) ? monthMap.get(r.month) : -1;
+    const stI = DUES_STATUSES.indexOf(r.status);
+    if (ui < 0 || mi < 0 || stI < 0) { extra.push(deepClone(r)); return; }
+    const cell = mi * n + ui;
+    if (code[cell * 2] !== PACK_EMPTY) { extra.push(deepClone(r)); return; }
+    const month = r.month;
+    const pd = String(r.paid_date || '');
+    let day = 0;
+    const md = /^(\d{4}-\d{2})-(\d{2})$/.exec(pd);
+    if (md && md[1] === month) day = Number(md[2]);
+    else if (pd) dateX[cell] = pd;
+    code[cell * 2] = PACK64.charAt(stI);
+    code[cell * 2 + 1] = PACK64.charAt(Math.max(0, Math.min(63, day)));
+    const defAmt = stI === 2 ? 0 : DUES_DEFAULT_AMOUNT;
+    const amt = Number(r.amount) || 0;
+    if (amt !== defAmt) amtX[cell] = amt;
+    const defMemo = stI === 2 ? '형편상 면제' : '';
+    if ((r.memo || '') !== defMemo) memoX[cell] = r.memo || '';
+    const bv = r.updated_by || '';
+    if (bv !== (bys[baseBy[ui]] || '')) byX[cell] = byTab.idx(bv);
+    const defUpd = `${pd || `${month}-06`}T12:00:00.000Z`;
+    if (r.updated_at !== defUpd) updX[cell] = r.updated_at || '';
+  });
+  const out = { months, codes: code.join(''), extra };
+  if (Object.keys(amtX).length) out.amt = amtX;
+  if (Object.keys(memoX).length) out.memo = memoX;
+  if (Object.keys(dateX).length) out.date = dateX;
+  if (Object.keys(byX).length) out.by = byX;
+  if (Object.keys(updX).length) out.upd = updX;
+  return out;
+}
+function unpackDues(P, students, bys, baseBy) {
+  const months = (P && P.months) || [];
+  const M = months.length, n = students.length;
+  const codes = (P && P.codes) || '';
+  const amtX = (P && P.amt) || {}, memoX = (P && P.memo) || {}, dateX = (P && P.date) || {};
+  const byX = (P && P.by) || {}, updX = (P && P.upd) || {};
+  const out = [];
+  let seq = 0;
+  for (let u = 0; u < n; u++) {
+    const baseName = bys[baseBy[u]] || '';
+    for (let m = 0; m < M; m++) {
+      const cell = m * n + u;
+      const c0 = codes.charAt(cell * 2);
+      if (!c0 || c0 === PACK_EMPTY) continue;
+      const stI = PACK64_MAP[c0];
+      if (stI === undefined) continue;
+      const day = PACK64_MAP[codes.charAt(cell * 2 + 1)] || 0;
+      const month = months[m];
+      const status = DUES_STATUSES[stI] || '미납';
+      const paid_date = (dateX[cell] !== undefined && dateX[cell] !== null) ? dateX[cell] : (day ? `${month}-${pad2(day)}` : '');
+      const amount = (amtX[cell] !== undefined && amtX[cell] !== null) ? Number(amtX[cell]) : (stI === 2 ? 0 : DUES_DEFAULT_AMOUNT);
+      const memo = (memoX[cell] !== undefined && memoX[cell] !== null) ? memoX[cell] : (stI === 2 ? '형편상 면제' : '');
+      seq += 1;
+      out.push({
+        id: 'D' + String(seq).padStart(5, '0'), student_id: students[u].id, month, amount, status, paid_date, memo,
+        updated_by: (byX[cell] !== undefined && byX[cell] !== null) ? (bys[byX[cell]] || '') : baseName,
+        updated_at: (updX[cell] !== undefined && updX[cell] !== null) ? updX[cell] : `${paid_date || `${month}-06`}T12:00:00.000Z`
+      });
+    }
+  }
+  ((P && P.extra) || []).forEach(r => {
+    seq += 1;
+    const row = deepClone(r);
+    if (!row.id) row.id = 'D' + String(seq).padStart(5, '0');
+    out.push(row);
+  });
+  return out;
+}
+/* ---------- 성장 체크리스트 (월 × 학생, 토큰 1개) ---------- */
+function packStageChecks(d, stuIdx, n, byTab, baseBy, bys) {
+  const rows = d.stageChecks || [];
+  const months = [];
+  const monthMap = new Map();
+  rows.forEach(r => { if (r && r.month && !monthMap.has(r.month)) { monthMap.set(r.month, -1); months.push(r.month); } });
+  months.sort();
+  months.forEach((m, i) => monthMap.set(m, i));
+  const M = months.length;
+  const toks = new Array(M * n).fill(PACK_EMPTY);
+  const byX = {}, updX = {};
+  const extra = [];
+  const known = new Set(STAGE_ITEM_IDS);
+  rows.forEach(r => {
+    if (!r) return;
+    const ui = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    const mi = monthMap.has(r.month) ? monthMap.get(r.month) : -1;
+    if (ui < 0 || mi < 0) { extra.push(deepClone(r)); return; }
+    const cell = mi * n + ui;
+    if (toks[cell] !== PACK_EMPTY) { extra.push(deepClone(r)); return; }
+    const raw = r.checked_items || {};
+    let unknown = false;
+    Object.keys(raw).forEach(k => { if (!known.has(k) && (raw[k] === true || raw[k] === 'true' || raw[k] === 'TRUE')) unknown = true; });
+    if (unknown) { extra.push(deepClone(r)); return; }
+    const checked = normalizeStageChecked(raw);
+    let count = 0, mask = 0;
+    for (let i = STAGE_ITEM_IDS.length - 1; i >= 0; i--) { const b = checked[STAGE_ITEM_IDS[i]] ? 1 : 0; mask = mask * 2 + b; if (b) count += 1; }
+    let prefix = true;
+    for (let i = 0; i < STAGE_ITEM_IDS.length; i++) { if (!!checked[STAGE_ITEM_IDS[i]] !== (i < count)) { prefix = false; break; } }
+    toks[cell] = prefix ? 'p' + count.toString(36) : 'b' + mask.toString(36);
+    const bv = r.updated_by || '';
+    if (bv !== (bys[baseBy[ui]] || '')) byX[cell] = byTab.idx(bv);
+    const defUpd = `${r.month}-${r.month === '2026-12' ? '20' : '28'}T10:00:00.000Z`;
+    if (r.updated_at !== defUpd) updX[cell] = r.updated_at || '';
+  });
+  const out = { months, codes: toks.join('|'), extra };
+  if (Object.keys(byX).length) out.by = byX;
+  if (Object.keys(updX).length) out.upd = updX;
+  return out;
+}
+function unpackStageChecks(P, students, bys, baseBy) {
+  const months = (P && P.months) || [];
+  const M = months.length, n = students.length;
+  const toks = ((P && P.codes) || '').split('|');
+  const byX = (P && P.by) || {}, updX = (P && P.upd) || {};
+  const out = [];
+  for (let u = 0; u < n; u++) {
+    const baseName = bys[baseBy[u]] || '';
+    for (let m = 0; m < M; m++) {
+      const cell = m * n + u;
+      const tk = toks[cell];
+      if (!tk || tk === PACK_EMPTY) continue;
+      const checked = {};
+      if (tk.charAt(0) === 'p') {
+        const k = parseInt(tk.slice(1), 36) || 0;
+        for (let i = 0; i < k && i < STAGE_ITEM_IDS.length; i++) checked[STAGE_ITEM_IDS[i]] = true;
+      } else if (tk.charAt(0) === 'b') {
+        let mask = parseInt(tk.slice(1), 36) || 0;
+        for (let i = STAGE_ITEM_IDS.length - 1; i >= 0; i--) { if (mask % 2 === 1) checked[STAGE_ITEM_IDS[i]] = true; mask = Math.floor(mask / 2); }
+      }
+      const month = months[m];
+      out.push({
+        student_id: students[u].id, month, checked_items: checked,
+        updated_at: (updX[cell] !== undefined && updX[cell] !== null) ? updX[cell] : `${month}-${month === '2026-12' ? '20' : '28'}T10:00:00.000Z`,
+        updated_by: (byX[cell] !== undefined && byX[cell] !== null) ? (bys[byX[cell]] || '') : baseName
+      });
+    }
+  }
+  ((P && P.extra) || []).forEach(r => out.push(deepClone(r)));
+  return out;
+}
+/* ---------- 말씀데이트 양식 문자열 사전 압축 ---------- */
+const WDR_KEY_SHORT = { v: 'v', name: 'n', place: 'p', situation: 's', round: 'r', stage: 'g', stage_title: 't', stage_items: 'i', titles: 'l', goals: 'o', content: 'c', understanding: 'u', reaction: 'e', next_date: 'd', notes: 'm', id: '#', text: 'x', checked: 'k', title: 'T', done: 'D' };
+const WDR_KEY_REV = (() => { const o = {}; Object.keys(WDR_KEY_SHORT).forEach(k => { o[WDR_KEY_SHORT[k]] = k; }); return o; })();
+let __wdrDictCache = null;
+function wdrDictList() {
+  if (__wdrDictCache) return __wdrDictCache;
+  const out = []; const seen = new Set();
+  const add = x => { if (typeof x === 'string' && x && !seen.has(x)) { seen.add(x); out.push(x); } };
+  STAGE_DEFS.forEach(def => { add(def.title); (def.items || []).forEach(it => add(it.text)); });
+  DEMO_WD_GOALS.forEach(add); DEMO_WD_CONTENTS.forEach(add); DEMO_WD_REACTIONS.forEach(add); DEMO_WD_TITLES.forEach(add);
+  add('주일 예배 잘 참석하고 있으며, 신앙에 대한 질문을 조금씩 나누기 시작함.');
+  add('회관에서 진행. 다음 모임 시간 약속 확인.');
+  ['카페', '회관', '도서관'].forEach(add);
+  __wdrDictCache = out;
+  return out;
+}
+function packWdrStr(raw) {
+  const s = String(raw || '');
+  if (s.charAt(0) !== '{') return s;
+  let obj; try { obj = JSON.parse(s); } catch (e) { return s; }
+  if (!obj || typeof obj !== 'object') return s;
+  const dict = wdrDictList();
+  const dmap = new Map(dict.map((x, i) => [x, i]));
+  const conv = v => {
+    if (typeof v === 'string') {
+      if (dmap.has(v)) return '§' + dmap.get(v);
+      if (v.charAt(0) === '§') return '§' + v;
+      return v;
+    }
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (Array.isArray(v)) return v.map(conv);
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).forEach(k => { o[Object.prototype.hasOwnProperty.call(WDR_KEY_SHORT, k) ? WDR_KEY_SHORT[k] : k] = conv(v[k]); });
+      return o;
+    }
+    return v;
+  };
+  return JSON.stringify(conv(obj));
+}
+function unpackWdrStr(raw) {
+  const s = String(raw || '');
+  if (s.charAt(0) !== '{') return s;
+  let obj; try { obj = JSON.parse(s); } catch (e) { return s; }
+  if (!obj || typeof obj !== 'object') return s;
+  const dict = wdrDictList();
+  const deconv = (v, key) => {
+    if (typeof v === 'string') {
+      if (v.charAt(0) === '§') {
+        if (v.charAt(1) === '§') return v.slice(1);
+        const n = Number(v.slice(1));
+        if (Number.isInteger(n) && n >= 0 && n < dict.length) return dict[n];
+      }
+      return v;
+    }
+    if (typeof v === 'number' && (key === 'checked' || key === 'done')) return !!v;
+    if (Array.isArray(v)) return v.map(x => deconv(x, ''));
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).forEach(k => {
+        const ok = Object.prototype.hasOwnProperty.call(WDR_KEY_REV, k) ? WDR_KEY_REV[k] : k;
+        o[ok] = deconv(v[k], ok);
+      });
+      return o;
+    }
+    return v;
+  };
+  return JSON.stringify(deconv(obj, ''));
+}
+/* ---------- 교사 캘린더 (컬럼 + 문자열 테이블) ---------- */
+function packCalendar(d) {
+  const students = d.students || [];
+  const stuIdx = new Map(students.map((s, i) => [s.id, i]));
+  const strTab = packStrTable();
+  const tchList = []; const tchMap = new Map();
+  const tchIdx = (id, name) => {
+    const key = `${id || ''}\u0001${name || ''}`;
+    if (tchMap.has(key)) return tchMap.get(key);
+    const i = tchList.length; tchList.push([id || '', name || '']); tchMap.set(key, i);
+    return i;
+  };
+  const timeList = ['']; const timeMap = new Map([['', 0]]);
+  const timeIdx = v => {
+    const s = String(v || '');
+    if (timeMap.has(s)) return timeMap.get(s);
+    const i = timeList.length; timeList.push(s); timeMap.set(s, i);
+    return i;
+  };
+  const events = d.teacherCalendar || [];
+  const rows = []; const extra = [];
+  const idX = {}, cx = {}, ubX = {}, ux = {};
+  const baseDate = Date.UTC(2026, 0, 1);
+  const derivedTitle = (type, snames) => snames.length ? `${type} — ${snames.join(', ')}` : `${type}`;
+  events.forEach(ev => {
+    if (!ev) return;
+    const dp = parseYmd(String(ev.date || ''));
+    const typeIdx = CAL_TYPES.indexOf(ev.type);
+    if (!dp || typeIdx < 0) { extra.push(deepClone(ev)); return; }
+    const date = String(ev.date);
+    const d36 = Math.round((Date.UTC(dp.getFullYear(), dp.getMonth(), dp.getDate()) - baseDate) / 86400000).toString(36);
+    const tch = tchIdx(ev.teacher_id, ev.teacher_name);
+    const sids = Array.isArray(ev.student_ids) ? ev.student_ids.slice() : [];
+    const snames = Array.isArray(ev.student_names) ? ev.student_names.slice() : [];
+    let stu = 0, sidsRef = 0, snamesRef = 0;
+    if (sids.length === 0) {
+      stu = 0;
+      if (snames.length) snamesRef = strTab.idx(snames.join(','));
+    } else if (sids.length === 1 && stuIdx.has(sids[0])) {
+      const si = stuIdx.get(sids[0]);
+      stu = si + 1;
+      if (snames.length) {
+        if (!(snames.length === 1 && snames[0] === students[si].name)) snamesRef = strTab.idx(snames.join(','));
+      } else {
+        snamesRef = 0; /* 비어 있으면 학생 이름으로 복원 */
+      }
+    } else {
+      stu = -1;
+      sidsRef = strTab.idx(sids.join(','));
+      if (snames.length) snamesRef = strTab.idx(snames.join(','));
+    }
+    const done = ev.status === CAL_STATUS_DONE;
+    const flags = (done ? 1 : 0) | (ev.is_shared === true ? 2 : 0);
+    const titleRef = (ev.title === derivedTitle(ev.type, snames)) ? 0 : strTab.idx(ev.title || '');
+    const actRef = strTab.idx(ev.activity || '');
+    const memoRef = strTab.idx(ev.memo || '');
+    const wdrRaw = ev.word_date_report ? String(ev.word_date_report) : '';
+    const wdrRef = wdrRaw ? strTab.idx(packWdrStr(wdrRaw)) : 0;
+    const startIdx = timeIdx(ev.start_time);
+    const endIdx = timeIdx(ev.end_time);
+    const rid = rows.length;
+    rows.push([d36, typeIdx, tch, titleRef, stu, sidsRef, snamesRef, flags, startIdx, endIdx, actRef, memoRef, wdrRef]);
+    const derivedId = 'T' + String(rid + 1).padStart(5, '0');
+    if ((ev.id || '') !== derivedId) idX[rid] = ev.id || '';
+    /* 완료 시각 기본값: 시작 시각 + 1시간 :10 */
+    let derivedDone = '';
+    if (done) {
+      const st = String(ev.start_time || '');
+      const hh = Number(st.slice(0, 2));
+      if (st && Number.isFinite(hh)) derivedDone = `${date}T${pad2(Math.min(23, hh + 1))}:10:00.000Z`;
+    }
+    if (done && (ev.completed_at || '') !== derivedDone) cx[rid] = ev.completed_at || '';
+    if (!done && ev.completed_at) cx[rid] = ev.completed_at || '';
+    if ((ev.updated_by || '') !== (ev.teacher_name || '')) ubX[rid] = strTab.idx(ev.updated_by || '');
+    if ((ev.updated_at || '') !== `${date}T08:00:00.000Z`) ux[rid] = ev.updated_at || '';
+  });
+  const out = { s: strTab.list, tch: tchList, tm: timeList, r: rows, extra };
+  if (Object.keys(idX).length) out.id = idX;
+  if (Object.keys(cx).length) out.cx = cx;
+  if (Object.keys(ubX).length) out.ubx = ubX;
+  if (Object.keys(ux).length) out.ux = ux;
+  return out;
+}
+function unpackCalendar(P, students) {
+  const str = (P && P.s) || [''];
+  const tch = (P && P.tch) || [];
+  const tm = (P && P.tm) || [''];
+  const idX = (P && P.id) || {}, cx = (P && P.cx) || {}, ubX = (P && P.ubx) || {}, ux = (P && P.ux) || {};
+  const stuById = new Map(students.map(s => [s.id, s]));
+  const baseDate = Date.UTC(2026, 0, 1);
+  const out = [];
+  ((P && P.r) || []).forEach((r, rid) => {
+    const off = parseInt(r[0], 36) || 0;
+    const dt = new Date(baseDate + off * 86400000);
+    const date = `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+    const type = CAL_TYPES[r[1]] || CAL_TYPES[CAL_TYPES.length - 1];
+    const pair = tch[r[2]] || ['', ''];
+    const stu = Number(r[4]) || 0;
+    let sids = [], snames = [];
+    if (stu > 0) {
+      const s = students[stu - 1];
+      if (s) { sids = [s.id]; snames = [s.name]; }
+    } else if (stu < 0) {
+      sids = (str[r[5]] || '').split(',').filter(Boolean);
+      if (r[6]) snames = (str[r[6]] || '').split(',').filter(Boolean);
+      else snames = sids.map(id => (stuById.get(id) || {}).name || '').filter(Boolean);
+    } else if (r[6]) {
+      snames = (str[r[6]] || '').split(',').filter(Boolean);
+    }
+    if (stu > 0 && r[6]) snames = (str[r[6]] || '').split(',').filter(Boolean);
+    const flags = Number(r[7]) || 0;
+    const done = (flags & 1) === 1;
+    const isShared = (flags & 2) === 2;
+    const title = r[3] ? (str[r[3]] || '') : (snames.length ? `${type} — ${snames.join(', ')}` : `${type}`);
+    const ev = {
+      id: (idX[rid] !== undefined && idX[rid] !== null) ? idX[rid] : ('T' + String(rid + 1).padStart(5, '0')),
+      teacher_id: pair[0] || '', teacher_name: pair[1] || '', date,
+      start_time: tm[r[8]] || '', end_time: tm[r[9]] || '',
+      type, title, student_ids: sids, student_names: snames,
+      memo: str[r[11]] || '', status: done ? CAL_STATUS_DONE : CAL_STATUS_PLANNED, activity: str[r[10]] || '',
+      completed_at: (cx[rid] !== undefined && cx[rid] !== null) ? cx[rid] : (done && tm[r[8]] ? `${date}T${pad2(Math.min(23, Number(tm[r[8]].slice(0, 2)) + 1))}:10:00.000Z` : ''),
+      updated_by: (ubX[rid] !== undefined && ubX[rid] !== null) ? (str[ubX[rid]] || '') : (pair[1] || ''),
+      updated_at: (ux[rid] !== undefined && ux[rid] !== null) ? ux[rid] : `${date}T08:00:00.000Z`,
+      is_shared: isShared
+    };
+    if (r[12]) ev.word_date_report = unpackWdrStr(str[r[12]] || '');
+    out.push(ev);
+  });
+  ((P && P.extra) || []).forEach(ev => out.push(deepClone(ev)));
+  return out;
+}
 function packDemoData(d) {
   if (!d) return d;
   const students = d.students || [];
-  const stuIdx = new Map();
-  students.forEach((s, i) => stuIdx.set(s.id, i));
+  const n = students.length;
+  const stuIdx = new Map(students.map((s, i) => [s.id, i]));
   const out = { ...d };
   out.pack = DEMO_PACK_TAG;
   out.seedVersion = d.seedVersion || DEMO_SEED_VERSION;
-  /* ----- 출결 ----- */
-  const svcMap = new Map(); const svcs = [];
-  const attMemo = packStrTable(); const attBy = packStrTable();
-  const attSnaps = {};
-  const attArr = (d.attendance || []).map((r, i) => {
-    const key = `${r.date}|${r.service_type}`;
-    if (!svcMap.has(key)) { svcMap.set(key, svcs.length); svcs.push(key); }
-    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
-    const stu = si >= 0 ? students[si] : null;
-    if (!stu || stu.name !== r.student_name || stu.grade !== r.grade || stu.department !== r.department) {
-      attSnaps[i] = [r.student_id || '', r.student_name || '', r.grade || '', r.department || ''];
-    }
-    const stI = ATT_STATUSES.indexOf(r.status);
-    const rsI = ATT_REASONS.includes(r.reason) ? 1 + ATT_REASONS.indexOf(r.reason) : 0;
-    return [svcMap.get(key), si, stI, rsI, attMemo.idx(r.memo || ''), attBy.idx(r.recorded_by || '')];
+  const byTab = packStrTable();
+  const baseBy = new Array(n).fill(0);
+  /* 기록자(recorded_by/updated_by) 기본값: 학생별 첫 출결 기록의 기록자 */
+  (d.attendance || []).forEach(r => {
+    if (!r || r.archived === true) return;
+    const ui = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
+    if (ui < 0 || baseBy[ui] !== 0) return;
+    if (r.recorded_by) baseBy[ui] = byTab.idx(r.recorded_by);
   });
-  out.att = { svcs, memo: attMemo.list, by: attBy.list, snap: attSnaps, rows: attArr };
-  delete out.attendance;
-  /* ----- 회비 ----- */
-  const monthsMap = new Map(); const months = [];
-  const duesMemo = packStrTable(); const duesBy = packStrTable();
-  const duesArr = (d.dues || []).map(r => {
-    if (!monthsMap.has(r.month)) { monthsMap.set(r.month, months.length); months.push(r.month); }
-    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
-    const pd = /^\d{4}-\d{2}-(\d{2})$/.test(String(r.paid_date || '')) ? Number(String(r.paid_date).slice(8, 10)) : 0;
-    const amt = Number(r.amount) || 0;
-    const memo = r.memo && r.memo !== '형편상 면제' ? r.memo : (r.memo === '형편상 면제' ? '' : (r.memo || ''));
-    return [monthsMap.get(r.month), si, DUES_STATUSES.indexOf(r.status), pd, amt === DUES_DEFAULT_AMOUNT ? -1 : amt, r.memo === '형편상 면제' ? 0 : duesMemo.idx(memo), duesBy.idx(r.updated_by || '')];
-  });
-  out.duesP = { months, memo: duesMemo.list, by: duesBy.list, rows: duesArr };
-  delete out.dues;
-  /* ----- 성장 체크리스트 ----- */
-  const scMonthsMap = new Map(); const scMonths = [];
-  const scBy = packStrTable();
-  const stIdx = new Map(STAGE_ITEM_IDS.map((id, i) => [id, i]));
-  const scArr = (d.stageChecks || []).map(r => {
-    if (!scMonthsMap.has(r.month)) { scMonthsMap.set(r.month, scMonths.length); scMonths.push(r.month); }
-    const si = stuIdx.has(r.student_id) ? stuIdx.get(r.student_id) : -1;
-    const checked = r.checked_items || {};
-    const items = [];
-    STAGE_ITEM_IDS.forEach(id => { if (checked[id] === true || checked[id] === 'true' || checked[id] === 'TRUE') items.push(stIdx.get(id)); });
-    return [scMonthsMap.get(r.month), si, items, scBy.idx(r.updated_by || '')];
-  });
-  out.scP = { months: scMonths, by: scBy.list, rows: scArr };
-  delete out.stageChecks;
-  /* ----- 교사 캘린더 ----- */
-  const calStr = packStrTable();
-  const calArr = (d.teacherCalendar || []).map(ev => {
-    const sids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
-    const snames = Array.isArray(ev.student_names) ? ev.student_names : [];
-    return [
-      ev.date || '',
-      calStr.idx(ev.teacher_id || ''), calStr.idx(ev.teacher_name || ''), Math.max(0, CAL_TYPES.indexOf(ev.type)),
-      calStr.idx(ev.title || ''), calStr.idx(sids.join(',')), calStr.idx(snames.join(',')),
-      ev.status === CAL_STATUS_DONE ? 1 : 0, calStr.idx(ev.activity || ''), calStr.idx(ev.memo || ''),
-      calStr.idx(ev.start_time || ''), calStr.idx(ev.end_time || ''), ev.is_shared === true ? 1 : 0,
-      calStr.idx(ev.word_date_report || ''), calStr.idx(ev.completed_at || ''), calStr.idx(ev.updated_by || ''),
-      calStr.idx(ev.updated_at || ''), calStr.idx(ev.id || '')
-    ];
-  });
-  out.calP = { s: calStr.list, rows: calArr };
-  delete out.teacherCalendar;
+  out.stuP = packStudents(students); delete out.students;
+  out.attP = packAttendance(d, stuIdx, n, byTab, baseBy, byTab.list); delete out.attendance;
+  out.duesP = packDues(d, stuIdx, n, byTab, baseBy, byTab.list); delete out.dues;
+  out.scP = packStageChecks(d, stuIdx, n, byTab, baseBy, byTab.list); delete out.stageChecks;
+  out.calP = packCalendar(d); delete out.teacherCalendar;
+  out.byP = { s: byTab.list, b: baseBy };
   return out;
 }
 function unpackDemoData(raw) {
   if (!raw || raw.pack !== DEMO_PACK_TAG) return raw;
   const d = { ...raw };
-  delete d.pack; delete d.att; delete d.duesP; delete d.scP; delete d.calP;
-  const students = d.students || [];
-  const stuById = new Map(students.map(s => [s.id, s]));
-  /* ----- 출결 복원 ----- */
-  const A = raw.att || {};
-  const svcs = A.svcs || [];
-  const attMemo = A.memo || ['']; const attBy = A.by || ['']; const attSnap = A.snap || {};
-  d.attendance = (A.rows || []).map((r, i) => {
-    const key = svcs[r[0]] || '|';
-    const cut = key.indexOf('|');
-    const date = key.slice(0, cut), service_type = key.slice(cut + 1);
-    const stu = r[1] >= 0 ? students[r[1]] : null;
-    const snap = attSnap[i] || attSnap[String(i)];
-    const sid = stu ? stu.id : (snap ? snap[0] : '');
-    const sname = snap ? snap[1] : (stu ? stu.name : '');
-    const grade = snap ? snap[2] : (stu ? stu.grade : '');
-    const department = snap ? snap[3] : (stu ? stu.department : '');
-    const status = ATT_STATUSES[r[2]] || ATT_MAIN_STATUS;
-    const reason = r[3] > 0 ? (ATT_REASONS[r[3] - 1] || '') : '';
-    return {
-      id: 'A' + String(i + 1).padStart(5, '0'), date, service_type, student_id: sid, student_name: sname,
-      grade, department, status, reason: status === ATT_MAIN_STATUS ? '' : reason,
-      memo: attMemo[r[4]] || '', recorded_by: attBy[r[5]] || '',
-      updated_at: `${date}T11:${demoPad2(10 + (i % 45))}:00.000Z`
-    };
-  });
-  /* ----- 회비 복원 ----- */
-  const P = raw.duesP || {};
-  const months = P.months || []; const dMemo = P.memo || ['']; const dBy = P.by || [''];
-  d.dues = (P.rows || []).map((r, i) => {
-    const month = months[r[0]] || '';
-    const stu = r[1] >= 0 ? students[r[1]] : null;
-    const status = DUES_STATUSES[r[2]] || '미납';
-    const paid_date = r[3] ? `${month}-${demoPad2(r[3])}` : '';
-    return {
-      id: 'D' + String(i + 1).padStart(5, '0'), student_id: stu ? stu.id : '', month,
-      amount: r[4] < 0 ? DUES_DEFAULT_AMOUNT : r[4], status, paid_date,
-      memo: status === '면제' ? '형편상 면제' : (dMemo[r[5]] || ''),
-      updated_by: dBy[r[6]] || '', updated_at: `${paid_date || `${month}-06`}T12:00:00.000Z`
-    };
-  });
-  /* ----- 성장 체크리스트 복원 ----- */
-  const S = raw.scP || {};
-  const scMonths = S.months || []; const scBy = S.by || [''];
-  d.stageChecks = (S.rows || []).map(r => {
-    const stu = r[1] >= 0 ? students[r[1]] : null;
-    const checked = {};
-    (r[2] || []).forEach(ix => { const id = STAGE_ITEM_IDS[ix]; if (id) checked[id] = true; });
-    return {
-      student_id: stu ? stu.id : '', month: scMonths[r[0]] || '', checked_items: checked,
-      updated_at: `${scMonths[r[0]] || '2026-12'}-28T10:00:00.000Z`, updated_by: scBy[r[3]] || ''
-    };
-  });
-  /* ----- 교사 캘린더 복원 ----- */
-  const C = raw.calP || {};
-  const cs = C.s || [''];
-  d.teacherCalendar = (C.rows || []).map(r => {
-    const sids = (cs[r[5]] || '').split(',').filter(Boolean);
-    const snames = (cs[r[6]] || '').split(',').filter(Boolean);
-    const ev = {
-      id: cs[r[17]] || '', teacher_id: cs[r[1]] || '', teacher_name: cs[r[2]] || '', date: r[0] || '',
-      start_time: cs[r[10]] || '', end_time: cs[r[11]] || '', type: CAL_TYPES[r[3]] || CAL_TYPES[CAL_TYPES.length - 1],
-      title: cs[r[4]] || '', student_ids: sids, student_names: snames, memo: cs[r[9]] || '',
-      status: r[7] ? CAL_STATUS_DONE : CAL_STATUS_PLANNED, activity: cs[r[8]] || '',
-      completed_at: cs[r[14]] || '', updated_by: cs[r[15]] || '', updated_at: cs[r[16]] || ''
-    };
-    if (r[12]) ev.is_shared = true;
-    const wdr = cs[r[13]] || '';
-    if (wdr) ev.word_date_report = wdr;
-    return ev;
-  });
+  delete d.pack; delete d.stuP; delete d.attP; delete d.duesP; delete d.scP; delete d.calP; delete d.byP;
+  const bys = (raw.byP && raw.byP.s) || [''];
+  const baseBy = (raw.byP && raw.byP.b) || [];
+  d.students = unpackStudents(raw.stuP);
+  d.attendance = unpackAttendance(raw.attP, d.students, bys, baseBy);
+  d.dues = unpackDues(raw.duesP, d.students, bys, baseBy);
+  d.stageChecks = unpackStageChecks(raw.scP, d.students, bys, baseBy);
+  d.teacherCalendar = unpackCalendar(raw.calP, d.students);
   return d;
 }
 const DemoStore = {
@@ -12135,7 +12525,7 @@ function renderDuesView() {
     <div class="page-head">
       <div>
         <h1>학생 회비 관리</h1>
-        <p>월 회비 <b>${fmtWon(DUES_DEFAULT_AMOUNT)}</b> · 2026년 7월부터 월별 납부를 기록합니다. 상태 버튼을 누르면 바로 저장되고, 연필을 누르면 금액·납부일·메모를 상세 입력합니다.</p>
+        <p>월 회비 <b>${fmtWon(DUES_DEFAULT_AMOUNT)}</b> · 2026년 1월부터 월별 납부를 기록합니다. 상태 버튼을 누르면 바로 저장되고, 연필을 누르면 금액·납부일·메모를 상세 입력합니다.</p>
       </div>
       <div class="stat-chips">
         <span class="stat-chip">${icon('students', 15)} 담당 학생 <b>${students.length}</b>명</span>
@@ -12841,15 +13231,25 @@ function calRepGradeViewHtml(grade, students, depts, ctx) {
 function calRepControlsHtml(kind, gradeSel, mode, teacherOpts, teacherId) {
   const isManager = kind === 'manager';
   const grades = (state.org && state.org.grades) || [];
-  const seg = `<div class="cal-rep-seg" role="tablist" aria-label="주간보고서 보기 전환">
+  /* 과장 이상(부장·총무·서무·과장)만 '전체 학년 비교' 토글이 보인다. 주교사·교사에게는 숨김(상태값으로도 우회 불가) */
+  const allBtn = isManager ? `<button type="button" class="cal-rep-seg-btn ${mode === 'all' ? 'active' : ''}" role="tab" aria-selected="${mode === 'all'}" data-action="cal-rep-mode" data-mode="all" data-testid="cal-rep-mode-all">전체 학년 비교</button>` : '';
+  const seg = `<div class="cal-rep-seg" role="tablist" aria-label="보고서 보기 전환">
+      ${allBtn}
       <button type="button" class="cal-rep-seg-btn ${mode === 'grade' ? 'active' : ''}" role="tab" aria-selected="${mode === 'grade'}" data-action="cal-rep-mode" data-mode="grade" data-testid="cal-rep-mode-grade">학년 취합 보기</button>
       <button type="button" class="cal-rep-seg-btn ${mode === 'teacher' ? 'active' : ''}" role="tab" aria-selected="${mode === 'teacher'}" data-action="cal-rep-mode" data-mode="teacher" data-testid="cal-rep-mode-teacher">개별 교사 보기</button>
     </div>`;
-  const gradeSelHtml = isManager
-    ? `<label class="cal-rep-sel"><span>학년</span><select id="cal-rep-grade" class="text-input" data-testid="cal-rep-grade-select">${grades.map(g => `<option value="${escAttr(g)}"${g === gradeSel ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`
-    : `<span class="cal-rep-fixed-grade" data-testid="cal-rep-fixed-grade">${icon('students', 14)} ${esc(gradeSel)} 담당</span>`;
-  const teacherSelHtml = `<label class="cal-rep-sel"><span>부서 · 교사</span><select id="cal-rep-teacher" class="text-input" data-testid="cal-rep-teacher-select"${teacherOpts.length ? '' : ' disabled'}>${teacherOpts.length ? teacherOpts.map(o => `<option value="${escAttr(o.id)}"${o.id === teacherId ? ' selected' : ''}>${esc(o.label)}</option>`).join('') : '<option value="">담당 교사 없음</option>'}</select></label>`;
-  return `<div class="cal-rep-controls" data-testid="cal-rep-controls">${gradeSelHtml}${seg}${teacherSelHtml}</div>`;
+  const gradeSelectHtml = `<label class="cal-rep-sel"><span>학년</span><select id="cal-rep-grade" class="text-input" data-testid="cal-rep-grade-select">${grades.map(g => `<option value="${escAttr(g)}"${g === gradeSel ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`;
+  const fixedGradeHtml = `<span class="cal-rep-fixed-grade" data-testid="cal-rep-fixed-grade">${icon('students', 14)} ${esc(gradeSel)} 담당</span>`;
+  const teacherSelectHtml = `<label class="cal-rep-sel"><span>부서 · 교사</span><select id="cal-rep-teacher" class="text-input" data-testid="cal-rep-teacher-select"${teacherOpts.length ? '' : ' disabled'}>${teacherOpts.length ? teacherOpts.map(o => `<option value="${escAttr(o.id)}"${o.id === teacherId ? ' selected' : ''}>${esc(o.label)}</option>`).join('') : '<option value="">담당 교사 없음</option>'}</select></label>`;
+  let gradeSelHtml = fixedGradeHtml, teacherSelHtml = teacherSelectHtml;
+  if (isManager) {
+    if (mode === 'all') { gradeSelHtml = ''; teacherSelHtml = ''; }
+    else { gradeSelHtml = gradeSelectHtml; }
+  } else if (kind === 'lead' && mode !== 'teacher') {
+    /* 주교사: 학년 취합 보기에서는 부서·교사 선택을 숨기고 개별 교사 보기에서만 보여 준다 */
+    teacherSelHtml = '';
+  }
+  return `<div class="cal-rep-controls" data-testid="cal-rep-controls">${seg}${gradeSelHtml}${teacherSelHtml}</div>`;
 }
 
 /* ---------- 네모 칸 클릭 상세 모달 ---------- */
@@ -13031,7 +13431,8 @@ function buildNextWeekPlanText(plan) {
 
 /* =========================================================
    4-2-3. 보고서 기간 퀵 탭 (주간 · 월간 · 분기 · 연간)
-   - 비교 분석(지난 기간 대비 ▲/▼/=) · SVG 꺾은선 그래프 · 100% 누적 색상 막대그래프
+   - 비교 분석(지난 기간 대비 ▲/▼/=) · SVG 꺾은선(흐름·비율) + 막대(건수·비교) + 100% 누적 막대
+   - 회비 납부율(완납 ÷ 면제 제외 대상) 추이 · 과장 이상 전용 '전체 학년 비교' 보고서 (v8)
    ========================================================= */
 const REP_PERIODS = [
   { id: 'week', label: '주간', prevLabel: '지난주', thisLabel: '이번 주', lastLabel: '지난 주' },
@@ -13079,13 +13480,44 @@ function repQuarterRange(y, q) {
   const last = new Date(y, em, 0).getDate();
   return { start: `${y}-${pad2(sm)}-01`, end: `${y}-${pad2(em)}-${pad2(last)}` };
 }
+function repMonthsBetween(start, end) {
+  const out = [];
+  const sm = String(start || '').slice(0, 7), em = String(end || '').slice(0, 7);
+  if (!isValidMonth(sm) || !isValidMonth(em) || sm > em) return out;
+  let m = sm, guard = 0;
+  while (m <= em && guard < 60) { out.push(m); m = shiftMonth(m, 1); guard += 1; }
+  return out;
+}
+/* 보고서 캐시: 대상 학생의 출결 · 완료 활동(말씀데이트·심방·상담) · 월별 회비 집계 */
 function repBuildCache(students) {
   const ids = new Set((students || []).map(s => s.id));
   const recs = (state.attendance || []).filter(r => r && r.archived !== true && ids.has(r.student_id));
   const events = (state.calendar || []).filter(ev => ev && ev.status === CAL_STATUS_DONE && !ev.is_shared && CAL_STUDENT_TYPES.includes(ev.type) && Array.isArray(ev.student_ids) && ev.student_ids.some(id => ids.has(id)));
-  return { ids, recs, events, count: (students || []).length };
+  const duesByMonth = new Map();
+  (state.dues || []).forEach(x => {
+    if (!x || !x.month || !ids.has(x.student_id)) return;
+    let o = duesByMonth.get(x.month);
+    if (!o) { o = { done: 0, unpaid: 0, exempt: 0 }; duesByMonth.set(x.month, o); }
+    if (x.status === '완납') o.done += 1;
+    else if (x.status === '미납') o.unpaid += 1;
+    else if (x.status === '면제') o.exempt += 1;
+  });
+  return { ids, recs, events, count: (students || []).length, duesByMonth };
 }
-function repStatsFrom(cache, start, end) {
+/* 회비 납부율 = 완납 ÷ (완납 + 미납) — 면제는 대상에서 제외 */
+function repDuesStats(cache, months) {
+  const out = { done: 0, unpaid: 0, exempt: 0, target: 0, rate: null, months: months || [] };
+  (months || []).forEach(m => {
+    const o = cache && cache.duesByMonth ? cache.duesByMonth.get(m) : null;
+    if (!o) return;
+    out.done += o.done; out.unpaid += o.unpaid; out.exempt += o.exempt;
+  });
+  out.target = out.done + out.unpaid;
+  out.rate = out.target ? (out.done / out.target) * 100 : null;
+  return out;
+}
+function repDuesRateOf(d) { return (d && d.target > 0) ? d.rate : null; }
+function repStatsFrom(cache, start, end, duesMonths) {
   const recs = cache.recs.filter(r => r.date >= start && r.date <= end);
   const sun = attStats(recs.filter(r => r.service_type === '주일'));
   const wed = attStats(recs.filter(r => r.service_type === '수요'));
@@ -13097,7 +13529,9 @@ function repStatsFrom(cache, start, end) {
     totalEv += 1;
     if (counts[ev.type] !== undefined) counts[ev.type] += 1;
   });
-  return { sun, wed, all, counts, totalEv, start, end, recs };
+  const months = duesMonths || repMonthsBetween(start, end);
+  const dues = repDuesStats(cache, months);
+  return { sun, wed, all, counts, totalEv, start, end, recs, dues, count: cache.count };
 }
 function repDataBounds(cache) {
   let min = '', max = '';
@@ -13118,11 +13552,17 @@ function repTrendSeries(period, anchor, cache) {
     return { points, unit: 'weeks' };
   }
   if (period === 'month') {
+    /* 최근 12개월 (데이터 시작 월보다 앞서지 않음) */
     const baseMonth = String(anchor).slice(0, 7);
-    for (let i = 5; i >= 0; i--) {
-      const m = shiftMonth(baseMonth, -i);
+    let startM = shiftMonth(baseMonth, -11);
+    const minMonth = bounds.min.slice(0, 7);
+    if (startM < minMonth) startM = minMonth;
+    let m = startM, guard = 0;
+    while (m <= baseMonth && guard < 24) {
+      guard += 1;
       const r = repMonthRange(m);
-      points.push({ label: `${Number(m.slice(5, 7))}월`, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+      points.push({ label: `${Number(m.slice(5, 7))}월`, month: m, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
+      m = shiftMonth(m, 1);
     }
     return { points, unit: 'months' };
   }
@@ -13141,14 +13581,13 @@ function repTrendSeries(period, anchor, cache) {
       if (y > ey || (y === ey && q > eq)) break;
     }
     if (points.length < 2) {
-      /* 데이터가 한 분기뿐이면 이전 분기도 함께 표시해 비교가 보이게 */
       const py = eq === 1 ? ey - 1 : ey, pq = eq === 1 ? 4 : eq - 1;
       const r = repQuarterRange(py, pq);
       points.unshift({ label: `${String(py).slice(2)} ${pq}Q`, start: r.start, end: r.end, stats: repStatsFrom(cache, r.start, r.end) });
     }
     return { points, unit: 'quarters' };
   }
-  /* year: 데이터가 있는 해의 진행된 달 (월별) */
+  /* year: 데이터가 있는 해의 1~12월 */
   const ay = Number(String(anchor).slice(0, 4));
   const ayMonth = String(anchor).slice(0, 7);
   let startM = `${ay}-01`;
@@ -13171,26 +13610,31 @@ function repDeltaHtml(cur, prev, unit) {
   if (prev === null || prev === undefined) return '<span class="rep-delta none">비교 없음</span>';
   const d = cur - prev;
   const eps = unit === '%p' ? 0.05 : 0.0001;
-  if (Math.abs(d) < eps) return '<span class="rep-delta same">= 0' + (unit === '%p' ? '%p' : '건') + '</span>';
+  const unitTxt = unit === '%p' ? '%p' : unit === '명' ? '명' : '건';
+  if (Math.abs(d) < eps) return '<span class="rep-delta same">= 0' + unitTxt + '</span>';
   const up = d > 0;
-  const txt = unit === '%p' ? `${up ? '+' : ''}${d.toFixed(1)}%p` : `${up ? '+' : ''}${Math.round(d)}건`;
+  const txt = unit === '%p' ? `${up ? '+' : ''}${d.toFixed(1)}%p` : `${up ? '+' : ''}${Math.round(d)}${unitTxt}`;
   return `<span class="rep-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(txt)}</span>`;
 }
 function repRateOf(st) { return st && st.total ? st.mainRate : null; }
 /* 직전 기간(prev)에 실제 기록이 있는지 — 없으면 모든 비교 배지를 '비교 없음'으로 통일 */
 function repPrevHasData(prev) {
-  return !!(prev && ((prev.all && prev.all.total > 0) || (prev.totalEv || 0) > 0));
+  return !!(prev && ((prev.all && prev.all.total > 0) || (prev.totalEv || 0) > 0 || (prev.dues && prev.dues.target > 0)));
 }
 function repCompareHtml(period, cur, prev, prevRange, compareLabel) {
   const pdef = repPeriodDef(period);
   const prevHasData = repPrevHasData(prev);
   const pv = (v) => prevHasData ? v : null;
+  const duesCur = cur.dues || { rate: null, target: 0, done: 0 };
+  const duesPrev = prev.dues || { rate: null, target: 0 };
+  const duesPrevHas = prevHasData && duesPrev.rate !== null && duesPrev.rate !== undefined;
   const items = [
     { key: 'worddate', label: '말씀데이트 완료', cur: cur.counts['말씀데이트'], prev: pv(prev.counts['말씀데이트']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['말씀데이트']}건` : '데이터 없음' },
     { key: 'visit', label: '심방 완료', cur: cur.counts['심방'], prev: pv(prev.counts['심방']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['심방']}건` : '데이터 없음' },
     { key: 'counsel', label: '상담 완료', cur: cur.counts['상담'], prev: pv(prev.counts['상담']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['상담']}건` : '데이터 없음' },
     { key: 'sun', label: '주일 출석률', cur: repRateOf(cur.sun), prev: pv(repRateOf(prev.sun)), unit: '%p', fmt: v => fmtRate(v), prevTxt: prevHasData && prev.sun.total ? fmtRate(prev.sun.mainRate) : '데이터 없음', sub: cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음' },
-    { key: 'wed', label: '수요 출석률', cur: repRateOf(cur.wed), prev: pv(repRateOf(prev.wed)), unit: '%p', fmt: v => fmtRate(v), prevTxt: prevHasData && prev.wed.total ? fmtRate(prev.wed.mainRate) : '데이터 없음', sub: cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음' }
+    { key: 'wed', label: '수요 출석률', cur: repRateOf(cur.wed), prev: pv(repRateOf(prev.wed)), unit: '%p', fmt: v => fmtRate(v), prevTxt: prevHasData && prev.wed.total ? fmtRate(prev.wed.mainRate) : '데이터 없음', sub: cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음' },
+    { key: 'dues', label: period === 'week' ? '회비 납부율 (기준월)' : '회비 납부율', cur: repDuesRateOf(duesCur), prev: pv(repDuesRateOf(duesPrev)), unit: '%p', fmt: v => fmtRate(v), prevTxt: duesPrevHas ? fmtRate(duesPrev.rate) : '데이터 없음', sub: duesCur.target ? `완납 ${duesCur.done}/${duesCur.target} · 면제 제외` : '기록 없음', prevPrefix: period === 'week' ? '지난달' : pdef.prevLabel }
   ];
   const cards = items.map(it => {
     const delta = (it.cur === null || it.cur === undefined || it.prev === null || it.prev === undefined) ? 'none' : (Math.abs(it.cur - it.prev) < (it.unit === '%p' ? 0.05 : 0.0001) ? 0 : (it.cur > it.prev ? 1 : -1));
@@ -13198,7 +13642,7 @@ function repCompareHtml(period, cur, prev, prevRange, compareLabel) {
       <small class="rep-cmp-label">${esc(it.label)}</small>
       <b class="rep-cmp-value">${it.cur === null || it.cur === undefined ? '–' : esc(it.fmt(it.cur))}</b>
       <span class="rep-cmp-sub">${esc(it.sub || (it.unit === '건' ? '완료 일정' : ''))}</span>
-      <div class="rep-cmp-foot"><span class="rep-cmp-prev">${esc(pdef.prevLabel)} ${esc(it.prevTxt)}</span><span data-testid="rep-cmp-${it.key}-delta">${repDeltaHtml(it.cur, it.prev, it.unit)}</span></div>
+      <div class="rep-cmp-foot"><span class="rep-cmp-prev">${esc((it.prevPrefix || pdef.prevLabel) + ' ' + it.prevTxt)}</span><span data-testid="rep-cmp-${it.key}-delta">${repDeltaHtml(it.cur, it.prev, it.unit)}</span></div>
     </div>`;
   }).join('');
   const prevLb = repRangeLabel(period, prevRange);
@@ -13213,8 +13657,9 @@ function repLegendHtml(items) {
 }
 function repNiceMax(v) {
   if (!(v > 0)) return 5;
-  if (v <= 5) return 5; if (v <= 10) return 10; if (v <= 15) return 15; if (v <= 20) return 20; if (v <= 30) return 30; if (v <= 40) return 40; if (v <= 50) return 50;
-  return Math.ceil(v / 20) * 20;
+  const steps = [5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000];
+  for (let i = 0; i < steps.length; i++) if (v <= steps[i]) return steps[i];
+  return Math.ceil(v / 1000) * 1000;
 }
 function buildRepLineSvg(opts) {
   const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
@@ -13298,6 +13743,70 @@ function buildRepLineSvg(opts) {
   });
   return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${lines}${dots}${endLayer}</svg>`;
 }
+/* 그룹 세로 막대그래프 (건수·항목 비교용, SVG 직접 구현 · 외부 CDN 없음)
+   - 값 라벨은 세로 회전(겹침 방지) · 그룹이 많으면 가로 스크롤 컨테이너(.rep-chart-scroll)로 감싼다 */
+function buildRepBarSvg(opts) {
+  const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
+  const labels = opts.labels || [];
+  const series = opts.series || [];
+  const n = Math.max(1, labels.length);
+  const minSlot = opts.minSlot || 46;
+  const padL = opts.padL || (compact ? 36 : 44), padR = opts.padR || (compact ? 12 : 16), padT = opts.padT || (compact ? 42 : 44), padB = opts.padB || (compact ? 32 : 36);
+  const baseW = compact ? 360 : 560;
+  const W = Math.max(baseW, Math.ceil(padL + padR + n * minSlot));
+  const wide = W > baseW;
+  const H = opts.height || (compact ? 218 : 236);
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const yMax = opts.yMax || 100, yMin = 0;
+  const slot = innerW / n;
+  const gap = 2;
+  const maxBarW = opts.maxBarW || 22;
+  const groupMax = Math.min(slot * 0.8, series.length * (maxBarW + gap) - gap);
+  const barW = Math.max(3.5, Math.min(maxBarW, (groupMax - gap * (series.length - 1)) / Math.max(1, series.length)));
+  const gW = barW * series.length + gap * (series.length - 1);
+  const yOf = v => padT + innerH - innerH * ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin));
+  const ticks = opts.ticks || 4;
+  let grid = '';
+  for (let k = 0; k <= ticks; k++) {
+    const val = yMin + ((yMax - yMin) * k) / ticks;
+    const y = yOf(val).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${k === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
+    grid += `<text x="${padL - 7}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" class="rep-svg-tick">${opts.tickFmt ? esc(opts.tickFmt(val)) : Math.round(val)}</text>`;
+  }
+  let xlab = '';
+  labels.forEach((lb, i) => {
+    const x = padL + slot * (i + 0.5);
+    xlab += `<text x="${x.toFixed(1)}" y="${H - 12}" text-anchor="middle" class="rep-svg-xlab">${esc(lb)}</text>`;
+  });
+  const rotate = opts.rotateLabels !== undefined ? opts.rotateLabels : series.length > 1;
+  let bars = '';
+  let vals = '';
+  series.forEach((s, si) => {
+    (s.values || []).forEach((v, i) => {
+      if (v === null || v === undefined || Number.isNaN(v)) return;
+      const x = padL + slot * i + (slot - gW) / 2 + si * (barW + gap);
+      const y = yOf(v);
+      const h = Math.max(0.8, padT + innerH - y);
+      const txt = s.fmt ? s.fmt(v) : (opts.valueFmt ? opts.valueFmt(v) : String(Math.round(v * 10) / 10));
+      bars += `<rect class="rep-bar-rect" data-testid="rep-bar-${escAttr(opts.testid || 'bar')}-${escAttr(s.key)}-${i}" data-series="${escAttr(s.key)}" data-index="${i}" data-value="${escAttr(String(v))}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, barW / 3).toFixed(1)}" fill="${s.color}"><title>${esc(`${s.name} · ${labels[i] || ''} · ${txt}`)}</title></rect>`;
+      if (opts.valueLabels === false) return;
+      const cx = x + barW / 2;
+      const ly = y - 4;
+      if (rotate) {
+        vals += `<text x="${(cx + 3).toFixed(1)}" y="${ly.toFixed(1)}" class="rep-bar-val" data-testid="rep-bar-val-${escAttr(opts.testid || 'bar')}-${escAttr(s.key)}-${i}" transform="rotate(-90 ${cx.toFixed(1)} ${ly.toFixed(1)})" text-anchor="start">${esc(txt)}</text>`;
+      } else {
+        vals += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" class="rep-bar-val" data-testid="rep-bar-val-${escAttr(opts.testid || 'bar')}-${escAttr(s.key)}-${i}" text-anchor="middle">${esc(txt)}</text>`;
+      }
+    });
+  });
+  let avg = '';
+  (opts.avgLines || []).forEach((a, ai) => {
+    if (a.value === null || a.value === undefined || Number.isNaN(a.value)) return;
+    const y = yOf(a.value).toFixed(1);
+    avg += `<line class="rep-avg-line" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${a.color || '#334155'}" stroke-width="1.6" stroke-dasharray="6 5" data-testid="${escAttr(a.testid || ('rep-avg-line-' + ai))}" data-value="${escAttr(String(a.value))}"/>`;
+  });
+  return `<div class="rep-chart-scroll" data-testid="${escAttr((opts.testid || 'rep-bar') + '-scroll')}"><svg class="rep-svg rep-bar-svg${compact ? ' is-compact' : ''}${wide ? ' is-wide' : ''}"${wide ? ` style="min-width:${W}px"` : ''} viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 비교 막대그래프')}" data-testid="${escAttr(opts.testid || 'rep-bar-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${avg}${bars}${vals}</svg></div>${wide ? `<p class="rep-scroll-hint" data-testid="${escAttr((opts.testid || 'rep-bar') + '-hint')}">← 좌우로 밀어서 전체 보기 →</p>` : ''}`;
+}
 function repDataTableHtml(labels, columns) {
   return `<div class="rep-table-wrap"><table class="rep-mini-table" data-testid="rep-mini-table"><thead><tr><th>기간</th>${columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${labels.map((lb, i) => `<tr><th>${esc(lb)}</th>${columns.map(c => `<td>${c.values[i] === null || c.values[i] === undefined ? '–' : esc(String(c.fmt ? c.fmt(c.values[i]) : c.values[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
@@ -13371,8 +13880,63 @@ function repStackedSectionHtml(cache, cur, periodLabel) {
     ${repStackedBarHtml('수요예배', cur.wed, 'wed', wedMissing)}
   </section>`;
 }
-function repChartsSectionHtml(period, anchor, cache, cur, prevRange) {
+/* 회비 납부율 추이 블록 (월간 · 분기 · 연간 보고서 공통) */
+function repDuesTrendBlockHtml(period, tr, cur, prev, rangeLabel) {
   const pdef = repPeriodDef(period);
+  const pts = tr.points || [];
+  const labels = pts.map(p => p.label);
+  const rates = pts.map(p => repDuesRateOf(p.stats.dues));
+  const duesSeries = [{ key: 'dues', name: '회비 납부율', color: '#0284c7', values: rates, fmt: v => `${Math.round(v)}%` }];
+  const rateSvg = buildRepBarSvg({ testid: 'rep-bar-dues', label: `${rangeLabel || ''} 회비 납부율 추이`, labels, series: duesSeries, yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, rotateLabels: false, minSlot: 42, maxBarW: 24 });
+  const table = repDataTableHtml(labels, [
+    { label: '납부율', values: rates, fmt: v => fmtRate(v) },
+    { label: '완납', values: pts.map(p => p.stats.dues.done), fmt: v => `${v}건` },
+    { label: '미납', values: pts.map(p => p.stats.dues.unpaid), fmt: v => `${v}건` },
+    { label: '면제(제외)', values: pts.map(p => p.stats.dues.exempt), fmt: v => `${v}건` }
+  ]);
+  const curDues = cur.dues || { rate: null, done: 0, target: 0, unpaid: 0, exempt: 0 };
+  const prevHas = repPrevHasData(prev) && prev.dues && prev.dues.rate !== null;
+  return `<div class="rep-chart-block" data-testid="rep-chart-dues">
+    <header class="rep-block-head"><h3>${icon('wallet', 16)} 회비 납부율 추이 <small>(완납 ÷ 면제 제외 대상)</small></h3><span class="rep-block-note">막대 = 기간별 회비 납부율(%)</span></header>
+    <div class="rep-dues-summary" data-testid="rep-dues-summary">
+      <div class="rep-dues-big"><small>이번 기간 납부율</small><b data-testid="rep-dues-rate">${curDues.rate === null ? '–' : fmtRate(curDues.rate)}</b></div>
+      <div class="rep-dues-facts">
+        <span>완납 <b>${curDues.done}</b>건</span>
+        <span>대상 <b>${curDues.target}</b>건</span>
+        <span>미납 <b>${curDues.unpaid}</b>건</span>
+        <span>면제(제외) <b>${curDues.exempt}</b>건</span>
+      </div>
+      <div class="rep-dues-delta-wrap"><small>${esc(pdef.prevLabel)} ${prevHas ? fmtRate(prev.dues.rate) : '기록 없음'}</small><span data-testid="rep-dues-delta">${repDeltaHtml(curDues.rate, prevHas ? prev.dues.rate : null, '%p')}</span></div>
+    </div>
+    ${repLegendHtml([{ label: '회비 납부율 (%)', color: '#0284c7' }])}
+    ${rateSvg}
+    ${table}
+  </div>`;
+}
+/* 주간 보고서용: 해당 기준월 회비 납부율 참고 카드 */
+function repDuesRefCardHtml(cache, anchorYmd) {
+  const m = String(anchorYmd || todayYmd()).slice(0, 7);
+  const pm = shiftMonth(m, -1);
+  const cur = repDuesStats(cache, [m]);
+  const prev = repDuesStats(cache, [pm]);
+  const prevHas = prev.target > 0;
+  return `<section class="rep-card rep-dues-ref" data-testid="rep-dues-ref" data-month="${escAttr(m)}">
+    <header class="rep-block-head"><h3>${icon('wallet', 16)} 회비 납부율 <small>(${esc(monthLabel(m))} 기준 · 완납 ÷ 면제 제외 대상)</small></h3><span class="rep-block-note">주간 보고서는 기준월 회비 기준입니다.</span></header>
+    <div class="rep-dues-summary" data-testid="rep-dues-summary">
+      <div class="rep-dues-big"><small>기준월 납부율</small><b data-testid="rep-dues-rate">${cur.rate === null ? '–' : fmtRate(cur.rate)}</b></div>
+      <div class="rep-dues-facts">
+        <span>완납 <b>${cur.done}</b>건</span>
+        <span>대상 <b>${cur.target}</b>건</span>
+        <span>미납 <b>${cur.unpaid}</b>건</span>
+        <span>면제(제외) <b>${cur.exempt}</b>건</span>
+      </div>
+      <div class="rep-dues-delta-wrap"><small>지난달 ${prevHas && prev.rate !== null ? fmtRate(prev.rate) : '기록 없음'}</small><span data-testid="rep-dues-delta">${repDeltaHtml(cur.rate, prevHas ? prev.rate : null, '%p')}</span></div>
+    </div>
+    ${buildRepBarSvg({ testid: 'rep-bar-dues-ref', label: `${monthLabel(m)} 회비 납부율`, labels: [monthLabel(m)], series: [{ key: 'dues', name: '회비 납부율', color: '#0284c7', values: [cur.rate], fmt: v => `${Math.round(v)}%` }], yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, rotateLabels: false, minSlot: 100, maxBarW: 46, height: compactH(150) })}
+  </section>`;
+}
+function compactH(h) { return (typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640) ? 150 : h; }
+function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange) {
   const tr = repTrendSeries(period, anchor, cache);
   const pts = tr.points;
   const labels = pts.map(p => p.label);
@@ -13382,26 +13946,23 @@ function repChartsSectionHtml(period, anchor, cache, cur, prevRange) {
   const viVals = pts.map(p => p.stats.counts['심방']);
   const coVals = pts.map(p => p.stats.counts['상담']);
   const isYear = period === 'year';
-  const cum = arr => { let s = 0; return arr.map(v => (s += v)); };
-  const wdValsC = isYear ? cum(wdVals) : wdVals;
-  const viValsC = isYear ? cum(viVals) : viVals;
-  const coValsC = isYear ? cum(coVals) : coVals;
+  const yr = String(anchor).slice(0, 4);
   const attSeries = [
     { key: 'sun', name: '주일 출석률', color: '#2563eb', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
     { key: 'wed', name: '수요 출석률', color: '#0d9488', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
   ];
   const actColors = { '말씀데이트': '#7c3aed', '심방': '#ea580c', '상담': '#0891b2' };
   const actSeries = [
-    { key: 'worddate', name: '말씀데이트', color: actColors['말씀데이트'], values: wdValsC, fmt: v => `${v}건` },
-    { key: 'visit', name: '심방', color: actColors['심방'], values: viValsC, fmt: v => `${v}건` },
-    { key: 'counsel', name: '상담', color: actColors['상담'], values: coValsC, fmt: v => `${v}건` }
+    { key: 'worddate', name: '말씀데이트', color: actColors['말씀데이트'], values: wdVals, fmt: v => `${v}건` },
+    { key: 'visit', name: '심방', color: actColors['심방'], values: viVals, fmt: v => `${v}건` },
+    { key: 'counsel', name: '상담', color: actColors['상담'], values: coVals, fmt: v => `${v}건` }
   ];
-  const maxAct = Math.max(1, ...wdValsC, ...viValsC, ...coValsC);
+  const maxAct = Math.max(1, ...wdVals, ...viVals, ...coVals);
   const titleByPeriod = {
-    week: ['최근 8주 예배 출석률 추이', '최근 8주 사역 활동 건수 추이'],
-    month: ['최근 6개월 예배 출석률 추이', '최근 6개월 사역 활동 건수 추이'],
-    quarter: ['분기별 예배 출석률 추이', '분기별 사역 활동 건수 추이'],
-    year: [`${String(anchor).slice(0, 4)}년 월별 예배 출석률 추이 (${pts.length ? pts[0].label + '~' + pts[pts.length - 1].label : ''})`, `${String(anchor).slice(0, 4)}년 월별 누적 사역 활동 건수 추이`]
+    week: ['최근 8주 예배 출석률 추이', '최근 8주 사역 활동 건수'],
+    month: ['최근 12개월 예배 출석률 추이', '최근 12개월 사역 활동 건수'],
+    quarter: ['분기별 예배 출석률 추이', '분기별 사역 활동 건수'],
+    year: [`${yr}년 월별 예배 출석률 추이 (${pts.length ? pts[0].label + '~' + pts[pts.length - 1].label : ''})`, `${yr}년 월별 사역 활동 건수`]
   };
   if (!pts.length) {
     return `<section class="rep-card rep-chart-card" data-testid="rep-charts-section"><p class="att-empty">이 기간에 표시할 추이 데이터가 없습니다.</p></section>`;
@@ -13410,28 +13971,46 @@ function repChartsSectionHtml(period, anchor, cache, cur, prevRange) {
     testid: 'rep-line-attendance', label: titleByPeriod[period][0], labels,
     series: attSeries, yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`, valueFmt: v => `${v.toFixed(1)}%`
   });
-  const actSvg = buildRepLineSvg({
-    testid: 'rep-line-activity', label: titleByPeriod[period][1], labels,
-    series: actSeries, yMax: repNiceMax(maxAct), ticks: 4, tickFmt: v => `${Math.round(v)}`, valueFmt: v => `${v}건`
+  const actBar = buildRepBarSvg({
+    testid: 'rep-bar-activity', label: titleByPeriod[period][1], labels,
+    series: actSeries, yMax: repNiceMax(maxAct), ticks: 4, tickFmt: v => `${Math.round(v)}`
   });
+  let cumBlock = '';
+  if (isYear) {
+    const cum = arr => { let s = 0; return arr.map(v => (s += v)); };
+    const cumSeries = actSeries.map(s => ({ ...s, key: s.key + '-cum', name: s.name + ' 누적', values: cum(s.values), fmt: v => `${v}건` }));
+    const maxCum = Math.max(1, ...cumSeries.map(cs => cs.values[cs.values.length - 1] || 0));
+    const cumSvg = buildRepLineSvg({
+      testid: 'rep-line-activity-cum', label: `${yr}년 월별 누적 사역 활동 추이`, labels,
+      series: cumSeries, yMax: repNiceMax(maxCum), ticks: 4, tickFmt: v => `${Math.round(v)}`, valueFmt: v => `${v}건`
+    });
+    cumBlock = `<div class="rep-chart-subblock" data-testid="rep-chart-activity-cum">
+      <header class="rep-block-head"><h4>${icon('trendUp', 14)} ${esc(`${yr}년 월별 누적 사역 활동 추이`)}</h4><span class="rep-block-note">1월부터 누적한 성장 흐름 (꺾은선)</span></header>
+      ${repLegendHtml(cumSeries.map(s => ({ label: s.name, color: s.color })))}
+      ${cumSvg}
+    </div>`;
+  }
   const attTable = repDataTableHtml(labels, [
     { label: '주일 출석률', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
     { label: '수요 출석률', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
   ]);
-  const actTable = repDataTableHtml(labels, actSeries.map(s => ({ label: s.name + (isYear ? ' 누적' : ''), values: s.values, fmt: v => `${v}건` })));
+  const actTable = repDataTableHtml(labels, actSeries.map(s => ({ label: s.name, values: s.values, fmt: v => `${v}건` })));
+  const duesBlock = period === 'week' ? '' : repDuesTrendBlockHtml(period, tr, cur, prev, repRangeLabel(period, { start: pts[0].start, end: pts[pts.length - 1].end }));
   return `<section class="rep-card rep-chart-card" data-testid="rep-charts-section" data-period="${escAttr(period)}">
     <div class="rep-chart-block" data-testid="rep-chart-attendance">
-      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][0])}</h3></header>
+      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][0])}</h3><span class="rep-block-note">꺾은선 = 흐름·비율</span></header>
       ${repLegendHtml(attSeries.map(s => ({ label: s.name, color: s.color })))}
       ${attSvg}
       ${attTable}
     </div>
     <div class="rep-chart-block" data-testid="rep-chart-activity">
-      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][1])}</h3></header>
-      ${repLegendHtml(actSeries.map(s => ({ label: s.name + (isYear ? ' (누적)' : ''), color: s.color })))}
-      ${actSvg}
+      <header class="rep-block-head"><h3>${icon('trendUp', 16)} ${esc(titleByPeriod[period][1])}</h3><span class="rep-block-note">그룹 막대 = 건수 비교</span></header>
+      ${repLegendHtml(actSeries.map(s => ({ label: s.name, color: s.color })))}
+      ${actBar}
       ${actTable}
+      ${cumBlock}
     </div>
+    ${duesBlock}
   </section>`;
 }
 /* 기간별 요약 타일 (월간·분기·연간 공통) */
@@ -13461,6 +14040,10 @@ function repPeriodReportText(period, rangeLabel, prevLabel, cur, prev, cache) {
     : `- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 기록 없음 — 비교 없음)`);
   lines.push(`- 주일 출석률 ${cur.sun.total ? fmtRate(cur.sun.mainRate) : '–'} (본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}, ${pdef.prevLabel} ${prevOk && prev.sun.total ? fmtRate(prev.sun.mainRate) : '기록 없음'})`);
   lines.push(`- 수요 출석률 ${cur.wed.total ? fmtRate(cur.wed.mainRate) : '–'} (본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}, ${pdef.prevLabel} ${prevOk && prev.wed.total ? fmtRate(prev.wed.mainRate) : '기록 없음'})`);
+  const dCur = cur.dues || { rate: null, done: 0, target: 0, unpaid: 0, exempt: 0 };
+  const dPrev = prev.dues || { rate: null };
+  const dPrevTxt = (prevOk && dPrev.rate !== null && dPrev.rate !== undefined) ? fmtRate(dPrev.rate) : '기록 없음';
+  lines.push(`- 회비 납부율 ${dCur.rate === null ? '–' : fmtRate(dCur.rate)} (완납 ${dCur.done}/${dCur.target} · 면제 제외, ${pdef.prevLabel} ${dPrevTxt})`);
   lines.push(`- 출결 상태 분포: ${ATT_STATUSES.map(s => `${s} ${cur.all.counts[s]}건(${cur.all.total ? (cur.all.counts[s] / cur.all.total * 100).toFixed(1) : '0.0'}%)`).join(' · ')}`);
   const reasons7 = ATT_REASONS.map(r => `${r} ${cur.all.reasons[r]}`).join(' · ');
   lines.push(`- 사유 7종: ${reasons7} (합계 ${cur.all.reasonTotal}건)`);
@@ -13468,7 +14051,223 @@ function repPeriodReportText(period, rangeLabel, prevLabel, cur, prev, cache) {
   if (tr.points.length) {
     lines.push(`- 추이 (${tr.points.map(p => p.label).join(', ')}):`);
     tr.points.forEach(p => {
-      lines.push(`  · ${p.label}: 주일 ${repRateOf(p.stats.sun) === null ? '–' : fmtRate(p.stats.sun.mainRate)} · 수요 ${repRateOf(p.stats.wed) === null ? '–' : fmtRate(p.stats.wed.mainRate)} · 말씀데이트 ${p.stats.counts['말씀데이트']}건 · 심방 ${p.stats.counts['심방']}건 · 상담 ${p.stats.counts['상담']}건`);
+      const dr = repDuesRateOf(p.stats.dues);
+      lines.push(`  · ${p.label}: 주일 ${repRateOf(p.stats.sun) === null ? '–' : fmtRate(p.stats.sun.mainRate)} · 수요 ${repRateOf(p.stats.wed) === null ? '–' : fmtRate(p.stats.wed.mainRate)} · 회비 ${dr === null ? '–' : fmtRate(dr)} · 말씀데이트 ${p.stats.counts['말씀데이트']}건 · 심방 ${p.stats.counts['심방']}건 · 상담 ${p.stats.counts['상담']}건`);
+    });
+  }
+  return lines.join('\n');
+}
+
+/* ---------- 전체 학년 비교 (과장 이상 전용 · v8) ---------- */
+function repMissedMonths(period, range, anchor) {
+  const anchorMonth = String(anchor || todayYmd()).slice(0, 7);
+  let endM;
+  if (period === 'week' || period === 'month') endM = anchorMonth;
+  else if (period === 'quarter') endM = String(range.end).slice(0, 7);
+  else endM = `${String(range.start).slice(0, 4)}-12`;
+  return [shiftMonth(endM, -1), endM];
+}
+/* 두 달 연속 미만남 = 그 두 달에 말씀데이트·심방 완료가 한 번도 없는 학생 */
+function repMissedCount(cache, months) {
+  const set = new Set();
+  cache.events.forEach(ev => {
+    if (ev.type !== '말씀데이트' && ev.type !== '심방') return;
+    const m = String(ev.date || '').slice(0, 7);
+    if (!months.includes(m)) return;
+    (ev.student_ids || []).forEach(id => { if (cache.ids.has(id)) set.add(id); });
+  });
+  let cnt = 0;
+  cache.ids.forEach(id => { if (!set.has(id)) cnt += 1; });
+  return cnt;
+}
+function repAllKpiHtml(cur, prev, period, prevRange, missedCur, missedPrev, missedMonths) {
+  const pdef = repPeriodDef(period);
+  const prevHas = repPrevHasData(prev);
+  const pv = v => prevHas ? v : null;
+  const duesCur = cur.dues || { rate: null, done: 0, target: 0 };
+  const duesPrev = prev.dues || { rate: null };
+  const mTxt = `${Number(missedMonths[0].slice(5, 7))}·${Number(missedMonths[1].slice(5, 7))}월`;
+  const items = [
+    { key: 'sun', label: '주일 출석률', cur: repRateOf(cur.sun), prev: pv(repRateOf(prev.sun)), unit: '%p', fmt: v => fmtRate(v), sub: cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음', prevTxt: prevHas && prev.sun.total ? fmtRate(prev.sun.mainRate) : '기록 없음' },
+    { key: 'wed', label: '수요 출석률', cur: repRateOf(cur.wed), prev: pv(repRateOf(prev.wed)), unit: '%p', fmt: v => fmtRate(v), sub: cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음', prevTxt: prevHas && prev.wed.total ? fmtRate(prev.wed.mainRate) : '기록 없음' },
+    { key: 'dues', label: '회비 납부율', cur: repDuesRateOf(duesCur), prev: pv(repDuesRateOf(duesPrev)), unit: '%p', fmt: v => fmtRate(v), sub: duesCur.target ? `완납 ${duesCur.done}/${duesCur.target} · 면제 제외` : '기록 없음', prevTxt: (prevHas && duesPrev.rate !== null && duesPrev.rate !== undefined) ? fmtRate(duesPrev.rate) : '기록 없음', prevPrefix: period === 'week' ? '지난달' : pdef.prevLabel },
+    { key: 'worddate', label: '말씀데이트 완료', cur: cur.counts['말씀데이트'], prev: pv(prev.counts['말씀데이트']), unit: '건', fmt: v => `${v}건`, sub: '진행 완료 일정', prevTxt: prevHas ? `${prev.counts['말씀데이트']}건` : '기록 없음' },
+    { key: 'visit', label: '심방 완료', cur: cur.counts['심방'], prev: pv(prev.counts['심방']), unit: '건', fmt: v => `${v}건`, sub: '진행 완료 일정', prevTxt: prevHas ? `${prev.counts['심방']}건` : '기록 없음' },
+    { key: 'counsel', label: '상담 완료', cur: cur.counts['상담'], prev: pv(prev.counts['상담']), unit: '건', fmt: v => `${v}건`, sub: '진행 완료 일정', prevTxt: prevHas ? `${prev.counts['상담']}건` : '기록 없음' },
+    { key: 'missed', label: '두 달 연속 미만남', cur: missedCur, prev: prevHas ? missedPrev : null, unit: '명', fmt: v => `${v}명`, sub: `${mTxt} 말씀데이트·심방 0회`, prevTxt: prevHas ? `${missedPrev}명` : '기록 없음', tone: missedCur ? 'warn' : '' }
+  ];
+  const cards = items.map(it => {
+    const isNull = it.cur === null || it.cur === undefined;
+    return `<div class="rep-kpi-card${it.tone ? ' tone-' + it.tone : ''}" data-testid="rep-all-kpi-${it.key}" data-key="${escAttr(it.key)}" data-cur="${isNull ? '' : escAttr(String(it.cur))}" data-prev="${it.prev === null || it.prev === undefined ? '' : escAttr(String(it.prev))}">
+      <small>${esc(it.label)}</small>
+      <b>${isNull ? '–' : esc(it.fmt(it.cur))}</b>
+      <span class="rep-kpi-sub">${esc(it.sub || '')}</span>
+      <div class="rep-kpi-foot"><span class="rep-kpi-prev">${esc((it.prevPrefix || pdef.prevLabel) + ' ' + it.prevTxt)}</span><span data-testid="rep-all-kpi-${it.key}-delta">${repDeltaHtml(it.cur, it.prev, it.unit)}</span></div>
+    </div>`;
+  }).join('');
+  const prevLb = repRangeLabel(period, prevRange);
+  return `<section class="rep-card rep-kpi-card-wrap" data-testid="rep-all-kpis" data-prev-has-data="${prevHas ? '1' : '0'}">
+    <header class="rep-block-head"><h3>${icon('trendUp', 16)} 전체 학생회 요약 <small>(KPI 6종 + 두 달 연속 미만남)</small></h3><span class="rep-block-note">${esc(prevHas ? `${pdef.prevLabel}(${prevLb}) 대비` : `${prevLb} 기록 없음 — 비교 없음`)}</span></header>
+    <div class="rep-kpi-grid" data-testid="rep-kpi-grid">${cards}</div>
+  </section>`;
+}
+function repAllGradeAttHtml(gradeCtx, curAll) {
+  const labels = gradeCtx.map(x => x.g);
+  const sunVals = gradeCtx.map(x => repRateOf(x.cur.sun));
+  const wedVals = gradeCtx.map(x => repRateOf(x.cur.wed));
+  const avgSun = repRateOf(curAll.sun), avgWed = repRateOf(curAll.wed);
+  const svg = buildRepBarSvg({
+    testid: 'rep-all-grade-att', label: '학년별 주일·수요 예배 출석률 비교', labels, minSlot: 54, maxBarW: 20,
+    series: [
+      { key: 'sun', name: '주일 출석률', color: '#2563eb', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
+      { key: 'wed', name: '수요 출석률', color: '#0d9488', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
+    ],
+    yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`,
+    avgLines: [
+      { value: avgSun, color: '#1d4ed8', testid: 'rep-all-avg-sun' },
+      { value: avgWed, color: '#0f766e', testid: 'rep-all-avg-wed' }
+    ]
+  });
+  return `<section class="rep-card rep-chart-card" data-testid="rep-all-grade-att-section">
+    <header class="rep-block-head"><h3>${icon('trendUp', 16)} 학년별 주일 · 수요 예배 출석률 비교 <small>(본예배 ÷ 전체 기록)</small></h3><span class="rep-block-note" data-testid="rep-all-avg-note">점선 = 전체 평균 · 주일 ${avgSun === null ? '–' : fmtRate(avgSun)} · 수요 ${avgWed === null ? '–' : fmtRate(avgWed)}</span></header>
+    ${repLegendHtml([{ label: '주일 출석률', color: '#2563eb' }, { label: '수요 출석률', color: '#0d9488' }, { label: '전체 평균 (점선)', color: '#334155' }])}
+    ${svg}
+  </section>`;
+}
+function repAllGradeDuesHtml(gradeCtx, period, prevRange, anchorMonth) {
+  const labels = gradeCtx.map(x => x.g);
+  const rates = gradeCtx.map(x => repDuesRateOf(x.cur.dues));
+  const svg = buildRepBarSvg({
+    testid: 'rep-all-grade-dues', label: '학년별 회비 납부율 비교', labels, minSlot: 46, rotateLabels: false, maxBarW: 24,
+    series: [{ key: 'dues', name: '회비 납부율', color: '#0284c7', values: rates, fmt: v => `${Math.round(v)}%` }],
+    yMax: 100, ticks: 4, tickFmt: v => `${Math.round(v)}%`
+  });
+  const rows = gradeCtx.map(x => {
+    const d = x.cur.dues;
+    const pd = x.prev.dues || { rate: null };
+    const pHas = repPrevHasData(x.prev) && pd.rate !== null && pd.rate !== undefined;
+    return `<tr data-testid="rep-all-grade-dues-row-${x.gi}"><th>${esc(x.g)}</th><td>${d.done}</td><td>${d.target}</td><td>${d.unpaid}</td><td>${d.exempt}</td><td><b>${d.rate === null ? '–' : fmtRate(d.rate)}</b></td><td>${repDeltaHtml(d.rate, pHas ? pd.rate : null, '%p')}</td></tr>`;
+  }).join('');
+  const note = period === 'week'
+    ? `주간 탭은 기준월(${monthLabel(anchorMonth)}) 회비 기준입니다.`
+    : `직전 기간(${repRangeLabel(period, prevRange)}) 대비 증감 포함 · 면제는 대상에서 제외`;
+  return `<section class="rep-card rep-chart-card" data-testid="rep-all-grade-dues-section">
+    <header class="rep-block-head"><h3>${icon('wallet', 16)} 학년별 회비 납부율 비교 <small>(완납 ÷ 면제 제외 대상)</small></h3><span class="rep-block-note" data-testid="rep-all-grade-dues-note">${esc(note)}</span></header>
+    ${repLegendHtml([{ label: '회비 납부율 (%)', color: '#0284c7' }])}
+    ${svg}
+    <div class="rep-table-wrap"><table class="rep-mini-table rep-summary-table" data-testid="rep-all-grade-dues-table">
+      <thead><tr><th>학년</th><th>완납</th><th>대상</th><th>미납</th><th>면제(제외)</th><th>납부율</th><th>직전 대비</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+function repAllGradeActHtml(gradeCtx) {
+  const labels = gradeCtx.map(x => x.g);
+  const wdVals = gradeCtx.map(x => x.cur.counts['말씀데이트']);
+  const viVals = gradeCtx.map(x => x.cur.counts['심방']);
+  const coVals = gradeCtx.map(x => x.cur.counts['상담']);
+  const maxAct = Math.max(1, ...wdVals, ...viVals, ...coVals);
+  const svg = buildRepBarSvg({
+    testid: 'rep-all-grade-act', label: '학년별 사역 활동 건수 비교', labels, minSlot: 62, maxBarW: 16,
+    series: [
+      { key: 'worddate', name: '말씀데이트', color: '#7c3aed', values: wdVals, fmt: v => `${v}건` },
+      { key: 'visit', name: '심방', color: '#ea580c', values: viVals, fmt: v => `${v}건` },
+      { key: 'counsel', name: '상담', color: '#0891b2', values: coVals, fmt: v => `${v}건` }
+    ],
+    yMax: repNiceMax(maxAct), ticks: 4, tickFmt: v => `${Math.round(v)}`
+  });
+  return `<section class="rep-card rep-chart-card" data-testid="rep-all-grade-act-section">
+    <header class="rep-block-head"><h3>${icon('trendUp', 16)} 학년별 사역 활동 건수 비교 <small>(진행 완료 일정)</small></h3><span class="rep-block-note">말씀데이트 · 심방 · 상담</span></header>
+    ${repLegendHtml([{ label: '말씀데이트', color: '#7c3aed' }, { label: '심방', color: '#ea580c' }, { label: '상담', color: '#0891b2' }])}
+    ${svg}
+  </section>`;
+}
+function repAllSummaryHtml(gradeCtx, curAll, missedCur, missedAll) {
+  const rateCell = st => repRateOf(st) === null ? '–' : fmtRate(repRateOf(st));
+  const duesCell = d => repDuesRateOf(d) === null ? '–' : fmtRate(d.rate);
+  const rows = gradeCtx.map(x => `<tr data-testid="rep-all-summary-row-${x.gi}">
+      <th><button type="button" class="rep-grade-link" data-action="cal-rep-grade-jump" data-grade="${escAttr(x.g)}" data-testid="rep-all-grade-link-${x.gi}" title="${escAttr(x.g)} 학년 취합 보기로 이동">${esc(x.g)} <span aria-hidden="true">→</span></button></th>
+      <td>${x.cur.count}명</td>
+      <td>${rateCell(x.cur.sun)}</td>
+      <td>${rateCell(x.cur.wed)}</td>
+      <td>${duesCell(x.cur.dues)}</td>
+      <td>${x.cur.counts['말씀데이트']}건</td>
+      <td>${x.cur.counts['심방']}건</td>
+      <td>${x.cur.counts['상담']}건</td>
+      <td>${x.missed}명</td>
+    </tr>`).join('');
+  return `<section class="rep-card" data-testid="rep-all-summary">
+    <header class="rep-block-head"><h3>${icon('students', 16)} 학년별 비교 요약표 <small>(학년을 누르면 학년 취합 보기로 이동)</small></h3><span class="rep-block-note">두 달 미만남 = 최근 두 달 말씀데이트·심방 0회</span></header>
+    <div class="rep-table-wrap"><table class="rep-mini-table rep-summary-table" data-testid="rep-all-summary-table">
+      <thead><tr><th>학년</th><th>인원</th><th>주일</th><th>수요</th><th>회비 납부율</th><th>말씀데이트</th><th>심방</th><th>상담</th><th>두 달 미만남</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr class="rep-summary-total" data-testid="rep-all-summary-total">
+        <th>전체</th><td>${curAll.count}명</td><td>${rateCell(curAll.sun)}</td><td>${rateCell(curAll.wed)}</td><td>${duesCell(curAll.dues)}</td>
+        <td>${curAll.counts['말씀데이트']}건</td><td>${curAll.counts['심방']}건</td><td>${curAll.counts['상담']}건</td><td>${missedCur}명</td>
+      </tr></tfoot>
+    </table></div>
+    <p class="rep-scroll-hint" data-testid="rep-all-summary-hint">← 표를 좌우로 밀어 전체 열 보기 →</p>
+  </section>`;
+}
+function repAllGradesBodyHtml(period, anchor, range, rangeLabel, prevRange, allCtx) {
+  const { gradeCtx, allCache, cur, prev, missedCur, missedPrev, missedMonthsCur, anchorMonth } = allCtx;
+  const prevHas = repPrevHasData(prev);
+  const pv = v => prevHas ? v : null;
+  const stackRows = [];
+  const allMissing = repExpectedMissing(allCache, cur);
+  stackRows.push(`<div class="rep-stack-row-wrap" data-testid="rep-all-stack-row-all">${repStackedBarHtml(`전체 (${cur.count}명)`, cur.all, 'all', allMissing)}</div>`);
+  gradeCtx.forEach(x => {
+    stackRows.push(`<div class="rep-stack-row-wrap" data-testid="rep-all-stack-row-${x.gi}">${repStackedBarHtml(`${x.g} (${x.cur.count}명)`, x.cur.all, `g-${x.gi}`, repExpectedMissing(x.cache, x.cur))}</div>`);
+  });
+  const stackHtml = `<section class="rep-card rep-stack-card" data-testid="rep-all-grade-stack">
+    <header class="rep-block-head"><h3>${icon('listCheck', 16)} 학년별 출결 상태 100% 누적 막대 <small>(${esc(rangeLabel)})</small></h3><span class="rep-block-note">전체 1줄 + 중1~고3 6줄 · 막대 조각을 누르면 상세</span></header>
+    ${stackRows.join('')}
+  </section>`;
+  const kpiHtml = repAllKpiHtml(cur, prev, period, prevRange, missedCur, missedPrev, missedMonthsCur);
+  return `${kpiHtml}
+    ${repAllGradeAttHtml(gradeCtx, cur)}
+    ${stackHtml}
+    ${repAllGradeDuesHtml(gradeCtx, period, prevRange, anchorMonth)}
+    ${repAllGradeActHtml(gradeCtx)}
+    ${repAllSummaryHtml(gradeCtx, cur, missedCur, missedPrev)}
+    ${repChartsSectionHtml(period, anchor, allCache, cur, prev, prevRange)}`;
+}
+function repAllGradesReportText(period, rangeLabel, prevRange, prevLabel, cur, prev, allCtx, anchor) {
+  const pdef = repPeriodDef(period);
+  const prevOk = repPrevHasData(prev);
+  const lines = [];
+  const { gradeCtx, allCache, missedCur, missedPrev, missedMonthsCur } = allCtx;
+  const rateTxt = st => (st && st.total) ? fmtRate(st.mainRate) : '–';
+  const duesTxt = d => (d && d.target > 0) ? fmtRate(d.rate) : '–';
+  lines.push(`■ ${rangeLabel} ${pdef.label} 보고서 — 전체 학년 비교 (전체 ${cur.count}명 · ${gradeCtx.length}개 학년)`);
+  lines.push(`- 주일 출석률 ${rateTxt(cur.sun)} (본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}, ${pdef.prevLabel} ${prevOk && prev.sun.total ? fmtRate(prev.sun.mainRate) : '기록 없음'})`);
+  lines.push(`- 수요 출석률 ${rateTxt(cur.wed)} (본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}, ${pdef.prevLabel} ${prevOk && prev.wed.total ? fmtRate(prev.wed.mainRate) : '기록 없음'})`);
+  lines.push(`- 회비 납부율 ${duesTxt(cur.dues)} (완납 ${cur.dues.done}/${cur.dues.target} · 면제 ${cur.dues.exempt}건 제외, ${pdef.prevLabel} ${prevOk && prev.dues.target > 0 ? fmtRate(prev.dues.rate) : '기록 없음'})`);
+  if (prevOk) {
+    const cntDelta = k => { const d = cur.counts[k] - prev.counts[k]; return `${d >= 0 ? '+' : ''}${d}건`; };
+    lines.push(`- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 대비: 말씀데이트 ${cntDelta('말씀데이트')} · 심방 ${cntDelta('심방')} · 상담 ${cntDelta('상담')})`);
+  } else {
+    lines.push(`- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 기록 없음 — 비교 없음)`);
+  }
+  const mm = `${Number(missedMonthsCur[0].slice(5, 7))}·${Number(missedMonthsCur[1].slice(5, 7))}월`;
+  lines.push(`- 두 달 연속 미만남 ${missedCur}명 (${mm} 말씀데이트·심방 0회${prevOk ? `, ${pdef.prevLabel} ${missedPrev}명` : ''})`);
+  lines.push('');
+  lines.push('【학년별 비교】');
+  lines.push('- 학년 | 인원 | 주일 | 수요 | 회비 납부율 | 말씀데이트 | 심방 | 상담 | 두 달 미만남');
+  gradeCtx.forEach(x => {
+    lines.push(`  · ${x.g} | ${x.cur.count}명 | ${rateTxt(x.cur.sun)} | ${rateTxt(x.cur.wed)} | ${duesTxt(x.cur.dues)} (완납 ${x.cur.dues.done}/${x.cur.dues.target}) | ${x.cur.counts['말씀데이트']}건 | ${x.cur.counts['심방']}건 | ${x.cur.counts['상담']}건 | ${x.missed}명`);
+  });
+  lines.push(`  · 전체 | ${cur.count}명 | ${rateTxt(cur.sun)} | ${rateTxt(cur.wed)} | ${duesTxt(cur.dues)} (완납 ${cur.dues.done}/${cur.dues.target}) | ${cur.counts['말씀데이트']}건 | ${cur.counts['심방']}건 | ${cur.counts['상담']}건 | ${missedCur}명`);
+  lines.push('');
+  lines.push('【출결 상태 분포 (전체)】');
+  lines.push(`- ${ATT_STATUSES.map(s => `${s} ${cur.all.counts[s]}건(${cur.all.total ? (cur.all.counts[s] / cur.all.total * 100).toFixed(1) : '0.0'}%)`).join(' · ')}`);
+  lines.push('');
+  const tr = repTrendSeries(period, anchor, allCache);
+  if (tr.points.length) {
+    lines.push(`【기간별 추이 (전체 학년)】`);
+    tr.points.forEach(p => {
+      const dr = repDuesRateOf(p.stats.dues);
+      lines.push(`  · ${p.label}: 주일 ${repRateOf(p.stats.sun) === null ? '–' : fmtRate(p.stats.sun.mainRate)} · 수요 ${repRateOf(p.stats.wed) === null ? '–' : fmtRate(p.stats.wed.mainRate)} · 회비 ${dr === null ? '–' : fmtRate(dr)} · 말씀데이트 ${p.stats.counts['말씀데이트']}건 · 심방 ${p.stats.counts['심방']}건 · 상담 ${p.stats.counts['상담']}건`);
     });
   }
   return lines.join('\n');
@@ -13479,8 +14278,10 @@ function renderCalendarReportPanel() {
   const period = repPeriod();
   const pdef = repPeriodDef(period);
   const anchor = state.calReportAnchor || todayYmd();
+  const anchorMonth = String(anchor).slice(0, 7);
   const range = repRange(period, anchor);
   const prevRange = repPrevRangeOf(period, range);
+  const prevAnchor = addDaysYmd(range.start, -1);
   const rangeLabel = repRangeLabel(period, range);
   const ctx = calRepWeekCtx(range.start, range.end);
   const viewerStudents = calRepViewerStudents(me);
@@ -13488,25 +14289,70 @@ function renderCalendarReportPanel() {
   const isManager = kind === 'manager';
   const isTeacherOnly = kind === 'teacher';
   const grades = (state.org && state.org.grades) || [];
+  const duesMCur = period === 'week' ? [anchorMonth] : null;
+  const duesMPrev = period === 'week' ? [shiftMonth(anchorMonth, -1)] : null;
   let mode = 'grade', gradeSel = '', staffSel = null, teacherOpts = [];
   if (isTeacherOnly) {
     mode = 'teacher'; staffSel = me;
   } else if (isManager || kind === 'lead') {
     gradeSel = isManager ? (grades.includes(state.calRepGrade) ? state.calRepGrade : (grades[0] || '')) : (me.grade || grades[0] || '');
     teacherOpts = calRepGradeTeacherOptions(gradeSel, isManager);
-    mode = state.calRepMode === 'teacher' ? 'teacher' : 'grade';
+    if (isManager) {
+      /* 과장 이상(부장·총무·서무·과장) 기본값 = 전체 학년 비교. 주교사는 전체 학년 비교에 접근할 수 없다. */
+      mode = ['all', 'grade', 'teacher'].includes(state.calRepMode) ? state.calRepMode : 'all';
+    } else {
+      mode = state.calRepMode === 'teacher' ? 'teacher' : 'grade';
+    }
     if (mode === 'teacher') {
       const pick = teacherOpts.find(o => o.id === state.calRepTeacherId) || teacherOpts[0];
-      if (pick) staffSel = pick.staff; else mode = 'grade';
+      if (pick) staffSel = pick.staff; else mode = isManager ? 'all' : 'grade';
     }
   }
-  const viewMode = (isTeacherOnly || (mode === 'teacher' && staffSel)) ? 'individual' : 'grade';
+  const viewMode = isTeacherOnly || (mode === 'teacher' && staffSel) ? 'individual' : ((mode === 'all' && isManager) ? 'all' : 'grade');
   let heroTitle = '', heroSub = '', bodyHtml = '', controlsHtml = '';
   let reportStudents = [];
   let scopeTitle = '';
   const scopeNoteOf = staff => staff.department ? [staff.grade, staff.department].filter(Boolean).join(' ') : (staff.club || staff.name || '');
   const data = buildWeeklyReportData(state.calendar, range.start, range.end, me);
-  if (viewMode === 'individual' && staffSel) {
+  let allCtx = null;
+  let text = '';
+  let cache = null, cur = null, prev = null;
+  if (viewMode === 'all') {
+    const allCache = repBuildCache(viewerStudents);
+    const curAll = repStatsFrom(allCache, range.start, range.end, duesMCur);
+    const prevAll = repStatsFrom(allCache, prevRange.start, prevRange.end, duesMPrev);
+    const missedMonthsCur = repMissedMonths(period, range, anchor);
+    const missedMonthsPrev = repMissedMonths(period, prevRange, prevAnchor);
+    const gradeCtx = grades.filter(g => (state.students || []).some(s => s.grade === g)).map((g, gi) => {
+      const gcache = repBuildCache(calRepGradeStudents(g));
+      return {
+        g, gi, cache: gcache,
+        cur: repStatsFrom(gcache, range.start, range.end, duesMCur),
+        prev: repStatsFrom(gcache, prevRange.start, prevRange.end, duesMPrev),
+        missed: repMissedCount(gcache, missedMonthsCur)
+      };
+    });
+    allCtx = {
+      gradeCtx, allCache, cur: curAll, prev: prevAll,
+      missedCur: repMissedCount(allCache, missedMonthsCur), missedPrev: repMissedCount(allCache, missedMonthsPrev),
+      missedMonthsCur, missedMonthsPrev, anchorMonth
+    };
+    reportStudents = viewerStudents;
+    cache = allCache; cur = curAll; prev = prevAll;
+    scopeTitle = '전체 학년';
+    if (period === 'year') {
+      heroTitle = `${anchor.slice(0, 4)}년 전체 학년 비교 (연간 결산)`;
+    } else {
+      heroTitle = `전체 학년 비교 — ${pdef.label} 보고서`;
+    }
+    heroSub = `대상 기간: ${rangeLabel} · 전체 ${viewerStudents.length}명 · ${gradeCtx.length}개 학년`;
+    if (period === 'year') {
+      const yb = repDataBounds(allCache);
+      heroSub += ` · 데이터 기간 ${yb.min} ~ ${yb.max} (1~12월 결산)`;
+    }
+    bodyHtml = repAllGradesBodyHtml(period, anchor, range, rangeLabel, prevRange, allCtx);
+    text = repAllGradesReportText(period, rangeLabel, prevRange, pdef.prevLabel, curAll, prevAll, allCtx, anchor);
+  } else if (viewMode === 'individual' && staffSel) {
     const students = calRepTeacherStudents(staffSel);
     reportStudents = students;
     const scopeNote = staffSel.department ? [staffSel.grade, staffSel.department].filter(Boolean).join(' ') : (staffSel.club || '');
@@ -13540,43 +14386,61 @@ function renderCalendarReportPanel() {
     bodyHtml = '<p class="att-empty">보고서를 볼 수 있는 권한이 없습니다.</p>';
   }
   /* --- 기간 분석(비교·그래프·100% 누적 막대) --- */
-  const cache = repBuildCache(reportStudents);
-  const cur = repStatsFrom(cache, range.start, range.end);
-  const prev = repStatsFrom(cache, prevRange.start, prevRange.end);
+  if (viewMode !== 'all') {
+    cache = repBuildCache(reportStudents);
+    cur = repStatsFrom(cache, range.start, range.end, duesMCur);
+    prev = repStatsFrom(cache, prevRange.start, prevRange.end, duesMPrev);
+  }
   if (period === 'year' && reportStudents.length) {
     const yb = repDataBounds(cache);
     heroSub += ` · 데이터 기간 ${yb.min} ~ ${yb.max} (${Number(yb.min.slice(5, 7))}~${Number(yb.max.slice(5, 7))}월 누적)`;
   }
-  const compareLabel = viewMode === 'individual' && staffSel ? `${staffSel.name} 담당 ${reportStudents.length}명` : `${gradeSel} ${reportStudents.length}명`;
-  if (period !== 'week' && viewMode !== 'none') {
+  const compareLabel = viewMode === 'individual' && staffSel ? `${staffSel.name} 담당 ${reportStudents.length}명` : (viewMode === 'all' ? `전체 ${reportStudents.length}명` : `${gradeSel} ${reportStudents.length}명`);
+  if (period !== 'week' && viewMode !== 'none' && viewMode !== 'all' && reportStudents.length) {
     bodyHtml = `${repPeriodTilesHtml(cur, prev)}
       ${repCompareHtml(period, cur, prev, prevRange, compareLabel)}
-      ${repChartsSectionHtml(period, anchor, cache, cur, prevRange)}
+      ${repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange)}
       ${repStackedSectionHtml(cache, cur, pdef.label)}`;
+  } else if (period !== 'week' && viewMode !== 'all' && !reportStudents.length) {
+    bodyHtml = `${bodyHtml}<p class="att-empty" data-testid="rep-empty-scope">담당 학생이 없어 기간 분석을 표시할 수 없습니다.</p>`;
   }
   let nextHtml = '';
   let nextPlan = null;
-  let text = '';
-  if (period === 'week') {
+  if (period === 'week' && viewMode !== 'all') {
     /* 차주 계획 (다음 주 월~일) — 학생 활동 예정 + 예정 행사(이벤트) */
     const nextRange = calRepNextWeekRange(range);
     nextPlan = viewMode === 'individual' && staffSel
       ? calRepNextWeekPlan(reportStudents, staffSel, '', nextRange.start, nextRange.end)
       : (viewMode === 'grade' ? calRepNextWeekPlan(reportStudents, null, gradeSel, nextRange.start, nextRange.end) : null);
     if (nextPlan) nextHtml = calRepNextWeekHtml(nextPlan);
-    text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end) + (nextPlan ? '\n\n' + buildNextWeekPlanText(nextPlan) : '');
-  } else {
+    if (!text) text = buildWeeklyReportText(data) + '\n' + buildWeeklyReportAttText(viewerStudents, range.start, range.end) + (nextPlan ? '\n\n' + buildNextWeekPlanText(nextPlan) : '');
+  } else if (period !== 'week' && viewMode !== 'all') {
     text = repPeriodReportText(period, rangeLabel, pdef.prevLabel, cur, prev, cache);
   }
-  const weeklyExtra = period === 'week' && viewMode !== 'none' ? `${repCompareHtml('week', cur, prev, prevRange, compareLabel)}
-      ${repChartsSectionHtml('week', anchor, cache, cur, prevRange)}
-      ${repStackedSectionHtml(cache, cur, '주간')}` : '';
-  if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'individual' ? 'teacher' : 'grade', teacherOpts, staffSel ? staffSel.id : '');
-  const heroCls = viewMode === 'individual' ? 'cal-rep-hero is-individual' : 'cal-rep-hero is-grade';
-  const kicker = period === 'week'
-    ? (viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서')
-    : `${pdef.label} 보고서 · ${viewMode === 'individual' ? '개별 교사 보기' : '학년 취합 보기'}`;
-  const legacyBlock = period === 'week' ? `
+  const weeklyExtra = period === 'week' && viewMode !== 'all' && reportStudents.length ? `${repCompareHtml('week', cur, prev, prevRange, compareLabel)}
+      ${repChartsSectionHtml('week', anchor, cache, cur, prev, prevRange)}
+      ${repStackedSectionHtml(cache, cur, '주간')}
+      ${repDuesRefCardHtml(cache, anchor)}` : '';
+  if (!isTeacherOnly && (isManager || kind === 'lead')) controlsHtml = calRepControlsHtml(kind, gradeSel, viewMode === 'all' ? 'all' : (viewMode === 'individual' ? 'teacher' : 'grade'), teacherOpts, staffSel ? staffSel.id : '');
+  const heroCls = viewMode === 'individual' ? 'cal-rep-hero is-individual' : (viewMode === 'all' ? 'cal-rep-hero is-all' : 'cal-rep-hero is-grade');
+  const kicker = viewMode === 'all'
+    ? `${pdef.label} 보고서 · 전체 학년 비교`
+    : (period === 'week'
+      ? (viewMode === 'individual' ? '교사용 개별 주간보고서' : '주교사 학년 취합 주간보고서')
+      : `${pdef.label} 보고서 · ${viewMode === 'individual' ? '개별 교사 보기' : '학년 취합 보기'}`);
+  const legacyBlock = viewMode === 'all' ? `
+    <details class="cal-rep-legacy" data-testid="cal-rep-legacy">
+      <summary>전체 학년 비교 보고서 전체 텍스트 <small>(복사용 · 회비 납부율 포함)</small></summary>
+      <div class="cal-rep-legacy-body">
+        <div class="cal-report-output">
+          <div class="cal-report-output-head">
+            <h3>보고서 전체 텍스트</h3>
+            <button type="button" class="btn btn-primary btn-sm" data-action="cal-report-copy" data-testid="cal-report-copy">${icon('copy', 14)} 전체 텍스트 복사</button>
+          </div>
+          <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
+        </div>
+      </div>
+    </details>` : (period === 'week' ? `
     <details class="cal-rep-legacy" data-testid="cal-rep-legacy">
       <summary>기존 주간보고서 요약 · 전체 텍스트 <small>(유형별 건수 · 학생별 · 교사별 · 복사용 텍스트)</small></summary>
       <div class="cal-rep-legacy-body">
@@ -13625,9 +14489,9 @@ function renderCalendarReportPanel() {
           <pre class="cal-report-text" data-testid="cal-report-text">${esc(text)}</pre>
         </div>
       </div>
-    </details>`;
+    </details>`);
   return `
-  <section class="cal-report cal-rep" data-testid="cal-report-panel" data-view="${viewMode}" data-period="${escAttr(period)}">
+  <section class="cal-report cal-rep" data-testid="cal-report-panel" data-view="${viewMode}" data-period="${escAttr(period)}" data-kicker="${escAttr(kicker)}">
     <div class="rep-quick-tabs" role="tablist" aria-label="보고서 기간 전환" data-testid="rep-quick-tabs">
       ${REP_PERIODS.map(p => `<button type="button" class="rep-quick-tab ${period === p.id ? 'active' : ''}" data-action="cal-rep-period" data-period="${p.id}" role="tab" aria-selected="${period === p.id}" data-testid="cal-rep-tab-${p.id}">${p.label}</button>`).join('')}
     </div>
@@ -15498,7 +16362,22 @@ document.addEventListener('click', (e) => {
       case 'cal-report-this': state.calReportAnchor = todayYmd(); render(); break;
       case 'cal-report-last': repJumpReportPrev(); break;
       case 'cal-report-copy': handleCalReportCopy(); break;
-      case 'cal-rep-mode': state.calRepMode = el.dataset.mode === 'teacher' ? 'teacher' : 'grade'; render(); break;
+      case 'cal-rep-mode': {
+        const want = el.dataset.mode;
+        /* 전체 학년 비교는 과장 이상 전용 — 그 외 직책은 상태값을 바꿔도 무시된다 */
+        const nextMode = want === 'all' ? (isManagerUp(state.me) ? 'all' : 'grade') : (want === 'teacher' ? 'teacher' : 'grade');
+        state.calRepMode = nextMode;
+        render();
+        break;
+      }
+      case 'cal-rep-grade-jump': {
+        const g = el.dataset.grade || '';
+        state.calRepMode = 'grade';
+        if (g && ((state.org && state.org.grades) || []).includes(g)) state.calRepGrade = g;
+        state.calRepTeacherId = '';
+        render();
+        break;
+      }
       case 'cal-rep-cell': openCalRepCellModal(el.dataset.student, el.dataset.metric); break;
       case 'cal-rep-print': try { window.print(); } catch (err) { toast('인쇄 창을 열지 못했습니다.', 'error'); } break;
       /* 말씀데이트 작성 양식 */
@@ -15774,7 +16653,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'att-date-input') {
     const v = t.value;
     if (!parseYmd(v)) return;
-    if (v < ATT_START_DATE) { toast('출결 관리는 2026년 7월 1일부터 기록할 수 있습니다.', 'error'); render(); return; }
+    if (v < ATT_START_DATE) { toast('출결 관리는 2026년 1월 1일부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.attDate = v;
     state.attPage = 1;
     const d = parseYmd(v);
@@ -15800,7 +16679,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'dues-month-input') {
     const v = t.value;
     if (!isValidMonth(v)) return;
-    if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 7월부터 기록할 수 있습니다.', 'error'); render(); return; }
+    if (v < DUES_START_MONTH) { toast('회비 관리는 2026년 1월부터 기록할 수 있습니다.', 'error'); render(); return; }
     state.duesMonth = v; state.duesPage = 1; render();
   }
   else if (t.id === 'cal-type' || t.id === 'cal-shared') {

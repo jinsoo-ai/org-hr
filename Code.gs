@@ -10,7 +10,7 @@
  *            (학년별 부서 행이 한 개도 없는 학년은 기존 type=department 목록을 기본으로 복사해 사용)
  *      - staff      : 조직 구성원(직책·PIN) [id, name, role, grade, department, pin, sort]
  *      - students   : 학생 프로필·내외적 점수
- *      - attendance : 주일·수요예배 출결 (2026-07-01부터)
+ *      - attendance : 주일·수요예배 출결 (2026-01-01부터)
  *          [id, date, service_type, student_id, student_name, grade, department, status, reason, memo, recorded_by, updated_at, (archived)]
  *      - archives   : 이전 학년 아카이브(promotion) · 학기 중 이동(transfer) 스냅샷
  *  · 빈 스프레드시트에서 setupDemoSheets()를 한 번 실행하면
@@ -71,7 +71,7 @@ var SCHEDULE_HEADERS = [
   'target_grade', 'target_department', 'archive_records', 'reset_scores', 'sync_attendance',
   'created_at', 'created_by', 'executed_at', 'executed_by', 'result_summary', 'keep_duties'
 ];
-/* dues: 학생별 월 회비 (2026-07부터 월 10,000원) */
+/* dues: 학생별 월 회비 (2026-01부터 월 10,000원) */
 var DUES_HEADERS = ['id', 'student_id', 'month', 'amount', 'status', 'paid_date', 'memo', 'updated_by', 'updated_at'];
 /* teacher_calendar: 교사 일정 · 진행 활동 기록 (예정/완료) */
 var CALENDAR_HEADERS = [
@@ -90,7 +90,7 @@ var ROOM_BOOKING_HEADERS = [
 /* culture_requests: 문화부 협조 요청 · 상태 · 수정 지시 이력 (처리자 이름·직책·일시 라벨) */
 var CULTURE_HEADERS = ['id', 'title', 'desired_datetime', 'place', 'content', 'status', 'requester_id', 'requester_name', 'history', 'created_at', 'updated_by', 'updated_at',
   'reviewed_by', 'reviewed_by_role', 'reviewed_status', 'reviewed_at'];
-var DUES_START_MONTH = '2026-07';
+var DUES_START_MONTH = '2026-01';
 var DUES_DEFAULT_AMOUNT = 10000;
 var DUES_STATUSES = ['완납', '미납', '면제'];
 var CAL_TYPES = ['말씀데이트', '심방', '상담', '행사', '자기개발', '개인업무', '기타'];
@@ -176,10 +176,10 @@ var STAGE_ITEM_IDS = [];
 STAGE_DEFS.forEach(function (d) { d.items.forEach(function (it) { STAGE_ITEM_IDS.push(it.id); }); });
 var STAGE_MAX = 8;
 var STAGE_MEETING_TYPES = ['말씀데이트', '심방'];
-var STAGE_START_MONTH = '2026-07';
+var STAGE_START_MONTH = '2026-01';
 var ROOM_BOOKING_STATUSES = ['대기', '승인', '반려'];
 var CULTURE_STATUSES = ['요청', '수정요청', '진행중', '완료'];
-var ATT_START_DATE = '2026-07-01';
+var ATT_START_DATE = '2026-01-01';
 var ATT_SERVICE_TYPES = ['주일', '수요'];
 var ATT_STATUSES = ['본예배', '당일 회관 교사대체', '이외 교사 대체', '영상', '결석'];
 var ATT_MAIN_STATUS = '본예배';
@@ -3053,7 +3053,7 @@ function apiDeleteStaff_(body) {
 }
 
 /* =========================================================
- *  6-1. 출결 (주일·수요예배 · 2026-07-01부터)
+ *  6-1. 출결 (주일·수요예배 · 2026-01-01부터)
  *      교사는 자기 부서 학생, 주교사는 자기 학년 학생의 출결만 조회·저장 가능
  * ========================================================= */
 function apiGetAttendance_(body) {
@@ -3073,7 +3073,7 @@ function apiSaveAttendance_(body) {
 
   var date = String(input.date || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('bad_request', '날짜는 YYYY-MM-DD 형식으로 입력해 주세요.');
-  if (date < ATT_START_DATE) fail_('bad_request', '출결 관리는 2026년 7월 1일부터 기록할 수 있습니다.');
+  if (date < ATT_START_DATE) fail_('bad_request', '출결 관리는 2026년 1월 1일부터 기록할 수 있습니다.');
   var serviceType = String(input.service_type || '').trim();
   if (ATT_SERVICE_TYPES.indexOf(serviceType) < 0) fail_('bad_request', '예배 구분은 주일 또는 수요만 가능합니다.');
   var status = String(input.status || '').trim();
@@ -3115,7 +3115,7 @@ function apiSaveAttendance_(body) {
 }
 
 /* =========================================================
- *  6-2. 회비 관리 (2026-07부터 월 10,000원)
+ *  6-2. 회비 관리 (2026-01부터 월 10,000원)
  * ========================================================= */
 function isValidMonth_(m) {
   return /^\d{4}-\d{2}$/.test(String(m || '')) && Number(String(m).slice(5, 7)) >= 1 && Number(String(m).slice(5, 7)) <= 12;
@@ -3132,7 +3132,7 @@ function apiSaveDues_(body) {
   if (!canEdit_(me, target)) fail_('forbidden', '이 학생의 회비에 대한 접근 권한이 없습니다.');
   var month = String(input.month || '').trim();
   if (!isValidMonth_(month)) fail_('bad_request', '월은 YYYY-MM 형식으로 입력해 주세요.');
-  if (month < DUES_START_MONTH) fail_('bad_request', '회비 관리는 2026년 7월부터 기록할 수 있습니다.');
+  if (month < DUES_START_MONTH) fail_('bad_request', '회비 관리는 2026년 1월부터 기록할 수 있습니다.');
   var status = String(input.status || '').trim();
   if (DUES_STATUSES.indexOf(status) < 0) fail_('bad_request', '납부 상태는 완납·미납·면제 중 하나여야 합니다.');
   var hasAmount = input.amount !== undefined && input.amount !== null && input.amount !== '';
