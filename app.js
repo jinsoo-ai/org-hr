@@ -8675,6 +8675,7 @@ function render() {
   app.innerHTML = renderShell();
   window.scrollTo(0, 0);
   ensureBottomNavActiveVisible();
+  applyRepStackFits();
   if (state.view === 'org') { applyOrgChartScale(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyOrgChartScale); }
 }
 
@@ -13176,9 +13177,13 @@ function repDeltaHtml(cur, prev, unit) {
   return `<span class="rep-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(txt)}</span>`;
 }
 function repRateOf(st) { return st && st.total ? st.mainRate : null; }
+/* 직전 기간(prev)에 실제 기록이 있는지 — 없으면 모든 비교 배지를 '비교 없음'으로 통일 */
+function repPrevHasData(prev) {
+  return !!(prev && ((prev.all && prev.all.total > 0) || (prev.totalEv || 0) > 0));
+}
 function repCompareHtml(period, cur, prev, prevRange, compareLabel) {
   const pdef = repPeriodDef(period);
-  const prevHasData = !!(prev && ((prev.all && prev.all.total > 0) || (prev.totalEv || 0) > 0));
+  const prevHasData = repPrevHasData(prev);
   const pv = (v) => prevHasData ? v : null;
   const items = [
     { key: 'worddate', label: '말씀데이트 완료', cur: cur.counts['말씀데이트'], prev: pv(prev.counts['말씀데이트']), unit: '건', fmt: v => `${v}건`, prevTxt: prevHasData ? `${prev.counts['말씀데이트']}건` : '데이터 없음' },
@@ -13213,7 +13218,8 @@ function repNiceMax(v) {
 }
 function buildRepLineSvg(opts) {
   const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
-  const W = compact ? 360 : 560, H = compact ? 216 : 236, padL = compact ? 34 : 44, padR = compact ? 16 : 26, padT = compact ? 26 : 30, padB = compact ? 36 : 42;
+  /* 오른쪽 여백(padR)은 끝점 수치 라벨 전용 공간: 라벨을 마지막 점 오른쪽에 배치하고 세로 충돌을 피해 분산 */
+  const W = compact ? 360 : 560, H = compact ? 216 : 236, padL = compact ? 34 : 44, padR = compact ? 50 : 58, padT = compact ? 26 : 30, padB = compact ? 36 : 42;
   const labels = opts.labels || [];
   const series = opts.series || [];
   const n = Math.max(1, labels.length);
@@ -13231,6 +13237,37 @@ function buildRepLineSvg(opts) {
   }
   let xlab = '';
   labels.forEach((lb, i) => { xlab += `<text x="${xOf(i).toFixed(1)}" y="${H - 16}" text-anchor="middle" class="rep-svg-xlab">${esc(lb)}</text>`; });
+  const xEnd = xOf(n - 1);
+  const valOf = (s, v) => s.fmt ? s.fmt(v) : (opts.valueFmt ? opts.valueFmt(v) : String(Math.round(v * 10) / 10));
+  /* 끝점 라벨: 마지막 점의 값 — Y 충돌 방지(최소 간격 minGap) 후 오른쪽 여백에 배치 */
+  const endLabels = [];
+  series.forEach(s => {
+    const v = s.values[n - 1];
+    if (v === null || v === undefined || Number.isNaN(v)) return;
+    const py = yOf(v);
+    endLabels.push({ key: s.key, color: s.color, text: valOf(s, v), pointY: py, cy: py });
+  });
+  const minGap = compact ? 16 : 15;
+  const topLim = padT - 8, botLim = H - padB + 1;
+  endLabels.sort((a, b) => a.cy - b.cy);
+  for (let i = 1; i < endLabels.length; i++) {
+    if (endLabels[i].cy - endLabels[i - 1].cy < minGap) endLabels[i].cy = endLabels[i - 1].cy + minGap;
+  }
+  if (endLabels.length) {
+    const li = endLabels.length - 1;
+    if (endLabels[li].cy > botLim) {
+      endLabels[li].cy = botLim;
+      for (let i = li - 1; i >= 0; i--) {
+        if (endLabels[i + 1].cy - endLabels[i].cy < minGap) endLabels[i].cy = endLabels[i + 1].cy - minGap;
+      }
+    }
+    if (endLabels[0].cy < topLim) {
+      endLabels[0].cy = topLim;
+      for (let i = 1; i < endLabels.length; i++) {
+        if (endLabels[i].cy - endLabels[i - 1].cy < minGap) endLabels[i].cy = endLabels[i - 1].cy + minGap;
+      }
+    }
+  }
   let lines = '';
   let dots = '';
   series.forEach(s => {
@@ -13246,12 +13283,20 @@ function buildRepLineSvg(opts) {
     s.values.forEach((v, i) => {
       if (v === null || v === undefined) return;
       const x = xOf(i), y = yOf(v);
-      const valTxt = s.fmt ? s.fmt(v) : (opts.valueFmt ? opts.valueFmt(v) : String(Math.round(v * 10) / 10));
-      const last = i === n - 1;
-      dots += `<g class="rep-svg-pt" data-series="${escAttr(s.key)}" data-index="${i}" data-value="${escAttr(String(v))}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="${s.color}" stroke-width="2.4"><title>${esc(`${s.name} · ${labels[i] || ''} · ${valTxt}`)}</title></circle>${last ? `<text x="${(x + (n > 1 ? 4 : 0)).toFixed(1)}" y="${(y - 9).toFixed(1)}" text-anchor="${n > 1 ? 'end' : 'middle'}" class="rep-svg-last" fill="${s.color}">${esc(valTxt)}</text>` : ''}</g>`;
+      const valTxt = valOf(s, v);
+      dots += `<g class="rep-svg-pt" data-series="${escAttr(s.key)}" data-index="${i}" data-value="${escAttr(String(v))}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="${s.color}" stroke-width="2.4"><title>${esc(`${s.name} · ${labels[i] || ''} · ${valTxt}`)}</title></circle></g>`;
     });
   });
-  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${lines}${dots}</svg>`;
+  let endLayer = '';
+  endLabels.forEach(e => {
+    const lx = n > 1 ? xEnd + 9 : xEnd;
+    const cy = Math.max(8, e.cy);
+    if (n > 1 && Math.abs(cy - e.pointY) > 2.5) {
+      endLayer += `<line x1="${(xEnd + 4.2).toFixed(1)}" y1="${e.pointY.toFixed(1)}" x2="${(xEnd + 8).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${e.color}" stroke-width="1.1" stroke-opacity="0.5" stroke-linecap="round" data-testid="rep-end-leader-${escAttr(e.key)}"/>`;
+    }
+    endLayer += `<text x="${lx.toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" text-anchor="${n > 1 ? 'start' : 'middle'}" class="rep-svg-last" fill="${e.color}" data-series="${escAttr(e.key)}" data-cy="${cy.toFixed(1)}">${esc(e.text)}</text>`;
+  });
+  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${lines}${dots}${endLayer}</svg>`;
 }
 function repDataTableHtml(labels, columns) {
   return `<div class="rep-table-wrap"><table class="rep-mini-table" data-testid="rep-mini-table"><thead><tr><th>기간</th>${columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${labels.map((lb, i) => `<tr><th>${esc(lb)}</th>${columns.map(c => `<td>${c.values[i] === null || c.values[i] === undefined ? '–' : esc(String(c.fmt ? c.fmt(c.values[i]) : c.values[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -13262,13 +13307,28 @@ function repStackedBarHtml(title, stats, key, missing) {
   const segs = ATT_STATUSES.map(st => ({ name: st, count: stats.counts[st], pct: (stats.counts[st] / total) * 100, color: ATT_STATUS_COLORS[st], ink: ATT_STATUS_INKS[st], border: ATT_STATUS_BORDERS[st], cls: ATT_STATUS_CLASS[st] }));
   if (missing > 0) segs.push({ name: '미기록', count: missing, pct: (missing / total) * 100, color: ATT_MISSING_COLOR, ink: ATT_MISSING_INK, border: '#cbd5e1', cls: 'missing' });
   const shortName = s => s.name === '당일 회관 교사대체' ? '회관대체' : s.name === '이외 교사 대체' ? '이외대체' : s.name;
-  const segHtml = segs.filter(s => s.count > 0).map(s => `<button type="button" class="rep-stack-seg" style="width:${s.pct.toFixed(2)}%;background:${s.color};color:${s.ink}" data-action="rep-stack-detail" data-key="${escAttr(key)}" data-status="${escAttr(s.name)}" data-count="${s.count}" data-pct="${s.pct.toFixed(1)}" data-total="${total}" data-title="${escAttr(title)}" data-testid="rep-stack-seg-${key}-${escAttr(s.cls)}" aria-label="${escAttr(`${s.name} ${s.count}건 ${s.pct.toFixed(1)}%`)}" title="${escAttr(`${s.name} · ${s.count}건 · ${s.pct.toFixed(1)}%`)}">${s.pct >= 9 ? `<span>${esc(shortName(s))} ${s.pct.toFixed(1)}%</span>` : ''}</button>`).join('');
+  const segHtml = segs.filter(s => s.count > 0).map(s => `<button type="button" class="rep-stack-seg" style="width:${s.pct.toFixed(2)}%;background:${s.color};color:${s.ink}" data-action="rep-stack-detail" data-key="${escAttr(key)}" data-status="${escAttr(s.name)}" data-count="${s.count}" data-pct="${s.pct.toFixed(1)}" data-total="${total}" data-title="${escAttr(title)}" data-testid="rep-stack-seg-${key}-${escAttr(s.cls)}" aria-label="${escAttr(`${s.name} ${s.count}건 ${s.pct.toFixed(1)}%`)}" title="${escAttr(`${s.name} · ${s.count}건 · ${s.pct.toFixed(1)}%`)}">${s.pct >= 6 ? `<span>${esc(shortName(s))} ${s.pct.toFixed(1)}%</span>` : ''}</button>`).join('');
   const legendHtml = segs.map(s => `<button type="button" class="rep-stack-legend-item ${s.count ? '' : 'is-zero'}" data-action="rep-stack-detail" data-key="${escAttr(key)}" data-status="${escAttr(s.name)}" data-count="${s.count}" data-pct="${s.pct.toFixed(1)}" data-total="${total}" data-title="${escAttr(title)}" data-testid="rep-stack-legend-${key}-${escAttr(s.cls)}"><i style="background:${s.color};border-color:${s.border}"></i><span>${esc(s.name)}</span><b>${s.count}</b><small>${s.pct.toFixed(1)}%</small></button>`).join('');
   return `<div class="rep-stack-row" data-testid="rep-stack-${key}">
     <div class="rep-stack-head"><span class="rep-stack-title">${esc(title)}</span><small class="rep-stack-total">총 ${total}건</small></div>
     <div class="rep-stack-bar" role="img" aria-label="${escAttr(`${title} 출결 상태 100% 누적 막대`)}" data-testid="rep-stack-bar-${key}">${segHtml}</div>
     <div class="rep-stack-legend" data-testid="rep-stack-legend-box-${key}">${legendHtml}</div>
   </div>`;
+}
+/* 100% 누적 막대: 조각 안 라벨은 실제로 글자가 다 들어가는 조각에만 표시(안 들어가면 깨끗이 숨김 — 말줄임표·잘림 없음) */
+function applyRepStackFits() {
+  const segs = Array.from(document.querySelectorAll('.rep-stack-seg'));
+  if (!segs.length) return;
+  const items = [];
+  segs.forEach(seg => { const sp = seg.querySelector('span'); if (sp) items.push({ seg, sp }); });
+  if (!items.length) return;
+  /* 먼저 전부 보여서 자연 폭을 측정한 뒤, 조각 폭(좌우 여유 5px씩 제외)보다 넓으면 숨긴다 */
+  items.forEach(x => x.sp.classList.remove('is-fit-hidden'));
+  items.forEach(x => {
+    const avail = x.seg.clientWidth - 10;
+    const need = Math.ceil(x.sp.getBoundingClientRect().width);
+    if (x.seg.clientWidth > 0 && need > avail) x.sp.classList.add('is-fit-hidden');
+  });
 }
 function openRepStackDetailModal(d) {
   const status = d.status;
@@ -13376,24 +13436,31 @@ function repChartsSectionHtml(period, anchor, cache, cur, prevRange) {
 }
 /* 기간별 요약 타일 (월간·분기·연간 공통) */
 function repPeriodTilesHtml(cur, prev) {
+  /* 직전 기간 데이터가 없으면(예: 연간 2025년) 5개 타일 모두 '비교 없음' — 0건 대비 ▲ 계산 금지 */
+  const prevHasData = repPrevHasData(prev);
+  const pv = (v) => prevHasData ? v : null;
   const tile = (key, label, val, sub, deltaHtml) => `<div class="rep-tile-card" data-testid="rep-tile-${key}">
       <small>${esc(label)}</small><b>${esc(val)}</b><span class="rep-tile-sub">${esc(sub)}</span>${deltaHtml || ''}
     </div>`;
-  return `<div class="rep-tiles-grid" data-testid="rep-period-tiles">
-    ${tile('worddate', '말씀데이트 완료', `${cur.counts['말씀데이트']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['말씀데이트'], prev.counts['말씀데이트'], '건'))}
-    ${tile('visit', '심방 완료', `${cur.counts['심방']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['심방'], prev.counts['심방'], '건'))}
-    ${tile('counsel', '상담 완료', `${cur.counts['상담']}건`, '진행 완료 일정', repDeltaHtml(cur.counts['상담'], prev.counts['상담'], '건'))}
-    ${tile('sun', '주일 출석률', cur.sun.total ? fmtRate(cur.sun.mainRate) : '–', cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음', repDeltaHtml(repRateOf(cur.sun), repRateOf(prev.sun), '%p'))}
-    ${tile('wed', '수요 출석률', cur.wed.total ? fmtRate(cur.wed.mainRate) : '–', cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음', repDeltaHtml(repRateOf(cur.wed), repRateOf(prev.wed), '%p'))}
+  return `<div class="rep-tiles-grid" data-testid="rep-period-tiles" data-prev-has-data="${prevHasData ? '1' : '0'}">
+    ${tile('worddate', '말씀데이트 완료', `${cur.counts['말씀데이트']}건`, '진행 완료 일정', `<span class="rep-tile-delta" data-testid="rep-tile-worddate-delta">${repDeltaHtml(cur.counts['말씀데이트'], pv(prev.counts['말씀데이트']), '건')}</span>`)}
+    ${tile('visit', '심방 완료', `${cur.counts['심방']}건`, '진행 완료 일정', `<span class="rep-tile-delta" data-testid="rep-tile-visit-delta">${repDeltaHtml(cur.counts['심방'], pv(prev.counts['심방']), '건')}</span>`)}
+    ${tile('counsel', '상담 완료', `${cur.counts['상담']}건`, '진행 완료 일정', `<span class="rep-tile-delta" data-testid="rep-tile-counsel-delta">${repDeltaHtml(cur.counts['상담'], pv(prev.counts['상담']), '건')}</span>`)}
+    ${tile('sun', '주일 출석률', cur.sun.total ? fmtRate(cur.sun.mainRate) : '–', cur.sun.total ? `본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}` : '기록 없음', `<span class="rep-tile-delta" data-testid="rep-tile-sun-delta">${repDeltaHtml(repRateOf(cur.sun), pv(repRateOf(prev.sun)), '%p')}</span>`)}
+    ${tile('wed', '수요 출석률', cur.wed.total ? fmtRate(cur.wed.mainRate) : '–', cur.wed.total ? `본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}` : '기록 없음', `<span class="rep-tile-delta" data-testid="rep-tile-wed-delta">${repDeltaHtml(repRateOf(cur.wed), pv(repRateOf(prev.wed)), '%p')}</span>`)}
   </div>`;
 }
 function repPeriodReportText(period, rangeLabel, prevLabel, cur, prev, cache) {
   const pdef = repPeriodDef(period);
   const lines = [];
   lines.push(`■ ${rangeLabel} ${pdef.label} 보고서`);
-  lines.push(`- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 대비: 말씀데이트 ${cur.counts['말씀데이트'] - prev.counts['말씀데이트'] >= 0 ? '+' : ''}${cur.counts['말씀데이트'] - prev.counts['말씀데이트']}건 · 심방 ${cur.counts['심방'] - prev.counts['심방'] >= 0 ? '+' : ''}${cur.counts['심방'] - prev.counts['심방']}건 · 상담 ${cur.counts['상담'] - prev.counts['상담'] >= 0 ? '+' : ''}${cur.counts['상담'] - prev.counts['상담']}건)`);
-  lines.push(`- 주일 출석률 ${cur.sun.total ? fmtRate(cur.sun.mainRate) : '–'} (본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}, ${pdef.prevLabel} ${prev.sun.total ? fmtRate(prev.sun.mainRate) : '–'})`);
-  lines.push(`- 수요 출석률 ${cur.wed.total ? fmtRate(cur.wed.mainRate) : '–'} (본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}, ${pdef.prevLabel} ${prev.wed.total ? fmtRate(prev.wed.mainRate) : '–'})`);
+  const prevOk = repPrevHasData(prev);
+  const cntDelta = (k) => { const d = cur.counts[k] - prev.counts[k]; return `${d >= 0 ? '+' : ''}${d}건`; };
+  lines.push(prevOk
+    ? `- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 대비: 말씀데이트 ${cntDelta('말씀데이트')} · 심방 ${cntDelta('심방')} · 상담 ${cntDelta('상담')})`
+    : `- 말씀데이트 ${cur.counts['말씀데이트']}건 · 심방 ${cur.counts['심방']}건 · 상담 ${cur.counts['상담']}건 (${pdef.prevLabel} 기록 없음 — 비교 없음)`);
+  lines.push(`- 주일 출석률 ${cur.sun.total ? fmtRate(cur.sun.mainRate) : '–'} (본예배 ${cur.sun.counts[ATT_MAIN_STATUS]}/${cur.sun.total}, ${pdef.prevLabel} ${prevOk && prev.sun.total ? fmtRate(prev.sun.mainRate) : '기록 없음'})`);
+  lines.push(`- 수요 출석률 ${cur.wed.total ? fmtRate(cur.wed.mainRate) : '–'} (본예배 ${cur.wed.counts[ATT_MAIN_STATUS]}/${cur.wed.total}, ${pdef.prevLabel} ${prevOk && prev.wed.total ? fmtRate(prev.wed.mainRate) : '기록 없음'})`);
   lines.push(`- 출결 상태 분포: ${ATT_STATUSES.map(s => `${s} ${cur.all.counts[s]}건(${cur.all.total ? (cur.all.counts[s] / cur.all.total * 100).toFixed(1) : '0.0'}%)`).join(' · ')}`);
   const reasons7 = ATT_REASONS.map(r => `${r} ${cur.all.reasons[r]}`).join(' · ');
   lines.push(`- 사유 7종: ${reasons7} (합계 ${cur.all.reasonTotal}건)`);
@@ -15843,6 +15910,7 @@ window.addEventListener('hashchange', () => {
 
 window.addEventListener('resize', () => {
   if (state.view === 'org') applyOrgChartScale();
+  applyRepStackFits();
 });
 
 /* =========================================================
