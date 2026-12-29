@@ -8405,7 +8405,7 @@ function sheetUrl() { return (localStorage.getItem(STORE_KEYS.sheetUrl) || '').t
 function appMode() { return sheetUrl() ? 'sheet' : 'demo'; }
 
 function isValidSheetUrl(u) {
-  return /^https:\/\/script\.google\.com\/.+\/(exec|dev)(\?.*)?$/.test(String(u || '').trim());
+  return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/(exec|dev)(\?.*)?$/.test(String(u || '').trim());
 }
 
 async function callRemote(payload, urlOverride) {
@@ -12753,6 +12753,42 @@ function sheetSettingsModalHTML() {
 }
 function openSheetModal() {
   modalOpen(sheetSettingsModalHTML());
+}
+
+/* ---------- ?sheet=<Apps Script /exec URL> 원탭 연결 ----------
+   URL로 넘어온 시트 주소가 유효할 때만 설정 모달을 열어 URL을 미리 채우고 연결 테스트를 자동 실행.
+   조용히 저장·전환하지 않으며, 사용자가 '저장하고 시트 모드로 전환' 버튼을 한 번 눌러야 전환된다. */
+let sheetLinkHandled = false;
+function stripSheetQueryParam() {
+  try {
+    const params = new URLSearchParams(location.search || '');
+    params.delete('sheet');
+    const qs = params.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  } catch (e) {}
+}
+async function openSheetFromQueryLink() {
+  if (sheetLinkHandled) return;
+  let raw = '';
+  try { raw = (new URLSearchParams(location.search || '').get('sheet') || '').trim(); } catch (e) { raw = ''; }
+  if (!raw || !isValidSheetUrl(raw)) return; /* 없거나 유효하지 않은 URL은 무시(모달을 열지 않음) */
+  sheetLinkHandled = true;
+  /* 로그인된 서무가 아니면 기존 권한 규칙 유지 — 모달을 열지 않고 로그인 화면 이용을 안내 */
+  if (state.token && state.me && !isAdmin(state.me)) {
+    stripSheetQueryParam();
+    toast('시트 연동 설정은 서무만 변경할 수 있습니다. 로그아웃 후 로그인 화면의 "시트 연동 설정"에서 변경해 주세요.', 'info');
+    return;
+  }
+  const alreadySame = appMode() === 'sheet' && sheetUrl() === raw;
+  openSheetModal();
+  stripSheetQueryParam(); /* 새로고침 때 모달이 반복 팝업되지 않도록 주소창에서 sheet 파라미터만 제거(해시 유지) */
+  const input = document.getElementById('m-sheet-url');
+  if (input) input.value = raw;
+  await handleSheetTest(true);
+  if (alreadySame) {
+    const resEl = document.getElementById('m-sheet-result');
+    if (resEl && resEl.classList.contains('success')) resEl.textContent = '이미 이 시트와 연결되어 있습니다. 연결 상태도 정상입니다.';
+  }
 }
 
 async function handleSheetTest(fromModal) {
@@ -18060,7 +18096,7 @@ window.addEventListener('resize', () => {
 /* =========================================================
    17. 부트
    ========================================================= */
-async function boot() {
+async function bootCore() {
   const app = document.getElementById('app');
   if (app) app.innerHTML = `<div class="boot-splash"><div class="boot-spinner"></div><span>조직 인사데이터를 불러오는 중…</span></div>`;
   state.mode = appMode();
@@ -18089,6 +18125,11 @@ async function boot() {
     }
   }
   showLogin();
+}
+
+async function boot() {
+  await bootCore();
+  await openSheetFromQueryLink(); /* ?sheet= 원탭 연결 링크 처리 (게이트·로그인·앱 화면 어디서든) */
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
