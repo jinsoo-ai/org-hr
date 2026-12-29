@@ -26,6 +26,8 @@
 | `style.css` | 인사/조직 대시보드 톤의 반응형 스타일 (모바일 390px ~ PC 1280px+) |
 | `app.js` | 전체 앱 로직 — 입구 잠금(Gate 화면), 라우팅, 로그인/세션, 권한 UI, 도형 조직도, 학생 목록, 프로필 카드, 내적·외적 단계 요약 카드, Canvas 사진 리사이징, **주일·수요예배 출결 관리(`#/attendance`)·출석률 집계·학년/부서/교사 프로필**, 룸 신청(10분 단위)·문화부 협조·**승인 관리(`#/approvals`)**, 서무 관리(보안 설정 포함), 데모 스토어, Apps Script API 클라이언트 |
 | `Code.gs` | Google Apps Script 백엔드 — `setupDemoSheets()`, 웹 입구 잠금(`verifyGatePassword`/`updateGatePassword`, 스크립트 속성 `ORG_GATE_PASSWORD`), 로그인/토큰, 권한 재검증, 학생·조직·인원 CRUD, 사진 Drive 업로드, **출결(`attendance` 시트 · `getAttendance`/`saveAttendance`)** |
+| `TelegramBot.gs` | **텔레그램 단체방 말씀데이트 자동 기록** — `Code.gs` 와 같은 Apps Script 프로젝트에 추가하는 파일. `getUpdates` 1분 트리거로 `/말씀데이트`·`/wd` 메시지를 읽어 `teacher_calendar` 에 `말씀데이트 · 완료` 일정으로 기록 (스크립트 속성 `TELEGRAM_BOT_TOKEN`·`TELEGRAM_ALLOWED_CHAT_IDS` 등) |
+| `TELEGRAM_SETUP.md` | 텔레그램 봇 설정을 초보자가 5분에 따라 하는 안내서 (테스트 방 → Apps Script → 스크립트 속성 → 방 ID → 트리거 → 실제 단체방, FAQ 포함) |
 | `README.md` | 이 문서 |
 
 외부 라이브러리·폰트 CDN 의존성이 없습니다. (Pretendard가 있으면 우선 사용하고, 없으면 시스템 산세리프/Noto Sans KR로 표시)
@@ -892,3 +894,21 @@ reviewed_by, reviewed_by_role, reviewed_status, reviewed_at
 ### 검증 (2026-12-29)
 - `tmp/org_hr_v8s1/verify_v8s1.py` 로컬 Playwright **52/52 PASS** — 모바일 390에서 사용자 재현(`고2`→`고2A`, `고3`→`고3A` 이름 변경 → `고2B`, `고3B` 추가 → 새로고침) 뒤 `localStorage` 유지(`pack v8d` · `seedVersion 8` · 학생 600명 · 고2A/고3A 100명 · 고2B/고3B 0명), 모든 화면 순서 일치, 전체 학년 비교 4개 기간 NaN 0, `이름순 정렬` 버튼(학년·부서·동아리), `11부` 자연 정렬, 콘솔 에러 0 · 가로 오버플로 0. 기존 `tmp/org_hr_v8/verify_v8.py` **220/220 PASS** 회귀 없음.
 - 화면 캡처: `downloads/org_hr_v8s1_admin_grades_m.png` (모바일 `관리 → 학년`), `downloads/org_hr_v8s1_org_m.png` (모바일 조직도 칩·도형 정렬).
+
+---
+
+## 22. 2026-12-29 텔레그램 단체방 말씀데이트 자동 기록 — `TelegramBot.gs` · `TELEGRAM_SETUP.md`
+
+교사가 텔레그램 **단체방**에서 `/말씀데이트`(또는 `/wd`·`/말씀`, `@worddatework_bot`) 메시지를 보내면 봇(`@worddatework_bot`)이 1분 안에 확인 답장을 보내고, 구글 시트 `teacher_calendar` 에 **`type=말씀데이트 · status=완료`** 일정으로 기록해 **교사 캘린더 · 주간보고서 · 학생 활동 이력 · 성장 추이(이번 달 만남 횟수 / 두 달 연속 미만남)** 에 자동 반영합니다. `Code.gs`·`app.js`·`style.css`·`index.html` 은 **무변경**(스키마·동작·`DEMO_SEED_VERSION = 8` 그대로)이며 Apps Script 프로젝트에 `TelegramBot.gs` 파일 하나만 추가하면 됩니다.
+
+- **방식**: 구글 시트 + Apps Script **`getUpdates` 1분 주기 트리거** (웹훅·별도 서버 없음 · 서버비 0원 · 소유권 이전 시 구글 시트 하나만 넘기면 끝). 텔레그램 기본 **Privacy Mode ON 그대로** 사용 → 잡담은 전혀 받지 않고 명령·멘션·봇 메시지 답장만 처리합니다.
+- **파일**: `TelegramBot.gs` (Apps Script 새 파일로 붙여넣기) · `TELEGRAM_SETUP.md` (초보자용 5분 설정 가이드 — 테스트 방 만들기 → Apps Script → 스크립트 속성 → `/ping`·`findTelegramChatIds` → `setupTelegramTrigger`·`registerBotCommands` → 실제 양식 1건 검증 → 실제 교사 단체방으로 이동, FAQ 포함).
+- **스크립트 속성(토큰은 코드에 절대 하드코딩하지 않음)**: `TELEGRAM_BOT_TOKEN`(필수) · `TELEGRAM_ALLOWED_CHAT_IDS`(필수 — 쉼표 구분 허용 방 ID, **비어 있으면 수집하지 않음**) · `TELEGRAM_LAST_UPDATE_ID`(자동 — `update_id` 오프셋) · `TELEGRAM_BOT_USERNAME`(선택, 기본 `worddatework_bot`).
+- **메뉴에서 실행하는 함수**: `findTelegramChatIds()` (최근 받은 메시지의 방 ID·방 제목·보낸 사람 로그 출력) · `testTelegramBot()` (토큰·getMe·허용 방·시트 연결·트리거 점검 + 허용 방에 테스트 메시지) · `setupTelegramTrigger()` (1분 트리거 등록·중복 정리) · `removeTelegramTrigger()` (해제) · `registerBotCommands()` (`setMyCommands` — 텔레그램 규칙상 영문 소문자만 가능해 `/wd`·`/form`·`/ping`·`/help`·`/start` 로 등록, 봇은 한글 `/말씀데이트`·`/양식`·`/도움말` 도 그대로 인식) · `runParserSelfTest()`/`testParseWordDateMessage_()` (시트 없이 파서 미리보기 테스트 — 편집기 드롭다운에는 `runParserSelfTest` 가 보임) · `pollTelegramUpdates()` (트리거가 부르는 수집 함수).
+- **메시지 해석**: 여러 줄 양식(`날짜:` `학년:` `부서:` `학생:` `교사:` `내용:` `시간:` — `내용:` 다음 줄 이어 쓰기 지원)과 한 줄 형식(`/wd 중1 1부 홍길동 | 요한복음 3장 나눔 (한지민)`, `|` 없는 `/wd 중1 1부 홍길동 요한복음 3장 나눔`, 이름만 `/wd 홍길동 | 내용`) 모두 지원. 날짜 생략 시 **메시지 전송일(Asia/Seoul)** · `12/29`·`12월 29일`·`오늘`·`어제` 지원 · 학년 자연 표기(`고2A`·`고2B`·`중1`, 소문자·공백 정리) · `시간: 19:00~20:00` → `start_time`·`end_time`.
+- **학생 매칭**: `students` 시트에서 학년+부서+이름으로 정확히 1명 → 기록. 0명이면 `❓ … 찾지 못했어요`(같은 이름이 다른 학년·부서에 있으면 그곳을 안내), 같은 이름이 2명 이상이면 후보 학년·부서를 나열해 되묻기, 같은 학년·부서에 동명이인 2명 이상이면 기록을 멈추고 서무 확인 안내.
+- **교사 매칭**: ① `교사:` 칸 이름 → `staff` 이름 ② 없으면 보낸 사람 이름/성+이름/username → `staff` 이름 ③ 없으면 학생의 학년·부서 담당 교사(`교사` 직책)가 1명일 때 자동 연결 ④ 그래도 없으면 `teacher_id` 빈칸 + `teacher_name = (텔레그램: 보낸사람)` 으로 기록하고 답장에 안내.
+- **기록 컬럼 (`teacher_calendar`, Code.gs `CALENDAR_HEADERS` 18열과 100% 일치)**: `id`=genId_('T') · `teacher_id`/`teacher_name` · `date` · `start_time`/`end_time` · `type`=`말씀데이트` · `title`=`말씀데이트 — 학생이름` · `student_ids`/`student_names` · `memo`=`텔레그램 자동 기록 · 보낸사람: … [tg:방ID:메시지ID]` · `status`=`완료` · `activity`=내용(≤1,000자 — Code.gs 완료 규칙 충족) · `completed_at`/`updated_at` · `updated_by` · `is_shared`=빈칸 · `word_date_report`=양식 JSON(`v:1, name, round, content …`, 회차 = 기존 완료 말씀데이트 + 1).
+- **중복 방지 2중 장치**: ① `TELEGRAM_LAST_UPDATE_ID` 오프셋 저장(허용되지 않은 방·무시한 메시지도 오프셋만 전진) ② `teacher_calendar.memo` 의 `[tg:방ID:메시지ID]` 표식을 시트 전체에서 확인 + `LockService.getScriptLock()` 동시 실행 방지. 같은 메시지 재전송·수정(edit)도 두 번 기록하지 않음.
+- **안전장치**: `TELEGRAM_ALLOWED_CHAT_IDS` 가 비면 수집 정지 · 허용 방 외 메시지는 조용히 무시 · 봇·비텍스트 메시지 무시 · `UrlFetchApp` `muteHttpExceptions` + try/catch + JSON 파싱 실패 시에도 오프셋이 멈추지 않음 · **토큰은 로그·답장·반환값에서 마스킹(원문은 어디에도 출력하지 않음)**.
+- **검증 (2026-12-29)**: `tmp/org_hr_telegram/test_telegram.py` (Playwright 모의 Apps Script 환경 + `Code.gs` 함께 로드) **82/82 PASS · pageerror 0** — 파서 미리보기 `testParseWordDateMessage_()` **29/29 PASS**(여러 줄·한 줄·`고2B`·날짜 생략/`12/25`/`어제`·동명이인·미존재·내용 없음·긴 내용 1,000자 절단·시간·멘션 명령 등), `/ping`·`/양식`·`/도움말` 답장, 허용 방 차단, 22건 일괄 수집(기록 8 · 중복 2 · 답장 4 · 차단 2), 2차 중복/수정 차단, 트리거 등록·중복 정리·해제, `registerBotCommands` ASCII 검증, `findTelegramChatIds`, API 오류·응답 깨짐·LockService 건너뛰기, 토큰 마스킹, `doPost login` 응답의 `teacherCalendar`에 기록 표시(관리자 9건 / 한지민 S01 연결 일정 / S01 2026-12 만남 4회 = T02 + 텔레그램 3건). `quickjs` 구문 검사 오류 0.
