@@ -1072,6 +1072,39 @@ function adminRoleNames_(defs) {
 }
 function isAdmin_(staff) { return !!staff && isAdminRole_(staff.role); }
 
+/* ---------- 이름 자연 정렬 (v8s1) ----------
+ * 학년: 학교급(유치 → 초 → 중 → 고 → 기타) → 숫자 오름차순 → 접미사(A/B/C…) 순.
+ *   ['중1','중2','중3','고1','고2A','고3A','고2B','고3B'] → ['중1','중2','중3','고1','고2A','고2B','고3A','고3B']
+ * 부서·동아리: 숫자 자연 정렬 ('1부' < '2부' < … < '9부' < '10부' < '11부') */
+function naturalNameCompare_(a, b) {
+  var sa = String(a === null || a === undefined ? '' : a);
+  var sb = String(b === null || b === undefined ? '' : b);
+  return sa.localeCompare(sb, 'ko', { numeric: true, sensitivity: 'base' });
+}
+function gradeNameParts_(name) {
+  var s = String(name === null || name === undefined ? '' : name).trim();
+  var m = /^(유치원|유치|유아|초등|초|중등|중|고등|고)?\s*(\d+)?\s*(.*)$/.exec(s);
+  var prefix = m && m[1] ? m[1] : '';
+  var rest = m ? (m[3] || '') : s;
+  var numTxt = m && m[2] ? m[2] : '';
+  var rank = 4;
+  if (/^유/.test(prefix)) rank = 0;
+  else if (/^초/.test(prefix)) rank = 1;
+  else if (/^중/.test(prefix)) rank = 2;
+  else if (/^고/.test(prefix)) rank = 3;
+  return { rank: rank, num: numTxt ? Number(numTxt) : Infinity, rest: rest };
+}
+function compareGradeNames_(a, b) {
+  var pa = gradeNameParts_(a), pb = gradeNameParts_(b);
+  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
+  if (pa.num !== pb.num) return pa.num - pb.num;
+  var r = naturalNameCompare_(pa.rest, pb.rest);
+  if (r !== 0) return r;
+  return naturalNameCompare_(a, b);
+}
+function sortGradesNatural_(list) { return (Array.isArray(list) ? list.slice() : []).sort(compareGradeNames_); }
+function sortDeptsNatural_(list) { return (Array.isArray(list) ? list.slice() : []).sort(function (a, b) { return naturalNameCompare_(a, b); }); }
+
 function readConfig_() {
   var t = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
   var items = t.rows.slice().sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); });
@@ -1091,17 +1124,20 @@ function readConfig_() {
       if (explicit[g].indexOf(name) < 0) explicit[g].push(name);
     }
   });
+  /* 학년·부서는 시트의 sort 값과 별개로 항상 이름 자연 정렬 순서로 돌려준다 */
+  grades = sortGradesNatural_(grades);
   /* 학년별 부서: 학년별 행(grade_dept)이 있으면 그것을, 없으면 기존 전체 부서 목록을 기본 복사해 폴백 */
   var gradeDepartments = {};
   grades.forEach(function (g) {
-    gradeDepartments[g] = explicit[g] ? explicit[g].slice() : legacyDepartments.slice();
+    gradeDepartments[g] = sortDeptsNatural_(explicit[g] ? explicit[g].slice() : legacyDepartments.slice());
   });
   /* departments(전체 고유 부서명 합집합)는 grade_departments에서 파생 — 기존 필터·프로필 호환용 */
   var departments = [];
   grades.forEach(function (g) {
     gradeDepartments[g].forEach(function (d) { if (departments.indexOf(d) < 0) departments.push(d); });
   });
-  if (!grades.length) departments = legacyDepartments.slice();
+  departments = sortDeptsNatural_(departments);
+  if (!grades.length) departments = sortDeptsNatural_(legacyDepartments.slice());
   __ROLE_DEFS_CACHE = roleDefs;
   return { grades: grades, departments: departments, grade_departments: gradeDepartments, clubs: clubs, role_defs: roleDefs };
 }
@@ -2031,10 +2067,50 @@ function apiOrgConfig_(body) {
   var grade = String(body.grade || '').trim();   /* 부서 요청 시 대상 학년 — 있으면 그 학년에만 적용, 없으면 전체 공통(레거시) */
   if (name.length > 30 || newName.length > 30) fail_('bad_request', '이름은 30자 이하로 입력해 주세요.');
   var config = readConfig_();
+  if (op === 'sort') {
+    /* 이름순 정렬 — 학년·부서·동아리 목록을 자연 정렬 순서로 시트에 다시 기록 */
+    apiOrgConfigSort_(type, grade, config);
+    return buildData_(me, body.token);
+  }
   if (type === 'grade') apiOrgConfigGrade_(op, name, newName, config);
   else if (type === 'department') apiOrgConfigDepartment_(op, name, newName, grade, config);
   else apiOrgConfigClub_(op, name, newName, config);
   return buildData_(me, body.token);
+}
+
+/* 이름순 정렬(자연 정렬) 결과를 config_org 시트의 sort 열에 반영한다.
+ * 학년: grade 행의 sort 를 1..N 으로, 각 학년의 grade_dept 행은 부서 이름 자연 정렬 순서로 다시 기록.
+ * 부서: grade 가 있으면 그 학년만, 없으면 모든 학년의 grade_dept 행을 정렬. 동아리: club 행의 sort 를 1..N 으로. */
+function apiOrgConfigSort_(type, grade, config) {
+  var tc = readObjects_(SHEET_CONFIG, CONFIG_HEADERS);
+  if (type === 'grade') {
+    var grades = sortGradesNatural_(config.grades);
+    grades.forEach(function (g, i) {
+      tc.rows.forEach(function (r) {
+        if (String(r.type || '').trim().toLowerCase() === 'grade' && String(r.name || '').trim() === g) {
+          updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: 'grade', name: g, sort: i + 1, grade: '' });
+        }
+      });
+      writeGradeDeptRows_(g, sortDeptsNatural_(gradeDeptList_(config, g)));
+    });
+    return;
+  }
+  if (type === 'department') {
+    if (grade && config.grades.indexOf(grade) < 0) fail_('bad_request', '등록되지 않은 학년입니다: ' + grade);
+    var targets = grade ? [grade] : config.grades.slice();
+    targets.forEach(function (g) {
+      writeGradeDeptRows_(g, sortDeptsNatural_(gradeDeptList_(config, g)));
+    });
+    return;
+  }
+  var clubs = sortDeptsNatural_(config.clubs || []);
+  clubs.forEach(function (c, i) {
+    tc.rows.forEach(function (r) {
+      if (String(r.type || '').trim().toLowerCase() === 'club' && String(r.name || '').trim() === c) {
+        updateRowObject_(SHEET_CONFIG, CONFIG_HEADERS, r._row, { type: 'club', name: c, sort: i + 1, grade: '' });
+      }
+    });
+  });
 }
 
 /* 학년 추가·이름변경·삭제 — 새 학년에는 기존 학년의 부서 목록을 기본 복사해 붙인다 */
@@ -2087,6 +2163,8 @@ function apiOrgConfigGrade_(op, name, newName, config) {
   } else {
     fail_('bad_request', '지원하지 않는 op입니다: ' + op);
   }
+  /* 추가·이름변경 후에도 이름 자연 정렬 순서를 시트의 sort 열에 반영 */
+  apiOrgConfigSort_('grade', '', readConfig_());
 }
 
 /* 부서 추가·이름변경·삭제 — grade가 있으면 그 학년의 grade_departments[grade]만 바꾼다.
@@ -2136,6 +2214,8 @@ function apiOrgConfigDepartment_(op, name, newName, grade, config) {
   } else {
     fail_('bad_request', '지원하지 않는 op입니다: ' + op);
   }
+  /* 추가·이름변경 후에도 부서 이름 자연 정렬 순서를 시트에 반영 */
+  apiOrgConfigSort_('department', scoped ? grade : '', readConfig_());
 }
 
 /* 동아리 목록 추가·이름변경·삭제 — config_org의 type='club' 행을 관리한다.
@@ -2185,6 +2265,8 @@ function apiOrgConfigClub_(op, name, newName, config) {
   } else {
     fail_('bad_request', '지원하지 않는 op입니다: ' + op);
   }
+  /* 추가·이름변경 후에도 동아리 이름 자연 정렬 순서를 시트에 반영 */
+  apiOrgConfigSort_('club', '', readConfig_());
 }
 
 /* students.club · staff.club 값의 동아리 이름을 연쇄 변경 (헤더 없는 기존 시트는 열을 자동 추가) */

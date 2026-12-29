@@ -587,7 +587,9 @@ img{max-width:100%}
 
 .org-config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .config-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:12px}
+.config-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .config-head h2{font-size:16px;font-weight:800;display:flex;align-items:center;gap:7px}
+.config-head .config-sort-btn{flex:0 0 auto;padding:6px 10px;font-size:12px;border-radius:9px;gap:4px}
 .config-list{display:flex;flex-direction:column;gap:6px}
 .config-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;padding:9px 10px 9px 13px;min-height:52px}
 .config-row.editing{border-color:#93c5fd;background:#f5f9ff}

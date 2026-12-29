@@ -874,3 +874,21 @@ reviewed_by, reviewed_by_role, reviewed_status, reviewed_at
 - `tmp/org_hr_v8/verify_v8.py` 로컬 Playwright **220/220 PASS** — PC 1280 · 모바일 390에서 서무·부장·총무·과장·주교사·일반 교사 6개 직책으로 검증. 콘솔/페이지 에러 0, `QuotaExceededError` 0, 가로 오버플로 0, 막대 값 라벨 겹침 0, 누적 막대 라벨 잘림 0, 꺾은선 끝 라벨 겹침 0(v7 보정 회귀 없음), 연간 KPI `비교 없음` 회귀 없음.
 - `v7` 기능 회귀 스모크(홈·나의 페이지·출결·회비·캘린더 권한/필터·조직도·학생·성장·룸·문화부·승인·관리 5탭) 통과.
 - 화면 캡처: `downloads/org_hr_v8_compare_quarter_pc.png`, `org_hr_v8_compare_year_pc.png`, `org_hr_v8_compare_year_m.png`, `org_hr_v8_compare_week_pc.png`, `org_hr_v8_compare_month_m.png`, `org_hr_v8_grade_bars_zoom.png`, `org_hr_v8_teacher_report_m.png` 외 확대·기간별 캡처.
+
+---
+
+## 21. 2026-12-29 v8s1 — 학년·부서 이름 자연 정렬 + `이름순 정렬` 버튼 (`?v=20261229v8s1`, `DEMO_SEED_VERSION = 8` 유지)
+
+### ① 학년·부서 이름 자연 정렬
+- **학년**: 학교급(유치 → 초 → 중 → 고 → 기타) → 숫자 오름차순 → 접미사(A/B/C…) 순으로 비교한다(`compareGradeNames`). 그래서 `['중1','중2','중3','고1','고2A','고3A','고2B','고3B']`가 **`중1 · 중2 · 중3 · 고1 · 고2A · 고2B · 고3A · 고3B`**로 정렬된다(단순 가나다순이면 `고1`이 `중1` 앞으로 가는 문제가 있어 학교급을 먼저 본다).
+- **부서·동아리**: `localeCompare('ko', { numeric: true, sensitivity: 'base' })` 숫자 자연 정렬(`compareDeptNames`) — `1부, 2부, …, 9부, 10부, 11부` (`1부, 10부, 2부`가 되지 않는다).
+- **읽을 때·저장할 때 모두 적용**: `normalizeOrgObject`(조직 객체 정규화)가 학년·학년별 부서를 항상 자연 정렬 순서로 돌려주므로 `관리 → 학년`, 조직도(필터 칩 + 도형 학년 브랜치), 학생 관리·출결·회비·성장 현황·캘린더 학년 필터, 보고서 학년 드롭다운과 `전체 학년 비교`(요약표·회비 표·누적 막대 등)가 모두 같은 순서로 보인다. 사용자가 이미 넣어 둔 `고2A/고3A/고2B/고3B` 저장 데이터는 **새로고침만 해도** 자연 정렬 순서로 표시·저장된다(`DEMO_SEED_VERSION = 8`과 `pack: 'v8d'` 형식은 그대로 — 데이터 초기화 없음).
+- 학년·부서를 **추가하거나 이름을 바꾸면** 저장 로직(`DemoStore.orgConfig` · `Code.gs apiOrgConfig_`)이 곧바로 자연 정렬 순서를 적용한다(예: `고2`→`고2A`, `고3`→`고3A` 뒤 `고2B`, `고3B`를 추가하면 `고2A · 고2B · 고3A · 고3B`). 학생 0명인 새 학년(`고2B`·`고3B`)도 모든 화면·보고서에서 NaN·에러 없이 처리된다(전체 학년 비교는 학생이 있는 학년만 집계).
+
+### ② `이름순 정렬` 버튼
+- `관리 → 학년`(학년 목록), `학년별 부서 관리`(선택한 학년의 부서 목록), `동아리 관리`(동아리 목록) 헤더 오른쪽에 **`이름순 정렬`** 버튼(`data-action="org-sort"`, 인라인 SVG `sort` 아이콘)을 두었다. 누르면 해당 목록을 위 자연 정렬 규칙대로 정렬해 저장하고 토스트로 알려 준다(`Api.orgConfig(token, 'sort', type, '', '', grade)` → 데모 `DemoStore.orgConfig` / 시트 `apiOrgConfigSort_`).
+- `Code.gs`는 `readConfig_`가 학년·부서를 자연 정렬로 돌려주고, `orgConfig`의 `op='sort'`(및 학년·부서·동아리 추가/이름변경 뒤)에 `config_org` 시트 `sort` 열과 `grade_dept` 행을 자연 정렬 순서로 다시 기록한다. 시트 스키마 변경 없음.
+
+### 검증 (2026-12-29)
+- `tmp/org_hr_v8s1/verify_v8s1.py` 로컬 Playwright **52/52 PASS** — 모바일 390에서 사용자 재현(`고2`→`고2A`, `고3`→`고3A` 이름 변경 → `고2B`, `고3B` 추가 → 새로고침) 뒤 `localStorage` 유지(`pack v8d` · `seedVersion 8` · 학생 600명 · 고2A/고3A 100명 · 고2B/고3B 0명), 모든 화면 순서 일치, 전체 학년 비교 4개 기간 NaN 0, `이름순 정렬` 버튼(학년·부서·동아리), `11부` 자연 정렬, 콘솔 에러 0 · 가로 오버플로 0. 기존 `tmp/org_hr_v8/verify_v8.py` **220/220 PASS** 회귀 없음.
+- 화면 캡처: `downloads/org_hr_v8s1_admin_grades_m.png` (모바일 `관리 → 학년`), `downloads/org_hr_v8s1_org_m.png` (모바일 조직도 칩·도형 정렬).

@@ -4948,7 +4948,8 @@ const ICONS = {
   listCheck: '<line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/>',
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
-  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -5277,22 +5278,70 @@ const state = {
 /* =========================================================
    3-1. 학년별 부서(grade_departments) 공용 헬퍼
    ========================================================= */
+/* ---------- 이름 자연 정렬 (v8s1) ----------
+ * 학년: 학교급(유치 → 초 → 중 → 고 → 기타) → 숫자 오름차순 → 접미사(A/B/C…) 순.
+ *   ['중1','중2','중3','고1','고2A','고3A','고2B','고3B'] → ['중1','중2','중3','고1','고2A','고2B','고3A','고3B']
+ * 부서·동아리: 숫자 자연 정렬 ('1부' < '2부' < … < '9부' < '10부' < '11부') */
+function naturalNameCompare(a, b) {
+  const sa = String(a === null || a === undefined ? '' : a);
+  const sb = String(b === null || b === undefined ? '' : b);
+  return sa.localeCompare(sb, 'ko', { numeric: true, sensitivity: 'base' });
+}
+function gradeNameParts(name) {
+  const s = String(name === null || name === undefined ? '' : name).trim();
+  const m = /^(유치원|유치|유아|초등|초|중등|중|고등|고)?\s*(\d+)?\s*(.*)$/.exec(s) || ['', '', '', s];
+  const prefix = m[1] || '';
+  let rank = 4;
+  if (/^유/.test(prefix)) rank = 0;
+  else if (/^초/.test(prefix)) rank = 1;
+  else if (/^중/.test(prefix)) rank = 2;
+  else if (/^고/.test(prefix)) rank = 3;
+  const num = m[2] !== undefined && m[2] !== '' ? Number(m[2]) : Number.POSITIVE_INFINITY;
+  return { rank: rank, num: num, rest: m[3] || '' };
+}
+function compareGradeNames(a, b) {
+  const pa = gradeNameParts(a), pb = gradeNameParts(b);
+  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
+  if (pa.num !== pb.num) return pa.num - pb.num;
+  const r = naturalNameCompare(pa.rest, pb.rest);
+  if (r !== 0) return r;
+  return naturalNameCompare(a, b);
+}
+function compareDeptNames(a, b) { return naturalNameCompare(a, b); }
+function sortGradesNatural(list) { return (Array.isArray(list) ? list.slice() : []).sort(compareGradeNames); }
+function sortDeptsNatural(list) { return (Array.isArray(list) ? list.slice() : []).sort(compareDeptNames); }
+/* 저장 데이터(d)의 학년·학년별 부서(·옵션으로 동아리)를 이름 자연 정렬 순서로 맞춘다 */
+function applyOrgNaturalOrder(d, opts) {
+  if (!d) return;
+  const o = opts || {};
+  if (Array.isArray(d.grades)) d.grades = sortGradesNatural(d.grades);
+  const gd = d.grade_departments && typeof d.grade_departments === 'object' ? d.grade_departments : null;
+  if (gd) {
+    const next = {};
+    (d.grades || []).forEach(g => { if (Array.isArray(gd[g])) next[g] = sortDeptsNatural(gd[g]); });
+    Object.keys(gd).forEach(k => { if (!(k in next)) next[k] = gd[k]; });
+    d.grade_departments = next;
+  }
+  if (Array.isArray(d.departments)) d.departments = sortDeptsNatural(d.departments);
+  if (o.clubs && Array.isArray(d.clubs)) d.clubs = sortDeptsNatural(d.clubs);
+}
 /* org 객체를 { grades, departments, grade_departments } 형태로 정규화.
- * grade_departments가 없는 학년은 기존 departments 목록을 기본 복사해 폴백한다. */
+ * grade_departments가 없는 학년은 기존 departments 목록을 기본 복사해 폴백한다.
+ * 학년과 학년별 부서 목록은 항상 이름 자연 정렬 순서로 돌려준다. */
 function normalizeOrgObject(org) {
   const o = org && typeof org === 'object' ? org : {};
-  const grades = Array.isArray(o.grades) ? o.grades.slice() : [];
-  const legacy = Array.isArray(o.departments) ? o.departments.slice() : [];
+  const grades = sortGradesNatural(Array.isArray(o.grades) ? o.grades : []);
+  const legacy = sortDeptsNatural(Array.isArray(o.departments) ? o.departments : []);
   const src = o.grade_departments && typeof o.grade_departments === 'object' ? o.grade_departments : {};
   const gd = {};
   const union = [];
   grades.forEach(g => {
-    const list = Array.isArray(src[g]) ? src[g].slice() : legacy.slice();
+    const list = sortDeptsNatural(Array.isArray(src[g]) ? src[g] : legacy);
     gd[g] = list;
     list.forEach(d => { if (!union.includes(d)) union.push(d); });
   });
   legacy.forEach(d => { if (!union.includes(d)) union.push(d); });
-  return { grades: grades, departments: grades.length ? union : legacy, grade_departments: gd, clubs: Array.isArray(o.clubs) ? o.clubs.slice() : [], role_defs: normalizeRoleDefs(o.role_defs) };
+  return { grades: grades, departments: grades.length ? sortDeptsNatural(union) : legacy, grade_departments: gd, clubs: Array.isArray(o.clubs) ? o.clubs.slice() : [], role_defs: normalizeRoleDefs(o.role_defs) };
 }
 function normalizeOrg(org) { return normalizeOrgObject(org); }
 function gradeDepts(grade) {
@@ -7209,7 +7258,10 @@ const DemoStore = {
       if (s.can_manage_culture === undefined) s.can_manage_culture = isAdminRole(s.role, d.role_defs);
     });
     /* 학년별 부서 마이그레이션 — grade_departments가 없으면 기존 departments를 학년마다 복사해 채운다 */
+    const orderSig = x => JSON.stringify([x.grades || [], Object.keys(x.grade_departments || {}).sort().map(k => [k, x.grade_departments[k] || []])]);
+    const orderBefore = orderSig(d);
     const norm = normalizeOrgObject(d);
+    d.grades = norm.grades;
     d.departments = norm.departments;
     d.grade_departments = norm.grade_departments;
     if (!Array.isArray(d.clubs)) d.clubs = deepClone(DEMO_SEED.clubs || []);
@@ -7217,8 +7269,11 @@ const DemoStore = {
     (d.staff || []).forEach(s => { if (s.club === undefined) s.club = ''; });
     (d.students || []).forEach(s => { s.duties = normalizeDutyList(s.duties || []); s.duty_history = normalizeDutyHistory(s.duty_history || []); });
     (d.archives || []).forEach(a => { if (!Array.isArray(a.duties)) a.duties = []; });
+    const orderChanged = orderSig(d) !== orderBefore;
     this._data = d;
     if (state && state.org) state.org.role_defs = d.role_defs;
+    /* 이름 자연 정렬(v8s1)로 순서가 바뀌었으면 그 순서를 그대로 저장해 둔다 (시드 버전은 8 유지 — 사용자 데이터 보존) */
+    if (orderChanged) this.save();
     return d;
   },
   save() {
@@ -7460,7 +7515,9 @@ const DemoStore = {
     if (type === 'club') {
       const label = '동아리';
       if (!Array.isArray(d.clubs)) d.clubs = [];
-      if (op === 'add') {
+      if (op === 'sort') {
+        /* 이름순 정렬만 — 아래 공통 저장에서 자연 정렬을 적용한다 */
+      } else if (op === 'add') {
         if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
         if (d.clubs.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
         d.clubs.push(nm);
@@ -7481,12 +7538,15 @@ const DemoStore = {
       } else {
         fail('bad_request', '지원하지 않는 요청입니다.');
       }
+      applyOrgNaturalOrder(d, { clubs: true });
       this.save();
       return this._payload(me, token);
     }
     if (type === 'grade') {
       const label = '학년';
-      if (op === 'add') {
+      if (op === 'sort') {
+        /* 이름순 정렬만 — 아래 공통 저장에서 자연 정렬을 적용한다 */
+      } else if (op === 'add') {
         if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
         if (d.grades.includes(nm)) fail('duplicate', `'${nm}' ${label}은(는) 이미 있습니다.`);
         const base = d.grades.length ? (Array.isArray(gd[d.grades[0]]) ? gd[d.grades[0]] : d.departments).slice() : d.departments.slice();
@@ -7524,7 +7584,9 @@ const DemoStore = {
       const listOf = g => (Array.isArray(gd[g]) ? gd[g] : d.departments.slice());
       const prefix = scoped ? `'${gr}'에 ` : '';
       const present = targetGrades.filter(g => listOf(g).includes(nm));
-      if (op === 'add') {
+      if (op === 'sort') {
+        /* 이름순 정렬만 — 아래 공통 저장에서 자연 정렬을 적용한다 */
+      } else if (op === 'add') {
         if (!nm) fail('bad_request', label + ' 이름을 입력해 주세요.');
         targetGrades.forEach(g => { if (listOf(g).includes(nm)) fail('duplicate', `${prefix}'${nm}' ${label}은(는) 이미 있습니다.`); });
         targetGrades.forEach(g => { gd[g] = listOf(g).slice(); gd[g].push(nm); });
@@ -7563,7 +7625,9 @@ const DemoStore = {
         fail('bad_request', '지원하지 않는 요청입니다.');
       }
     }
+    applyOrgNaturalOrder(d, { clubs: type === 'club' });
     const norm = normalizeOrgObject(d);
+    d.grades = norm.grades;
     d.departments = norm.departments;
     d.grade_departments = norm.grade_departments;
     this.save();
@@ -10553,10 +10617,10 @@ function configUsage(type, name, grade) {
 function renderConfigPanel(type, label, list, opts) {
   const o = opts || {};
   const grade = o.grade || '';
+  const gradeAttr = grade ? ` data-grade="${escAttr(grade)}"` : '';
   const editing = state.orgEditing && state.orgEditing.type === type && (state.orgEditing.grade || '') === grade ? state.orgEditing : null;
   const rows = list.map(name => {
     const use = configUsage(type, name, type === 'department' ? grade : '');
-    const gradeAttr = grade ? ` data-grade="${escAttr(grade)}"` : '';
     if (editing && editing.name === name) {
       return `
       <li class="config-row editing" data-testid="config-row-${type}-${escAttr(name)}">
@@ -10581,7 +10645,10 @@ function renderConfigPanel(type, label, list, opts) {
   }).join('');
   return `
   <section class="config-panel" data-testid="config-panel-${type}">
-    <header class="config-head"><h2>${esc(label)} <span class="count-badge">${list.length}</span></h2></header>
+    <header class="config-head">
+      <h2>${esc(label)} <span class="count-badge">${list.length}</span></h2>
+      <button type="button" class="btn btn-outline btn-sm config-sort-btn" data-action="org-sort" data-type="${type}"${gradeAttr} data-testid="org-sort-${type}" aria-label="${esc(label)} 이름순 정렬" title="${esc(label)}을(를) 이름순으로 정렬합니다">${icon('sort', 14)} 이름순 정렬</button>
+    </header>
     <ul class="config-list">${rows || `<li class="config-empty">등록된 ${esc(label)}가 없습니다.</li>`}</ul>
     <form class="config-add" data-form="org-add" data-type="${type}"${grade ? ` data-grade="${escAttr(grade)}"` : ''} novalidate>
       <input class="text-input" name="name" placeholder="새 ${esc(label)} 이름" maxlength="30" aria-label="새 ${esc(label)} 이름" data-testid="org-add-input-${type}" autocomplete="off">
@@ -11453,6 +11520,21 @@ function handleOrgDelete(type, name, grade) {
       handleApiError(err, `${label}을(를) 삭제하지 못했습니다.`);
     }
   }, '삭제');
+}
+
+/* 이름순 정렬 — 학년은 학교급→숫자→접미사, 부서·동아리는 숫자 자연 정렬 (예: 1부, 2부, …, 9부, 10부) */
+async function handleOrgSort(type, grade) {
+  const label = type === 'grade' ? '학년' : type === 'club' ? '동아리' : '부서';
+  const gr = type === 'department' ? (grade || '') : '';
+  try {
+    const data = await Api.orgConfig(state.token, 'sort', type, '', '', gr);
+    applyDataPayload(data);
+    state.orgEditing = null;
+    toast(gr ? `'${gr}' 부서를 이름순으로 정렬했습니다.` : `${label}을(를) 이름순으로 정렬했습니다.`, 'success');
+    render();
+  } catch (err) {
+    handleApiError(err, `${label}을(를) 정렬하지 못했습니다.`);
+  }
 }
 
 /* ---------- 직책 관리 (서무 전용) ---------- */
@@ -16300,6 +16382,7 @@ document.addEventListener('click', (e) => {
       case 'org-rename-cancel': state.orgEditing = null; render(); break;
       case 'org-rename-save': handleOrgRename(el.dataset.type, el.dataset.old, el.dataset.grade || ''); break;
       case 'org-delete': handleOrgDelete(el.dataset.type, el.dataset.name, el.dataset.grade || ''); break;
+      case 'org-sort': handleOrgSort(el.dataset.type, el.dataset.grade || ''); break;
       case 'role-rename-start': state.orgEditing = { type: 'role', name: el.dataset.name, grade: '' }; render(); { const inp = document.getElementById('org-rename-input'); if (inp) { try { inp.focus(); inp.select(); } catch (err) {} } } break;
       case 'role-rename-save': handleRoleRename(el.dataset.old); break;
       case 'role-delete': handleRoleDelete(el.dataset.name); break;
@@ -16830,6 +16913,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else boot();
 
 /* 디버깅/검증용 (읽기 전용 노출) */
-window.__orgHr = { state, DemoStore, Api };
+window.__orgHr = { state, DemoStore, Api, compareGradeNames, compareDeptNames, sortGradesNatural, sortDeptsNatural };
 
 })();
