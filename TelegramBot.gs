@@ -4,9 +4,11 @@
  * =========================================================
  *  · Code.gs 와 같은 Apps Script 프로젝트에 함께 붙여넣어 사용합니다.
  *    (Code.gs 는 그대로 두고, 새 파일 TelegramBot.gs 를 추가합니다.)
- *  · 단체방에서 `/말씀데이트`·`/wd` 로 시작하는 메시지만 골라
+ *  · 단체방에서 `/말씀데이트`·`/wd` 로 시작하는 메시지, 또는 명령어 없이
+ *    `🪴말씀데이트🪴` 헤더로 시작하는 긴 양식(8개 항목 전체)을 골라
  *    students / staff 시트와 대조한 뒤 teacher_calendar 시트에
- *    `type=말씀데이트 · status=완료` 일정으로 기록합니다.
+ *    `type=말씀데이트 · status=완료` 일정 + word_date_report(JSON) 로 기록합니다.
+ *  · `🔸소속: 중1-1` · `고2B-3부` 같은 줄임 표기도 학년/부서로 자동 분리합니다.
  *  · 토큰은 코드에 쓰지 않습니다. [프로젝트 설정 → 스크립트 속성]에만 저장하세요.
  *
  *  스크립트 속성 (Script Properties)
@@ -53,6 +55,79 @@ var TG_MAX_ACTIVITY = 1000;   /* Code.gs activity 최대 길이 */
 var TG_MAX_MEMO = 300;        /* Code.gs memo 최대 길이 */
 var TG_MSG_LIMIT = 4000;      /* 텔레그램 메시지 최대 길이(4096) 안전값 */
 var TG_KST_OFFSET_SEC = 9 * 3600;
+
+/* 긴 양식(🪴말씀데이트🪴) 헤더 줄 — 허용 수정어 */
+var TG_WD_HEADER_RE_ = /^말씀\s*데이트(?:\s*(보고서|기록서|기록지|기록|리포트|작성|양식))?$/;
+/* app.js STAGE_DEFS 와 같은 0~8단계 정의 — 긴 양식 '현단계' 항목을 체크리스트 id(0-1 …)와 매칭한다 */
+var TG_STAGE_DEFS_ = [
+  { stage: 0, title: '교사에게 마음열기', items: [
+    { id: '0-1', text: '교사와 연락이 된다.' },
+    { id: '0-2', text: '자신의 이야기(개인적,신앙적)를 편하게 이야기 한다.' },
+    { id: '0-3', text: '교사의 말씀데이트 제안에 응해준다.' },
+  ] },
+  { stage: 1, title: '하나님의 존재성', items: [
+    { id: '1-1', text: '보이지 않는 영혼이 있을 수 있겠다고 생각한다.' },
+    { id: '1-2', text: '창조주로서 하나님이 계실 가능성에 대해 이야기한다.(거부감 없이 들음)' },
+    { id: '1-3', text: '창조주 하나님과 피조물인 사람의 관계(연관성)를 인지하고 차이점을 이해한다.' },
+    { id: '1-4', text: '월 1회 이상 교사와의 만남 또는 말씀데이트 약속을 지키고 있다.' },
+  ] },
+  { stage: 2, title: '성경이 사실임을 인정', items: [
+    { id: '2-1', text: '성경이 신의 글이며, 사실일 가능성이 높다고 말한다.' },
+    { id: '2-2', text: '참 종교와 경서를 알아야 하는 이유를 수긍한다.' },
+    { id: '2-3', text: '월 1회 이상 말씀데이트 또는 회관방문 중이다.' },
+  ] },
+  { stage: 3, title: '말씀의 중요성', items: [
+    { id: '3-1', text: '말씀이 곧 하나님임을 이해한다.' },
+    { id: '3-2', text: '말씀이 학교공부만큼 혹은 그 이상 시간을 들일 가치가 있다고 생각한다.' },
+    { id: '3-3', text: '성경 말씀을 알지 못하면 하나님의 자녀가 될 수 없음을 깨닫는다.' },
+    { id: '3-4', text: '하나님의 조직에도 마음을 두어, 회관친구를 사귀고자 한다.' },
+    { id: '3-5', text: '월 1회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '3-6', text: '고정 말씀데이트 시간이 잡혔다.' },
+  ] },
+  { stage: 4, title: '예언과 성취에 대한 믿음', items: [
+    { id: '4-1', text: '성경은 하나님의 약속으로 하나님은 약속하시고 반드시 이루시는 분임을 믿는다.' },
+    { id: '4-2', text: '예수님이 구약의 예언대로 오신 구원자임을 깨닫는다.' },
+    { id: '4-3', text: '6000년 역사를 통해 오늘날이 재창조 계시 시대임을 인정한다. (계시록 성취 때라고 인지한다)' },
+    { id: '4-4', text: '성경이 나와 관련되어 있음을 인지한다.' },
+    { id: '4-5', text: '월 2회 이상 회관방문 혹은 본예배 출석중이다.' },
+    { id: '4-6', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 5, title: '선악 분별 (미혹 승리 믿음)', items: [
+    { id: '5-1', text: '창조주 하나님과 사단의 관계를 이해하고 두 가지 신이 있음을 이해한다' },
+    { id: '5-2', text: '두 가지 신이 들어 역사하는 두 가지 사람(목자)가 있음을 깨닫는다. (영은 육을 들어 역사함을 깨닫는다)' },
+    { id: '5-3', text: '두 가지 신의 역사를 분별하는 방법을 알고(선악 구분의 기준은 말씀과 행함), 나는 어디에 속했는지 돌아본다.' },
+    { id: '5-4', text: '오늘날 신천지가 핍박 받는 이유를 이해한다.' },
+    { id: '5-5', text: '영의 역사를 인지하고 하나님께서 나를 늘 지켜보고 계신다고 생각한다' },
+    { id: '5-6', text: '매주 회관방문 혹은 본예배 출석중이다.' },
+    { id: '5-7', text: '말씀데이트 시간을 잘 지킨다.' },
+  ] },
+  { stage: 6, title: '신앙의 자기발전과 환경극복', items: [
+    { id: '6-1', text: '네 가지 밭의 특징과 속뜻을 깨닫고, 나는 현재 어떤 밭이며 어떤 밭으로 변화되어야 하는지 돌아보고 목표를 세운다.' },
+    { id: '6-2', text: '말씀을 들을 때 사단의 방해를 이겨야 함을 깨닫고 자신의 환경을 스스로 만들어 인내로 결실하도록 다짐한다.' },
+    { id: '6-3', text: '신앙의 습관을 만들어가고 있다. (성경 묵상, 기도 등)' },
+    { id: '6-4', text: '타인(교사, 가족, 친구)에 의한 신앙이 아닌 독립적(자발적)인 신앙이 중요함을 인지하고 있다.' },
+    { id: '6-5', text: '월 1회 이상 부서행사 또는 단합에 참여하고 있다.' },
+    { id: '6-6', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '6-7', text: '주일 예배 지각이 월 2회 미만이다.' },
+    { id: '6-8', text: '동아리에 관심이 있거나 체험중이다.' },
+  ] },
+  { stage: 7, title: '감사와 은혜, 순종과 믿음', items: [
+    { id: '7-1', text: '하나님의 씨로 나서 추수되어 12지파에 소속됨에 감사한다.' },
+    { id: '7-2', text: '작은 사명에도 순종한다. (조장, 봉사 및 청소 등)' },
+    { id: '7-3', text: '분반, 부서 행사, 바이블온에 감사함으로 참여한다.' },
+    { id: '7-4', text: '하나님께 내가 소중한 존재임에 감사하며, 신앙의 지체(가족, 친구)를 소중하게 대하고 도와줘야 함을 알고 실천한다.' },
+    { id: '7-5', text: '월 2회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '7-6', text: '학생회에 마음을 두고 동아리 가입하여 문화 발전에 힘쓰고 있다.' },
+  ] },
+  { stage: 8, title: '약속의 목자와 성전에 대한 믿음', items: [
+    { id: '8-1', text: '신천지가 급성장하는 이유는 하나님(말씀)이 함께하시기 때문임을 깨닫는다.' },
+    { id: '8-2', text: '재림 때 약속의 목자를 찾고 믿는 것의 중요성을 깨닫고, 오늘날 약속의 목자는 이긴자 총회장님임을 인정한다.' },
+    { id: '8-3', text: '약속한 성전을 깨닫고, 나 자신도 하나님께서 거하실 수 있는 성전이 되기 위해 노력한다. (자발적 사명자 지원)' },
+    { id: '8-4', text: '신천지 12지파는 성경대로 이루어진 하나님의 나라임을 인정한다.' },
+    { id: '8-5', text: '월 1회 고정 말씀데이트 시간을 잘 지킨다.' },
+    { id: '8-6', text: '사명에 지원하여 감당하기 위해 노력한다.(혹은 사명자가 되기 위해 노력한다.)' },
+  ] },
+];
 
 /* =========================================================
  *  1. 스크립트 속성 · 공통 헬퍼
@@ -430,7 +505,7 @@ function removeTelegramTrigger() {
  */
 function registerBotCommands() {
   var cmds = [
-    { command: 'wd', description: '말씀데이트 기록하기 (예: /wd 중1 1부 홍길동 | 나눈 내용)' },
+    { command: 'wd', description: '말씀데이트 기록하기 (🪴말씀데이트🪴 양식 붙여넣기 · /wd 중1-1 홍길동 | 내용)' },
     { command: 'form', description: '말씀데이트 기록 양식 보기' },
     { command: 'ping', description: '연결 확인 · 이 방 ID 보기' },
     { command: 'help', description: '도움말' },
@@ -554,7 +629,7 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
   /* 봇 메시지에 답장한 일반 대화("고마워·확인했어" 등)는 조용히 무시 — 학년·부서·|·'학생:' 같은 단서가 있을 때만 기록으로 본다 */
   if (fromBotReply && det.kind === 'worddate') {
     var rf = tgParseWordDateFields_(det.body, []);
-    if (!rf.grade && !rf.department && det.body.indexOf('|') < 0 && !/(?:^|\n)\s*(?:[^\n:：]{0,4})?학생\s*[:：]/.test(det.body)) return { kind: 'ignored' };
+    if (!rf.grade && !rf.department && !det.header && det.body.indexOf('|') < 0 && !/(?:^|\n)\s*(?:[^\n:：]{0,4})?학생\s*[:：]/.test(det.body)) return { kind: 'ignored' };
   }
 
   var replyTo = msg.message_id;
@@ -562,6 +637,8 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
   if (det.kind === 'form') { tgSendMessage_(chatId, tgFormText_(), replyTo); return { kind: 'form' }; }
   if (det.kind === 'help') { tgSendMessage_(chatId, tgHelpText_(), replyTo); return { kind: 'help' }; }
   if (det.kind !== 'worddate') return { kind: 'ignored' };
+  /* 🪴말씀데이트🪴 헤더만 덩그러니 보냈으면 양식을 답장해 준다 */
+  if (det.headerOnly) { tgSendMessage_(chatId, tgFormText_(), replyTo); return { kind: 'form' }; }
 
   var env = getEnv();
   var sender = tgSenderInfo_(msg.from);
@@ -613,7 +690,22 @@ function tgDetectCommand_(text, botUsername) {
 
   /* 2) /명령어[@봇] [본문] */
   var m = /^\/([^\s@]+)(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/.exec(raw);
-  if (!m) return res;
+  if (!m) {
+    /* 3) 명령어 없이 🪴말씀데이트🪴 헤더 줄로 시작하는 긴 양식 ('말씀데이트 양식' 은 양식 보내기) */
+    var firstLine = '';
+    var rawLines = raw.split('\n');
+    for (var li = 0; li < rawLines.length; li++) { if (String(rawLines[li]).trim()) { firstLine = String(rawLines[li]).trim(); break; } }
+    var hdr = firstLine ? tgWordDateHeaderMatch_(firstLine) : null;
+    if (hdr === '양식') { res.kind = 'form'; res.command = '양식'; return res; }
+    if (hdr !== null) {
+      res.kind = 'worddate';
+      res.body = raw;
+      res.header = true;
+      res.headerOnly = tgWordDateHeaderOnly_(raw);
+      return res;
+    }
+    return res;
+  }
   if (m[2] && String(m[2]).toLowerCase() !== bu) return res;   /* 다른 봇을 향한 명령은 무시 */
   if (m[2]) res.mentioned = true;
   var cmd = String(m[1] || '').toLowerCase();
@@ -624,6 +716,476 @@ function tgDetectCommand_(text, botUsername) {
   else if (TG_CMD_HELP_.indexOf(cmd) >= 0) res.kind = 'help';
   else if (TG_CMD_WORDDATE_.indexOf(cmd) >= 0) res.kind = 'worddate';
   return res;
+}
+
+/* =========================================================
+ *  5-1. 긴 양식(🪴말씀데이트🪴) · 🔸소속 줄임 표기 파서
+ * ========================================================= */
+
+/* 장식 이모지·기호를 벗겨 헤더 문구만 남긴다 (헤더 줄 인식용) */
+function tgStripDecorLine_(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/[\uFE0E\uFE0F]/g, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}]/gu, ' ')
+    .replace(/[\[\]\(\)\{\}<>〈〉《》「」『』【】"'`~^*_|•·\-–—+=#:：]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/* 헤더 줄이면 수정어('' = 단독, '보고서' … '양식')를 돌려주고, 아니면 null */
+function tgWordDateHeaderMatch_(line) {
+  var core = tgStripDecorLine_(line);
+  if (!core) return null;
+  var m = TG_WD_HEADER_RE_.exec(core);
+  if (!m) return null;
+  return m[1] ? String(m[1]) : '';
+}
+
+/* 메시지 전체가 헤더 한 줄뿐인지 */
+function tgWordDateHeaderOnly_(raw) {
+  var lines = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').split('\n');
+  var seen = false;
+  for (var i = 0; i < lines.length; i++) {
+    var t = String(lines[i]).trim();
+    if (!t) continue;
+    if (!seen) { seen = true; continue; }
+    return false;
+  }
+  return seen;
+}
+
+/* '2026.12.29(1회차)' · '2026-12-29 1회' → { datePart:'2026.12.29', round:1 } */
+function tgExtractRound_(raw) {
+  var s = String(raw === null || raw === undefined ? '' : raw).trim();
+  var m = /[\(\（]?\s*(\d{1,3})\s*회\s*차?\s*[\)\）]?\s*$/.exec(s);
+  if (m) return { datePart: s.slice(0, m.index).trim(), round: Number(m[1]) || 0 };
+  return { datePart: s, round: 0 };
+}
+
+/**
+ * 🔸소속 줄임 표기 → { grade, department }
+ *  중1-1 · 중1-1부 · 중1/1 · 중1 1부 · 중1-1반 · 중1 1반 · 중1 1 · 중1/1부 → 중1 / 1부
+ *  고2B-3 · 고2b-3부 · 고2B 3부 · 고3A-10 · 고3a-10부 → 고2B / 3부 · 고3A / 10부
+ *  grades 목록이 있으면 대소문자·표기를 목록 원문에 맞춘다.
+ */
+function tgSplitAffiliation_(raw, grades) {
+  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\u00A0/g, ' ').replace(/／/g, '/').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  var grade = '', rest = '';
+  var m = /^((?:유|초|중|고)\s*\d+\s?[A-Za-z]?|\d+\s*학년)/.exec(s);
+  if (m) {
+    grade = m[1].replace(/\s+/g, '');
+    rest = s.slice(m[0].length).trim();
+  } else {
+    var list = (grades || []).map(String).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i].replace(/\s+/g, '');
+      if (g && s.toUpperCase().indexOf(g.toUpperCase()) === 0) { grade = list[i]; rest = s.slice(g.length).trim(); break; }
+    }
+  }
+  if (!grade) {
+    var dm = /^(\d{1,2})\s*(?:부|반)?$/.exec(s);
+    if (dm) return { grade: '', department: Number(dm[1]) + '부' };
+    return null;
+  }
+  var gFinal = grade;
+  var gu = grade.replace(/\s+/g, '').toUpperCase();
+  var gl = grades || [];
+  for (var j = 0; j < gl.length; j++) {
+    if (String(gl[j]).replace(/\s+/g, '').toUpperCase() === gu) { gFinal = String(gl[j]); break; }
+  }
+  rest = rest.replace(/^[\-\/·,.:_]+/, '').trim();
+  var dept = '';
+  if (rest) {
+    var r = rest.replace(/\s+/g, '');
+    var dm2 = /^(\d{1,2})(?:부|반)?$/.exec(r);
+    if (dm2) dept = Number(dm2[1]) + '부';
+    else if (/^\d{1,2}부$/.test(r)) dept = r;
+    else if (/(부|반)$/.test(r) && r.length <= 12) dept = r.replace(/반$/, '부');
+  }
+  return { grade: gFinal, department: dept };
+}
+
+/* '1' · '1반' · '1부' → '1부' (그 밖의 부서 이름은 그대로) */
+function tgNormalizeDepartment_(raw) {
+  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\s+/g, '').trim();
+  if (!s) return '';
+  var m = /^(\d{1,2})(?:부|반)?$/.exec(s);
+  if (m) return Number(m[1]) + '부';
+  return s;
+}
+
+/* 이해도 → '상' | '중' | '하' (app.js WORD_DATE_UNDERSTANDING) */
+function tgNormalizeUnderstanding_(raw) {
+  var s = String(raw === null || raw === undefined ? '' : raw).replace(/[\uFE0F\s]/g, '').replace(/^[:：]+/, '').trim();
+  if (!s) return '';
+  if (/^상/.test(s)) return '상';
+  if (/^중/.test(s)) return '중';
+  if (/^하/.test(s)) return '하';
+  if (/(높음|높다|좋음|우수)/.test(s)) return '상';
+  if (/(보통|중간)/.test(s)) return '중';
+  if (/(낮음|낮다|부족|어려움)/.test(s)) return '하';
+  return '';
+}
+
+function tgStripBullet_(raw) {
+  return String(raw === null || raw === undefined ? '' : raw)
+    .replace(/^\s*(?:[-–—•·▪◦*●○◆◇▶▷]|🔸|🔹)\s*/, '').trim();
+}
+function tgStripNumberPrefix_(raw) {
+  return String(raw === null || raw === undefined ? '' : raw).replace(/^\s*\d{1,2}\s*[.)．]\s*/, '').trim();
+}
+
+/* ⭕️/⭕/O/✔/✅ → true · ❌/✖/X → false · 표시가 없으면 null */
+function tgParseMark_(raw) {
+  var s = String(raw === null || raw === undefined ? '' : raw).replace(/[\s\uFE0F]/g, '');
+  if (!s) return null;
+  if (/[❌✖✗✘×❎]/.test(s)) return false;
+  if (/[⭕○◯✔✅✓☑]/.test(s)) return true;
+  if (s === 'O' || s === 'o') return true;
+  if (s === 'X' || s === 'x') return false;
+  return null;
+}
+
+/* 줄 끝의 (⭕️) · (❌) · 맨 끝 ⭕ 같은 달성 표시를 떼어낸다 */
+function tgSplitTrailingMark_(raw) {
+  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\uFE0F/g, '').trim();
+  var m = /[\s]*[\(\（]\s*([⭕○◯Oo✔✅✓☑❌✖✗✘Xx×❎\s]+)\s*[\)\）]\s*$/.exec(s);
+  if (m) {
+    var d1 = tgParseMark_(m[1]);
+    if (d1 !== null) return { text: s.slice(0, m.index).trim(), done: d1, hasMark: true };
+  }
+  var m2 = /(?:^|\s)([⭕○◯✔✅✓☑❌✖✗✘×❎])\s*$/.exec(s);
+  if (m2) {
+    var d2 = tgParseMark_(m2[1]);
+    if (d2 !== null) return { text: s.slice(0, m2.index).trim(), done: d2, hasMark: true };
+  }
+  return { text: s, done: false, hasMark: false };
+}
+
+/* '- 1회차: 하나님의 존재성' → { round:1, title:'하나님의 존재성' } (회차 없으면 round 0 → 저장 시 현재 회차로 채움) */
+function tgParseTitleLine_(line) {
+  var s = tgStripBullet_(line).replace(/^[-–—·•▪◦*]\s*/, '').trim();
+  if (!s || /^없음$/.test(s) || /^[-–—]$/.test(s)) return null;
+  var m = /^(?:(\d{1,3})\s*회\s*차?)\s*[:：.\-)]?\s*(.*)$/.exec(s);
+  if (m) {
+    var title = String(m[2] || '').trim();
+    if (!title) return null;
+    return { round: Number(m[1]) || 0, title: title };
+  }
+  return { round: 0, title: s };
+}
+
+function tgClampStr_(v, max) {
+  var s = String(v === null || v === undefined ? '' : v).trim();
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+function tgTextNorm_(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[\s\.\,\(\)\[\]\{\}~·\-–—"'`?!:;…]/g, '').toLowerCase();
+}
+function tgBigrams_(s) {
+  var out = [], str = String(s || '');
+  for (var i = 0; i < str.length - 1; i++) out.push(str.slice(i, i + 2));
+  return out;
+}
+/* 두 문구가 같은 말인지 점수(0~1) — 정확 일치 1 · 포함 0.9 · 두 글자 묶음 겹침 비율 */
+function tgTextScore_(a, b) {
+  var x = tgTextNorm_(a), y = tgTextNorm_(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.length >= 4 && y.length >= 4 && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0)) return 0.9;
+  var ax = tgBigrams_(x), by = tgBigrams_(y);
+  if (!ax.length || !by.length) return 0;
+  var map = {}, i, hit = 0;
+  for (i = 0; i < ax.length; i++) map[ax[i]] = (map[ax[i]] || 0) + 1;
+  for (i = 0; i < by.length; i++) { if (map[by[i]]) { hit++; map[by[i]]--; } }
+  var uni = ax.length + by.length - hit;
+  return uni ? hit / uni : 0;
+}
+
+function tgStageDef_(stage) {
+  var n = Number(stage);
+  for (var i = 0; i < TG_STAGE_DEFS_.length; i++) if (TG_STAGE_DEFS_[i].stage === n) return TG_STAGE_DEFS_[i];
+  return null;
+}
+
+/* 현단계 체크 줄 → app.js STAGE_DEFS 항목 id (예 '0-1') */
+function tgMatchStageItemId_(def, text, index, used) {
+  if (!def || !def.items || !def.items.length) return String(def ? def.stage : 0) + '-' + (index + 1);
+  var best = -1, bs = 0;
+  for (var i = 0; i < def.items.length; i++) {
+    if (used && used[def.items[i].id]) continue;
+    var sc = tgTextScore_(text, def.items[i].text);
+    if (sc > bs) { bs = sc; best = i; }
+  }
+  if (best >= 0 && bs >= 0.3) return def.items[best].id;
+  if (index < def.items.length && !(used && used[def.items[index].id])) return def.items[index].id;
+  return String(def.stage) + '-' + (index + 1);
+}
+
+function tgResolveStageItems_(stage, items) {
+  var def = tgStageDef_(stage);
+  var out = [], used = {};
+  var list = items || [];
+  for (var i = 0; i < list.length && out.length < 20; i++) {
+    var it = list[i] || {};
+    var text = tgClampStr_(it.text, 300);
+    if (!text) continue;
+    var id = tgMatchStageItemId_(def, text, i, used);
+    used[id] = true;
+    out.push({ id: String(id).slice(0, 12), text: text, checked: it.checked === true });
+  }
+  return out;
+}
+
+/* 2. 학습목표(텍스트)와 4. 학습목표 달성여부(⭕️/❌) → app.js goals:[{text,done}]
+ *  4번만 있고 2번이 비었으면 4번 문구에서 목표를 채운다. */
+function tgMergeGoals_(goalTexts, achItems) {
+  var goals = [], used = [];
+  var gt = goalTexts || [], at = achItems || [];
+  for (var g = 0; g < gt.length; g++) {
+    var t0 = tgClampStr_(gt[g], 300);
+    if (t0) { goals.push({ text: t0, done: false }); used.push(false); }
+  }
+  for (var k = 0; k < at.length; k++) {
+    var a = at[k] || {};
+    var text = tgClampStr_(a.text, 300);
+    if (!text) continue;
+    var done = a.checked === true;
+    var best = -1, bs = 0;
+    for (var i = 0; i < goals.length; i++) {
+      if (used[i]) continue;
+      var sc = tgTextScore_(text, goals[i].text);
+      if (sc > bs) { bs = sc; best = i; }
+    }
+    if (best >= 0 && bs >= 0.3) { used[best] = true; goals[best].done = done; }
+    else if (goals.length === at.length && k < goals.length && !used[k]) { used[k] = true; goals[k].done = done; }
+    else { goals.push({ text: text, done: done }); used.push(true); }
+  }
+  return goals.slice(0, 30);
+}
+
+/* 번호 섹션 제목 → 내부 상태 이름 */
+function tgSectionFromHeader_(rest) {
+  var s = String(rest || '');
+  if (/반응/.test(s)) return 'reaction';            /* 6. 반응(달성여부와 이해도의 근거 포함) → 달성여부보다 먼저 */
+  if (/달성\s*여부|달성여부/.test(s)) return 'achievements';
+  if (/학습\s*목표/.test(s)) return 'goals';
+  if (/제목/.test(s)) return 'titles';
+  if (/이해도/.test(s)) return 'understanding';
+  if (/다음\s*만남/.test(s)) return 'next';
+  if (/특이\s*사항/.test(s)) return 'notes';
+  if (/내용/.test(s)) return 'content';
+  if (/현\s*단\s*계/.test(s)) return 'stage';
+  return '';
+}
+
+/* 긴 양식(🪴말씀데이트🪴 헤더 · 현단계 · 번호 섹션)인지 판별 */
+function tgLooksLikeLongWordDate_(raw) {
+  var lines = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').split('\n');
+  var seen = 0;
+  for (var i = 0; i < lines.length && seen < 40; i++) {
+    var t = String(lines[i]).trim();
+    if (!t) continue;
+    seen++;
+    if (tgWordDateHeaderMatch_(t) !== null) return true;
+    if (/^(?:🔸|🔹|▪|📍|•|\*|-)?\s*(?:현\s*단\s*계|현\s*상\s*황)\s*[:：]/.test(t)) return true;
+    if (/^\d{1,2}\s*[.)．]\s*(?:제목|학습\s*목표|내용|이해도|반응|다음\s*만남|특이\s*사항|달성\s*여부)/.test(t)) return true;
+  }
+  return false;
+}
+
+var TG_WD_LONG_FIELDS_ = {
+  '이름': 'name', '성명': 'name', '학생': 'name', '학생이름': 'name', '대상': 'name', '대상자': 'name', 'name': 'name',
+  '소속': 'affil', '소속학년': 'affil',
+  '학년': 'grade', 'grade': 'grade',
+  '부서': 'department', '반': 'department', '학급': 'department', 'department': 'department', 'dept': 'department',
+  '교사': 'teacher', '작성교사': 'teacher', '작성자': 'teacher', '선생님': 'teacher', '담당교사': 'teacher', '담당': 'teacher', 'teacher': 'teacher',
+  '만남일': 'dateRaw', '만남일자': 'dateRaw', '날짜': 'dateRaw', '일자': 'dateRaw', '만난날': 'dateRaw', 'date': 'dateRaw',
+  '장소': 'place', '만난곳': 'place', 'place': 'place',
+  '현상황': 'situation', '상황': 'situation', 'situation': 'situation',
+  '현단계': 'stageRaw', '단계': 'stageRaw',
+  '이해도': 'understanding', 'understanding': 'understanding',
+  '반응': 'reaction', 'reaction': 'reaction',
+  '다음만남일': 'nextDateRaw', '다음만남': 'nextDateRaw', '다음만남일자': 'nextDateRaw',
+  '특이사항': 'notes', '특이': 'notes', '비고': 'notes', 'notes': 'notes',
+  '내용': 'content', '나눔': 'content', '나눔내용': 'content', '메모': 'content', 'content': 'content',
+  '시간': 'timeRaw', '만난시간': 'timeRaw', 'time': 'timeRaw'
+};
+
+/* '🔸현단계: 0단계(교사에게 마음열기)' → stage · stage_title */
+function tgApplyStageHeader_(L, value) {
+  var v = String(value === null || value === undefined ? '' : value).trim();
+  var sm = /(\d{1,2})\s*단\s*계/.exec(v);
+  var st = sm ? Number(sm[1]) : Number((/^\s*(\d{1,2})/.exec(v) || [])[1]);
+  if (isFinite(st)) L.stage = Math.max(0, Math.min(8, Math.floor(st)));
+  var tm = /[\(\（]([^()（）]+)[\)\）]/.exec(v);
+  if (tm && !/^\s*(?:외적|상|중|하|⭕|❌)/.test(tm[1])) L.stageTitle = String(tm[1]).trim();
+  if (!L.stageTitle) { var def = tgStageDef_(L.stage); if (def) L.stageTitle = def.title; }
+}
+
+/* 🪴말씀데이트🪴 긴 양식(8개 항목 전체) 파서 → 필드 객체 L */
+function tgParseWordDateLong_(raw, grades) {
+  var lines = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').split('\n');
+  var L = {
+    name: '', affil: '', grade: '', department: '', teacher: '', dateRaw: '', round: 0,
+    place: '', situation: '', stage: 0, stageTitle: '', stageItems: [],
+    titles: [], goalTexts: [], achievementItems: [],
+    content: '', understanding: '', reaction: '', nextDateRaw: '', notes: '',
+    startTime: '', endTime: '', headerSeen: false
+  };
+  var state = '';
+  var sLines = [], cLines = [], rLines = [], nLines = [], nextLines = [];
+  for (var i = 0; i < lines.length; i++) {
+    var t = String(lines[i] || '').trim();
+    if (!t) continue;
+    /* 안내 문구(※ …)나 구분선을 만나면 지금 블록을 끝낸다 */
+    if (/^(?:※|▶\s*안내|안\s*내\s*[:：]|—{2,}|-{3,}|={3,}|_{3,})/.test(t)) { state = ''; continue; }
+    /* 🪴말씀데이트🪴 헤더 줄은 건너뛴다 */
+    if (tgWordDateHeaderMatch_(t) !== null) { L.headerSeen = true; continue; }
+
+    /* 1) '🔸이름: 값' 필드 줄 */
+    var fm = /^([^:：]{1,24})\s*[:：]\s*(.*)$/.exec(t);
+    if (fm) {
+      var fk = TG_WD_LONG_FIELDS_[tgKeyToken_(fm[1])] || '';
+      if (fk) {
+        var fv = String(fm[2] || '').trim();
+        if (fk === 'situation') { state = 'situation'; if (fv) sLines.push(fv); }
+        else if (fk === 'content') { state = 'content'; if (fv) cLines.push(fv); }
+        else if (fk === 'stageRaw') { state = 'stage'; tgApplyStageHeader_(L, fv); }
+        else if (fk === 'timeRaw') { var tr = tgParseTimeRange_(fv); if (tr) { L.startTime = tr.start; L.endTime = tr.end; } state = ''; }
+        else if (fk === 'understanding') { state = ''; L.understanding = tgNormalizeUnderstanding_(fv); }
+        else if (fk === 'reaction') { state = 'reaction'; if (fv) rLines.push(tgStripBullet_(fv)); }
+        else if (fk === 'notes') { state = 'notes'; if (fv) nLines.push(tgStripBullet_(fv)); }
+        else if (fk === 'dateRaw') { state = ''; var rr = tgExtractRound_(fv); L.dateRaw = rr.datePart; if (rr.round) L.round = rr.round; }
+        else { state = ''; if (!L[fk]) L[fk] = fv; }
+        continue;
+      }
+    }
+
+    /* 2) '1. 제목' · '5. 이해도: 중' 번호 섹션 / '1) 항목(⭕️)' 현단계 체크 줄 */
+    var nm = /^(\d{1,2})\s*([.)．])\s*(.*)$/.exec(t);
+    if (nm) {
+      var sep = nm[2], rest = String(nm[3] || '').trim();
+      var markInfo = tgSplitTrailingMark_(rest);
+      if (sep === ')' && (state === 'stage' || (!state && markInfo.hasMark)) && markInfo.hasMark) {
+        if (markInfo.text) L.stageItems.push({ text: markInfo.text, checked: markInfo.done === true });
+        continue;
+      }
+      var sec = tgSectionFromHeader_(rest);
+      if (sec && (sep !== ')' || /^(?:제목|학습\s*목표|내용|이해도|반응|다음\s*만남|특이\s*사항|달성\s*여부)/.test(rest))) {
+        state = sec;
+        if (sec === 'understanding') L.understanding = tgNormalizeUnderstanding_(String(rest).replace(/^.*?이해도\s*[:：]?\s*/, ''));
+        continue;
+      }
+    }
+
+    /* 3) 지금 블록에 이어 붙이기 */
+    if (state === 'situation') { sLines.push(t); }
+    else if (state === 'stage') {
+      var stm = tgSplitTrailingMark_(tgStripNumberPrefix_(tgStripBullet_(t)));
+      if (stm.text) L.stageItems.push({ text: stm.text, checked: stm.done === true });
+    }
+    else if (state === 'titles') {
+      var ti = tgParseTitleLine_(t);
+      if (ti) L.titles.push(ti);
+    }
+    else if (state === 'goals') {
+      var gv = tgStripBullet_(t);
+      if (gv && !/^없음$/.test(gv) && !/^[-–—]$/.test(gv)) L.goalTexts.push(gv);
+    }
+    else if (state === 'content') { cLines.push(t); }
+    else if (state === 'achievements') {
+      var am = tgSplitTrailingMark_(tgStripBullet_(t));
+      if (am.text && !/^없음$/.test(am.text) && !/^[-–—]$/.test(am.text)) L.achievementItems.push({ text: am.text, checked: am.done === true });
+    }
+    else if (state === 'reaction') { rLines.push(tgStripBullet_(t)); }
+    else if (state === 'next') { nextLines.push(tgStripBullet_(t)); }
+    else if (state === 'notes') { nLines.push(tgStripBullet_(t)); }
+  }
+  L.situation = sLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  L.content = cLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  L.reaction = rLines.filter(function (x) { return x !== ''; }).join('\n').trim();
+  L.notes = nLines.filter(function (x) { return x !== ''; }).join('\n').trim();
+  L.nextDateRaw = nextLines.length ? String(nextLines[0] || '').trim() : '';
+  return L;
+}
+
+/* 파싱 필드 → word_date_report 자료 구조 (app.js normalizeWordDateReport 와 같은 키) */
+function tgBuildWordDateReportData_(fields, st, contentText, messageUnix) {
+  fields = fields || {};
+  var rep = {
+    name: String((st && st.name) || fields.student || '').slice(0, 40),
+    place: tgClampStr_(fields.place, 120),
+    situation: tgClampStr_(fields.situation, 1000),
+    round: Number(fields.round) || 0,
+    stage: 0, stage_title: '',
+    stage_items: [], titles: [], goals: [],
+    content: tgClampStr_(contentText || fields.content, 2000),
+    understanding: '', reaction: '', next_date: '', notes: ''
+  };
+  var hasStageField = fields.stage !== undefined && fields.stage !== null && fields.stage !== '';
+  var stg = Number(fields.stage);
+  if (hasStageField && isFinite(stg) && stg >= 0 && stg <= 8) {
+    rep.stage = Math.floor(stg);
+    rep.stage_title = tgClampStr_(fields.stageTitle, 120);
+    rep.stage_items = tgResolveStageItems_(rep.stage, fields.stageItems || []);
+  }
+  if (fields.titles && fields.titles.length) {
+    rep.titles = fields.titles.map(function (t) {
+      return { round: Number(t.round) || 0, title: tgClampStr_(t.title, 160) };
+    }).filter(function (t) { return !!t.title; }).slice(0, 80);
+  }
+  if ((fields.goalTexts && fields.goalTexts.length) || (fields.achievementItems && fields.achievementItems.length)) {
+    rep.goals = tgMergeGoals_(fields.goalTexts || [], fields.achievementItems || []);
+  }
+  rep.understanding = tgNormalizeUnderstanding_(fields.understanding);
+  rep.reaction = tgClampStr_(fields.reaction, 2000);
+  rep.notes = tgClampStr_(fields.notes, 1000);
+  var ndRaw = String(fields.nextDateRaw || '').trim();
+  if (ndRaw) {
+    var nd = tgParseDate_(ndRaw, messageUnix);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(nd)) rep.next_date = nd;
+  }
+  return rep;
+}
+
+/* 이번 회차 제목 (titles 의 round === 회차, 없으면 마지막 제목) */
+function tgCurrentRoundTitle_(rep, round) {
+  if (!rep || !rep.titles || !rep.titles.length) return '';
+  var list = rep.titles;
+  var r = Number(round) || 0;
+  for (var i = 0; i < list.length; i++) {
+    if (!list[i] || !list[i].title) continue;
+    var tr = Number(list[i].round) || 0;
+    if (tr === r || tr === 0) return String(list[i].title);
+  }
+  for (var j = list.length - 1; j >= 0; j--) if (list[j] && list[j].title) return String(list[j].title);
+  return '';
+}
+
+/* 캘린더 title 컬럼(60자 제한): '말씀데이트 — 학생' + 이번 회차 제목이 있으면 ' · 제목' */
+function tgCalendarTitle_(record, round) {
+  var base = '말씀데이트 — ' + String((record && record.studentName) || '');
+  var rt = tgCurrentRoundTitle_(record && record.report, round);
+  if (rt) base += ' · ' + rt;
+  return base.slice(0, 60);
+}
+
+/* Code.gs wordDateSerialize_ 는 16,000자 제한 → 넘치면 긴 본문부터 줄여 15,000자 이하로 */
+function tgShrinkWordDateReport_(rep) {
+  var s = JSON.stringify(rep);
+  if (s.length <= 15000) return rep;
+  var keys = ['reaction', 'notes', 'situation', 'content'];
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (rep[k] && rep[k].length > 400) { rep[k] = rep[k].slice(0, 400) + '…'; s = JSON.stringify(rep); if (s.length <= 15000) return rep; }
+  }
+  rep.goals = (rep.goals || []).slice(0, 10);
+  rep.stage_items = (rep.stage_items || []).slice(0, 10);
+  rep.titles = (rep.titles || []).slice(0, 20);
+  return rep;
 }
 
 function tgKeyToken_(k) {
@@ -720,19 +1282,72 @@ function tgParseWordDateFields_(body, grades) {
   var raw = String(body === null || body === undefined ? '' : body).replace(/\r\n?/g, '\n').trim();
   var out = {
     dateRaw: '', grade: '', department: '', student: '', teacher: '', content: '',
-    startTime: '', endTime: '', teacherCandidate: '', source: 'line'
+    startTime: '', endTime: '', teacherCandidate: '', source: 'line', affil: ''
   };
   if (!raw) return out;
+
+  /* 🪴말씀데이트🪴 긴 양식(헤더 · 현단계 · 번호 섹션)은 전용 파서로 */
+  if (tgLooksLikeLongWordDate_(raw)) {
+    var L = tgParseWordDateLong_(raw, grades);
+    var lgrade = String(L.grade || '').trim();
+    var ldept = String(L.department || '').trim();
+    if (L.affil) {
+      var laff = tgSplitAffiliation_(L.affil, grades);
+      if (laff) {
+        if (laff.grade && !lgrade) lgrade = laff.grade;
+        if (laff.department && !ldept) ldept = laff.department;
+      }
+    }
+    out.source = 'long';
+    out.student = String(L.name || '').trim();
+    out.grade = lgrade;
+    out.department = ldept;
+    out.teacher = String(L.teacher || '').trim();
+    out.dateRaw = String(L.dateRaw || '').trim();
+    out.round = Number(L.round) || 0;
+    out.content = L.content;
+    out.startTime = L.startTime;
+    out.endTime = L.endTime;
+    out.place = L.place;
+    out.situation = L.situation;
+    out.stage = L.stage;
+    out.stageTitle = L.stageTitle;
+    out.stageItems = L.stageItems;
+    out.titles = L.titles;
+    out.goalTexts = L.goalTexts;
+    out.achievementItems = L.achievementItems;
+    out.understanding = L.understanding;
+    out.reaction = L.reaction;
+    out.nextDateRaw = L.nextDateRaw;
+    out.notes = L.notes;
+    return out;
+  }
 
   var keyMap = {
     '날짜': 'dateRaw', '일자': 'dateRaw', '만난날': 'dateRaw', '만남일': 'dateRaw', '만남일자': 'dateRaw', 'date': 'dateRaw',
     '학년': 'grade', 'grade': 'grade',
     '부서': 'department', '반': 'department', 'department': 'department', 'dept': 'department',
+    '소속': 'affil', '소속학년': 'affil',
     '학생': 'student', '학생이름': 'student', '이름': 'student', '대상': 'student', '대상자': 'student', 'student': 'student', 'name': 'student',
     '교사': 'teacher', '작성교사': 'teacher', '작성자': 'teacher', '선생님': 'teacher', '담당교사': 'teacher', '담당': 'teacher', 'teacher': 'teacher',
     '내용': 'content', '나눔': 'content', '나눔내용': 'content', '메모': 'content', '활동': 'content', '활동내용': 'content', 'activity': 'content', 'memo': 'content', 'content': 'content',
-    '시간': 'timeRaw', '만난시간': 'timeRaw', 'time': 'timeRaw'
+    '시간': 'timeRaw', '만난시간': 'timeRaw', 'time': 'timeRaw',
+    '장소': 'place', 'place': 'place',
+    '현상황': 'situation', '상황': 'situation', 'situation': 'situation',
+    '이해도': 'understanding', 'understanding': 'understanding',
+    '반응': 'reaction', 'reaction': 'reaction',
+    '다음만남일': 'nextDateRaw', '다음만남': 'nextDateRaw',
+    '특이사항': 'notes', '특이': 'notes', '비고': 'notes', 'notes': 'notes'
   };
+
+  function resolveAffil() {
+    if (!out.affil) return;
+    var aff = tgSplitAffiliation_(out.affil, grades);
+    if (aff) {
+      if (aff.grade && !out.grade) out.grade = aff.grade;
+      if (aff.department && !out.department) out.department = aff.department;
+    }
+  }
 
   var lines = raw.split('\n');
   var kvCount = 0, cur = '', contentParts = [], loose = [];
@@ -760,6 +1375,7 @@ function tgParseWordDateFields_(body, grades) {
     out.source = 'form';
     out.content = contentParts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     if (!out.content && loose.length) out.content = loose.join('\n').trim();
+    resolveAffil();
     return out;
   }
 
@@ -786,7 +1402,17 @@ function tgParseWordDateFields_(body, grades) {
     out.content = [content, restText].filter(Boolean).join('\n').trim();
     return out;
   }
-  if (toks.length === 1) {
+  /* '중1-1'·'고2B-3부' 처럼 학년+부서를 한 토큰으로 줄여 쓴 경우 */
+  var affTok = tgSplitAffiliation_(toks[0], grades);
+  if (affTok && affTok.grade && affTok.department) {
+    out.grade = affTok.grade;
+    out.department = affTok.department;
+    if (toks.length >= 2) {
+      out.student = toks[1];
+      var extraTok = toks.slice(2).join(' ');
+      if (extraTok) content = [content, extraTok].filter(Boolean).join(' ');
+    }
+  } else if (toks.length === 1) {
     out.student = toks[0];
   } else if (toks.length === 2) {
     if (tgLooksLikeGrade_(toks[0], grades)) { out.grade = toks[0]; out.student = toks[1]; }
@@ -911,13 +1537,16 @@ function tgProcessWordDate_(body, env) {
     };
   }
 
-  var dateStr = tgParseDate_(fields.dateRaw, env.messageUnix);
+  var dateParts = tgExtractRound_(fields.dateRaw);
+  var dateInput = dateParts.datePart || fields.dateRaw;
+  var dateStr = tgParseDate_(dateInput, env.messageUnix);
   if (!dateStr) {
     return { ok: false, code: 'bad_date', reply: "❓ 날짜 '" + String(fields.dateRaw) + "'를 읽을 수 없어요. 2026-12-29 형식으로 적어 주세요." };
   }
+  var explicitRound = Number(fields.round || dateParts.round || 0) || 0;
 
   var g = tgNormalizeGrade_(fields.grade, grades);
-  var d = String(fields.department || '').trim();
+  var d = tgNormalizeDepartment_(fields.department);
   var matches = tgFindStudents_(students, g, d, studentName);
   var scopeText = [g, d].filter(Boolean).join(' ');
 
@@ -958,19 +1587,21 @@ function tgProcessWordDate_(body, env) {
     teacherRaw = fields.teacherCandidate;
     content = tgStripTrailingParen_(content);
   }
-  if (!content) {
+  if (!content || /^[.…·\s]+$/.test(content)) {
     return {
       ok: false, code: 'missing_content',
-      reply: "❓ 나눈 내용이 비어 있어요. '내용: ...' 또는 '|' 뒤에 나눈 말씀·이야기를 적어 주세요.\n"
-        + '예) /wd ' + st.grade + ' ' + st.department + ' ' + st.name + ' | 요한복음 3장 나눔'
+      reply: "❓ 나눈 내용이 비어 있어요. '3. 내용(간단히)' 또는 '내용: ...' / '|' 뒤에 나눈 말씀·이야기를 적어 주세요.\n"
+        + '예) /wd ' + st.grade + '-' + String(st.department || '').replace(/부$/, '') + ' ' + st.name + ' | 요한복음 3장 나눔'
     };
   }
+  var reportContent = content.length > 2000 ? content.slice(0, 2000) : content;
   var truncated = content.length > TG_MAX_ACTIVITY;
   var activity = truncated ? content.slice(0, TG_MAX_ACTIVITY) : content;
 
   var senderNames = env.senderNames || (env.senderName ? [env.senderName] : []);
   var senderName = env.senderName || (senderNames.length ? senderNames[0] : '');
   var teacher = tgResolveTeacher_(staff, st, teacherRaw, senderNames);
+  var report = tgBuildWordDateReportData_(fields, st, reportContent, env.messageUnix);
 
   return {
     ok: true, code: 'ready',
@@ -981,7 +1612,8 @@ function tgProcessWordDate_(body, env) {
       content: activity, truncatedContent: truncated,
       startTime: fields.startTime || '', endTime: fields.endTime || '',
       marker: '[tg:' + String(env.chatId) + ':' + String(env.messageId) + ']',
-      senderName: senderName
+      senderName: senderName,
+      round: explicitRound, source: fields.source || '', report: report
     }
   };
 }
@@ -996,16 +1628,42 @@ function tgNewId_(prefix) {
 
 /* Code.gs wordDateNormalize_/app.js normalizeWordDateReport 와 같은 모양의 JSON */
 function tgWordDateReportJson_(rec, round) {
-  var content = String(rec.content || '').slice(0, 2000);
+  var r = (rec && rec.report) || null;
+  var finalRound = (round >= 1 ? Math.min(999, Math.floor(round)) : 0);
   var rep = {
     v: 1,
-    name: String(rec.studentName || '').slice(0, 40),
-    place: '', situation: '',
-    round: (round >= 1 ? Math.min(999, round) : 0),
-    stage: 0, stage_title: '', stage_items: [], titles: [], goals: [],
-    content: content, understanding: '', reaction: '', next_date: '', notes: ''
+    name: tgClampStr_((rec && rec.studentName) || (r && r.name) || '', 40),
+    place: r ? tgClampStr_(r.place, 120) : '',
+    situation: r ? tgClampStr_(r.situation, 1000) : '',
+    round: finalRound,
+    stage: (r && isFinite(Number(r.stage)) && Number(r.stage) >= 0 && Number(r.stage) <= 8) ? Math.floor(Number(r.stage)) : 0,
+    stage_title: r ? tgClampStr_(r.stage_title, 120) : '',
+    stage_items: [],
+    titles: [],
+    goals: [],
+    content: tgClampStr_((r && r.content) || (rec && rec.content) || '', 2000),
+    understanding: (r && ['상', '중', '하'].indexOf(String(r.understanding || '')) >= 0) ? String(r.understanding) : '',
+    reaction: r ? tgClampStr_(r.reaction, 2000) : '',
+    next_date: (r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.next_date || ''))) ? String(r.next_date) : '',
+    notes: r ? tgClampStr_(r.notes, 1000) : ''
   };
-  return JSON.stringify(rep);
+  if (r && r.stage_items && r.stage_items.length) {
+    rep.stage_items = r.stage_items.slice(0, 20).map(function (x) {
+      return { id: tgClampStr_(x.id, 12), text: tgClampStr_(x.text, 300), checked: x.checked === true };
+    }).filter(function (x) { return !!x.text; });
+  }
+  if (r && r.titles && r.titles.length) {
+    rep.titles = r.titles.slice(0, 80).map(function (t) {
+      var nr = Number(t.round);
+      return { round: (nr >= 1 ? Math.min(999, Math.floor(nr)) : (finalRound || 0)), title: tgClampStr_(t.title, 160) };
+    }).filter(function (t) { return !!t.title; });
+  }
+  if (r && r.goals && r.goals.length) {
+    rep.goals = r.goals.slice(0, 30).map(function (g) {
+      return { text: tgClampStr_(g.text, 300), done: g.done === true };
+    }).filter(function (g) { return !!g.text; });
+  }
+  return JSON.stringify(tgShrinkWordDateReport_(rep));
 }
 
 /**
@@ -1024,13 +1682,15 @@ function tgSaveWordDate_(record) {
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i].memo || '').indexOf(record.marker) >= 0) return { ok: true, duplicate: true };
     }
-    /* 회차 = 이 학생의 완료된 말씀데이트 건수 + 1 (app.js wordDateNextRound 와 같은 규칙) */
-    var round = 1;
+    /* 회차 = 긴 양식의 '(N회차)' 가 있으면 그 값, 없으면 이 학생의 완료된 말씀데이트 건수 + 1 (app.js wordDateNextRound 와 같은 규칙) */
+    var autoRound = 1;
     for (var j = 0; j < rows.length; j++) {
       var ev = rows[j];
       if (ev.type === TG_TYPE_WORDDATE && ev.status === TG_STATUS_DONE && !ev.is_shared
-          && (ev.student_ids || []).indexOf(record.studentId) >= 0) round++;
+          && (ev.student_ids || []).indexOf(record.studentId) >= 0) autoRound++;
     }
+    var wr = Number(record.round);
+    var round = (isFinite(wr) && wr >= 1) ? Math.min(999, Math.floor(wr)) : autoRound;
     var now = new Date().toISOString();
     var activity = String(record.content || '').slice(0, TG_MAX_ACTIVITY);
     var memo = String('텔레그램 자동 기록 · 보낸사람: ' + (record.senderName || '') + ' ' + record.marker);
@@ -1043,7 +1703,7 @@ function tgSaveWordDate_(record) {
       start_time: record.startTime || '',
       end_time: record.endTime || '',
       type: TG_TYPE_WORDDATE,
-      title: String('말씀데이트 — ' + record.studentName).slice(0, 60),
+      title: tgCalendarTitle_(record, round),
       student_ids: record.studentId,
       student_names: record.studentName,
       memo: memo,
@@ -1064,7 +1724,29 @@ function tgSaveWordDate_(record) {
 
 function tgBuildSuccessReply_(rec, round) {
   var lines = [];
-  lines.push('✅ 기록됐어요! ' + rec.studentGrade + ' ' + rec.studentDepartment + ' ' + rec.studentName + ' · ' + rec.date);
+  var rtag = round ? ' (' + round + '회차)' : '';
+  lines.push('✅ 기록됐어요! ' + rec.studentGrade + ' ' + rec.studentDepartment + ' ' + rec.studentName + ' · ' + rec.date + rtag);
+  var rep = rec.report || null;
+  if (rep && rec.source === 'long') {
+    var rt = tgCurrentRoundTitle_(rep, round);
+    if (rt) lines.push('📖 제목: ' + rt);
+    if (rep.place) lines.push('📍 장소: ' + rep.place);
+    if (rep.stage_items && rep.stage_items.length) {
+      var okN = 0;
+      for (var i = 0; i < rep.stage_items.length; i++) if (rep.stage_items[i].checked === true) okN++;
+      var ng = rep.stage_items.length - okN;
+      lines.push('🪜 현단계: ' + (Number(rep.stage) || 0) + '단계' + (rep.stage_title ? '(' + rep.stage_title + ')' : '')
+        + ' · ⭕️ ' + okN + (ng ? ' / ❌ ' + ng : '') + ' (항목 ' + rep.stage_items.length + '개)');
+    }
+    if (rep.goals && rep.goals.length) {
+      var doneN = 0;
+      for (var g = 0; g < rep.goals.length; g++) if (rep.goals[g].done === true) doneN++;
+      var noN = rep.goals.length - doneN;
+      lines.push('🎯 학습목표: ⭕️ ' + doneN + ' / ❌ ' + noN + ' (총 ' + rep.goals.length + '개)');
+    }
+    if (rep.understanding) lines.push('📊 이해도: ' + rep.understanding);
+    if (rep.next_date) lines.push('📅 다음 만남일: ' + String(rep.next_date).replace(/-/g, '.'));
+  }
   var one = String(rec.content || '').replace(/\s*\n\s*/g, ' ');
   if (one.length > 300) one = one.slice(0, 300) + '…';
   lines.push('내용: ' + one);
@@ -1088,22 +1770,45 @@ function tgPingText_(chatId) {
 }
 
 function tgFormText_() {
+  var ymd = tgNowKstYmd_().replace(/-/g, '.');
   return [
-    '🪴 말씀데이트 기록 양식 🪴',
-    '아래를 복사해 값을 바꾼 뒤 이 방에 그대로 보내세요.',
+    '🪴말씀데이트🪴',
     '',
-    '/말씀데이트',
-    '날짜: ' + tgNowKstYmd_(),
-    '학년: 중1',
-    '부서: 1부',
-    '학생: 홍길동',
-    '교사: 한지민',
-    '내용: 요한복음 3장 나눔, 요즘 학교 고민 기도',
+    '🔸이름: 김하은',
+    '🔸소속: 중1-1',
+    '🔸교사: 한지민',
+    '🔸만남일: ' + ymd + '(1회차)',
+    '🔸장소: 카페',
+    '🔸현상황: ',
     '',
-    '• 날짜를 빼면 오늘 날짜(한국 시간)로 기록돼요.',
-    '• 한 줄로도 돼요: /wd 중1 1부 홍길동 | 요한복음 3장 나눔 (한지민)',
-    '• 짧게: /wd 중1 1부 홍길동 요한복음 3장 나눔',
-    '• 학년 표기는 students 시트와 똑같이(예: 중1, 고2A, 고2B) 적어 주세요.'
+    '🔸현단계: 0단계(교사에게 마음열기)',
+    '1) 교사와 연락이 된다.(⭕️)',
+    '2) 자신의 이야기를 솔직하게 이야기 한다.(❌)',
+    '3) 교사의 말씀데이트 제안에 응해준다.(⭕️)',
+    '',
+    '1. 제목(누적하여 기록)',
+    '- 1회차: ',
+    '',
+    '2. 학습목표',
+    '- ',
+    '',
+    '3. 내용(간단히)',
+    '',
+    '4. 학습목표 달성여부(2번 그대로 적고 ⭕️,❌로 표시)',
+    '- ',
+    '',
+    '5. 이해도: 중',
+    '',
+    '6. 반응(달성여부와 이해도의 근거 포함)',
+    '- ',
+    '',
+    '7. 다음 만남일',
+    '',
+    '8. 특이사항',
+    '- ',
+    '',
+    '※ 위 양식을 복사해 이름·소속·교사·날짜·내용만 바꿔 이 방에 그대로 보내세요. 🪴말씀데이트🪴 헤더만으로 자동 인식돼요.',
+    '※ 짧게: /wd 중1-1 김하은 | 요한복음 3장 나눔 (한지민)'
   ].join('\n');
 }
 
@@ -1111,16 +1816,20 @@ function tgHelpText_() {
   return [
     '🤖 말씀데이트 자동 기록 봇 (org-hr)',
     '',
-    '/말씀데이트 ... — 말씀데이트를 기록해요 (여러 줄 양식·한 줄 모두 가능)',
-    '/양식 — 복사해서 바로 쓰는 양식 보기',
+    '• 🪴말씀데이트🪴 양식을 /wd 없이 그대로 붙여넣어 보내도 자동으로 기록돼요.',
+    '• 소속은 중1-1 · 고2B-3부 · 중1/1부 · 중1 1부 처럼 줄여 써도 돼요.',
+    '',
+    '/말씀데이트 ... — 말씀데이트를 기록해요 (긴 양식·여러 줄 양식·한 줄 모두 가능)',
+    '/양식 — 복사해서 바로 쓰는 🪴말씀데이트🪴 양식 보기',
     '/ping — 연결 확인 · 이 방 ID 보기',
     '/도움말 — 이 안내',
     '',
     '짧은 명령어: /wd (말씀데이트) · /form (양식) · /help (도움말)',
-    '예) /wd 중1 1부 김하은 | 요한복음 3장 나눔 (한지민)',
+    '예) /wd 중1-1 김하은 | 요한복음 3장 나눔 (한지민)',
     '',
     '• 기록되면 org-hr 교사 캘린더 · 주간보고서 · 학생 활동 이력 · 성장 추이에 바로 반영돼요.',
-    '• 잡담은 읽지 않아요. 명령어로 시작하는 메시지(@worddatework_bot)만 처리해요.'
+    '• 잡담은 읽지 않아요. 명령어(@worddatework_bot)나 🪴말씀데이트🪴 헤더로 시작하는 메시지만 처리해요.',
+    '• 단체방에서 헤더만 보낸 메시지가 봇에 안 닿으면(Privacy Mode) @worddatework_bot 을 앞에 붙이거나 봇 메시지에 답장으로 보내 주세요.'
   ].join('\n');
 }
 
@@ -1266,6 +1975,169 @@ function testParseWordDateMessage_() {
   /* 20. 12월 29일 날짜 접두 한 줄형 */
   var r20 = processText('/wd 12월 29일 중1 1부 김하은 | 날짜 접두 나눔');
   check('one-line leading date', r20.out.ok && r20.out.record.date === '2026-12-29' && r20.out.record.studentId === 'S01', r20.out.ok ? r20.out.record.date : r20.out.reply);
+
+  /* ===== 21~ 긴 양식(🪴말씀데이트🪴) · 🔸소속 줄임 표기 ===== */
+  var LONG_EX = [
+    '🪴말씀데이트🪴',
+    '',
+    '🔸이름: 김하은',
+    '🔸소속: 중1-1',
+    '🔸교사: 한지민',
+    '🔸만남일: 2026.12.29(1회차)',
+    '🔸장소: 카페',
+    '🔸현상황: 신앙, 종교보다는 개인 생활이 중요하며 삼일예배는 학업으로 빠지고 있음.',
+    '',
+    '🔸현단계: 0단계(교사에게 마음열기)',
+    '1) 교사와 연락이 된다.(⭕️)',
+    '2) 자신의 이야기를 솔직하게 이야기 한다.(❌)',
+    '3) 교사의 말씀데이트 제안에 응해준다.(⭕️)',
+    '',
+    '1. 제목(누적하여 기록)',
+    '- 1회차: 하나님의 존재성',
+    '',
+    '2. 학습목표',
+    '- 죄로 인해 사람이 죽게 됨을 깨닫고, 예수님께서 죄의 해결책임을 이해한다.',
+    '- 하나님께서 모든 사람을 구원하기 위해 6천년이 걸릴 수 밖에 없음을 이해한다.',
+    '',
+    '3. 내용(간단히)',
+    '아담의 범죄로 죄를 가진 사람에게서 하나님이 떠나심으로 죽음을 맞게된 인생과 6천년 역사.',
+    '',
+    '4. 학습목표 달성여부',
+    '- 죄로 인해 사람이 죽게 됨을 깨닫고, 예수님께서 죄의 해결책임을 이해한다.(⭕️)',
+    '- 하나님께서 모든 사람을 구원하기 위해 6천년이 걸릴 수 밖에 없음을 이해한다.(❌)',
+    '',
+    '5. 이해도: 중',
+    '',
+    '6. 반응(달성여부와 이해도의 근거 포함)',
+    '- 창조주 하나님이 떠나가셨으니 죽음이 왔다는 것이 이해가 되었다고 함.',
+    '- 처음에는 어색했는데 알아가는 재미가 늘어났다고 함.',
+    '',
+    '7. 다음 만남일',
+    '2027.01.05',
+    '',
+    '8. 특이사항',
+    '- 외부 카페라 주변 눈치를 보며 집중이 흐트러지는 모습이 간혹 보였음.'
+  ].join('\n');
+
+  /* 21. 명령어 없이 🪴말씀데이트🪴 헤더만으로 인식 + 8개 항목 전체 파싱 */
+  var d21 = tgDetectCommand_(LONG_EX, 'worddatework_bot');
+  check('long: 🪴말씀데이트🪴 header alone detected as worddate (no /wd)', d21.kind === 'worddate' && d21.header === true && d21.headerOnly === false, JSON.stringify({ kind: d21.kind, header: d21.header }));
+  var r21 = processText(LONG_EX);
+  check('long: ready + 김하은(S01) 중1 1부 + 교사 한지민(M07) + 2026-12-29 + 1회차',
+    r21.out && r21.out.ok && r21.out.record.studentId === 'S01' && r21.out.record.studentGrade === '중1' && r21.out.record.studentDepartment === '1부'
+    && r21.out.record.teacherId === 'M07' && r21.out.record.teacherSource === 'explicit' && r21.out.record.date === '2026-12-29' && r21.out.record.round === 1,
+    r21.out && r21.out.ok ? JSON.stringify([r21.out.record.studentId, r21.out.record.teacherId, r21.out.record.date, r21.out.record.round]) : (r21.out && r21.out.reply));
+  var L21 = (r21.out && r21.out.ok) ? r21.out.record.report : {};
+  check('long: place=카페 + situation 이어쓰기', L21.place === '카페' && String(L21.situation || '').indexOf('삼일예배') >= 0, JSON.stringify([L21.place, L21.situation]));
+  check('long: 현단계 0단계(교사에게 마음열기) + 체크 3개 ⭕️❌⭕️',
+    L21.stage === 0 && L21.stage_title === '교사에게 마음열기' && (L21.stage_items || []).length === 3
+    && L21.stage_items[0].checked === true && L21.stage_items[1].checked === false && L21.stage_items[2].checked === true,
+    JSON.stringify(L21.stage_items));
+  check('long: stage item ids = app.js STAGE_DEFS (0-1, 0-2, 0-3)',
+    !!L21.stage_items && L21.stage_items[0].id === '0-1' && L21.stage_items[1].id === '0-2' && L21.stage_items[2].id === '0-3',
+    JSON.stringify((L21.stage_items || []).map(function (x) { return x.id; })));
+  check('long: titles [{round:1, title:하나님의 존재성}]',
+    (L21.titles || []).length === 1 && L21.titles[0].round === 1 && L21.titles[0].title === '하나님의 존재성', JSON.stringify(L21.titles));
+  check('long: goals 2개 (2번 문구 그대로) + done ⭕️❌',
+    (L21.goals || []).length === 2 && L21.goals[0].text.indexOf('죄로 인해') === 0 && L21.goals[0].done === true
+    && L21.goals[1].text.indexOf('6천년') >= 0 && L21.goals[1].done === false, JSON.stringify(L21.goals));
+  check('long: content/understanding/reaction/next_date/notes',
+    String(L21.content || '').indexOf('아담의 범죄') === 0 && L21.understanding === '중'
+    && String(L21.reaction || '').split('\n').length === 2 && L21.next_date === '2027-01-05'
+    && String(L21.notes || '').indexOf('외부 카페') >= 0,
+    JSON.stringify([L21.content, L21.understanding, L21.reaction, L21.next_date, L21.notes]));
+  var json21 = (r21.out && r21.out.ok) ? JSON.parse(tgWordDateReportJson_(r21.out.record, 1)) : {};
+  check('long: word_date_report JSON (app.js 키 · round 1 · stage_items · titles · goals · understanding · next_date)',
+    json21.v === 1 && json21.name === '김하은' && json21.round === 1 && json21.place === '카페' && json21.stage === 0
+    && json21.stage_title === '교사에게 마음열기' && json21.stage_items.length === 3 && json21.titles.length === 1
+    && json21.titles[0].round === 1 && json21.goals.length === 2 && json21.goals[0].done === true && json21.goals[1].done === false
+    && json21.understanding === '중' && json21.next_date === '2027-01-05' && !!json21.reaction && !!json21.notes
+    && json21.situation === L21.situation && json21.content === L21.content,
+    JSON.stringify(json21).slice(0, 300));
+  if (typeof wordDateSerialize_ === 'function' && json21.v === 1) {
+    var rt21 = wordDateSerialize_(json21);
+    var rtObj = rt21 ? JSON.parse(rt21) : null;
+    check('long: Code.gs wordDateSerialize_ 왕복에도 필드 0개 손실',
+      !!rtObj && rtObj.place === '카페' && rtObj.situation === json21.situation && rtObj.stage_items.length === 3
+      && rtObj.titles.length === 1 && rtObj.goals.length === 2 && rtObj.goals[0].done === true && rtObj.goals[1].done === false
+      && rtObj.understanding === '중' && rtObj.next_date === '2027-01-05' && rtObj.reaction === json21.reaction
+      && rtObj.notes === json21.notes && rtObj.content === json21.content && rtObj.round === 1 && rtObj.stage === 0,
+      rt21 ? rt21.slice(0, 200) : 'empty');
+  }
+
+  /* 22. 헤더 변형 · 잡담 무시 · 헤더만 있는 메시지 */
+  var longBody = LONG_EX.split('\n').slice(1).join('\n');
+  ['말씀데이트', '🪴 말씀데이트 🪴', '[말씀데이트]', '말씀데이트 보고서', '🌿말씀데이트🌿 보고서'].forEach(function (hdr) {
+    var hd = tgDetectCommand_(hdr + '\n' + longBody, 'worddatework_bot');
+    check('header variant → worddate: ' + hdr, hd.kind === 'worddate' && hd.header === true, JSON.stringify({ kind: hd.kind, header: hd.header }));
+  });
+  ['오늘 수고하셨어요', '말씀데이트 언제 해요?', '이번 주 말씀데이트 일정 알려줘', '말씀데이트 1회차 잘 마쳤어요'].forEach(function (chat) {
+    check('chat NOT misread as worddate: ' + chat, tgDetectCommand_(chat, 'worddatework_bot').kind === '', tgDetectCommand_(chat, 'worddatework_bot').kind);
+  });
+  var dMentionHdr = tgDetectCommand_('@worddatework_bot 🪴말씀데이트🪴\n' + longBody, 'worddatework_bot');
+  check('@worddatework_bot + 🪴말씀데이트🪴 멘션 헤더 → worddate', dMentionHdr.kind === 'worddate' && dMentionHdr.mentioned === true && dMentionHdr.header === true, JSON.stringify({ kind: dMentionHdr.kind, mentioned: dMentionHdr.mentioned }));
+  var dCmdHdr = tgDetectCommand_('/wd 🪴말씀데이트🪴\n' + longBody, 'worddatework_bot');
+  check('/wd + 🪴말씀데이트🪴 헤더(명령어+긴 양식) → worddate', dCmdHdr.kind === 'worddate' && tgLooksLikeLongWordDate_(dCmdHdr.body) === true, JSON.stringify({ kind: dCmdHdr.kind }));
+  var dOnly = tgDetectCommand_('🪴말씀데이트🪴', 'worddatework_bot');
+  check('header alone → worddate + headerOnly true', dOnly.kind === 'worddate' && dOnly.headerOnly === true, JSON.stringify({ kind: dOnly.kind, headerOnly: dOnly.headerOnly }));
+  check('말씀데이트 양식 (no slash) → form', tgDetectCommand_('말씀데이트 양식', 'worddatework_bot').kind === 'form');
+
+  /* 23. 🔸소속 줄임 표기 → grade/department */
+  var affCases = [
+    ['중1-1', '중1', '1부'], ['중1-1부', '중1', '1부'], ['중1/1', '중1', '1부'], ['중1 1부', '중1', '1부'],
+    ['중1-1반', '중1', '1부'], ['중1 1반', '중1', '1부'], ['중1 1', '중1', '1부'], ['중1/1부', '중1', '1부'],
+    ['고2B-3', '고2B', '3부'], ['고2b-3부', '고2B', '3부'], ['고2B 3부', '고2B', '3부'],
+    ['고3A-10', '고3A', '10부'], ['고3a-10부', '고3A', '10부']
+  ];
+  affCases.forEach(function (c) {
+    var a = tgSplitAffiliation_(c[0], grades);
+    check('소속 "' + c[0] + '" → ' + c[1] + ' / ' + c[2], !!a && a.grade === c[1] && a.department === c[2], JSON.stringify(a));
+  });
+  var longB = LONG_EX.replace('🔸이름: 김하은', '🔸이름: 김민수').replace('🔸소속: 중1-1', '🔸소속: 고2B-3')
+    .replace('🔸교사: 한지민\n', '').replace('🔸만남일: 2026.12.29(1회차)', '🔸만남일: 2026.12.30')
+    .replace('- 1회차: 하나님의 존재성', '- 2회차: 고2B 말씀');
+  var r23 = processText(longB);
+  check('long + 🔸소속: 고2B-3 → 김민수 S92 (고2B 3부), 회차 없음 → round 0(자동 회차)',
+    r23.out && r23.out.ok && r23.out.record.studentId === 'S92' && r23.out.record.studentGrade === '고2B' && r23.out.record.studentDepartment === '3부'
+    && r23.out.record.round === 0 && r23.out.record.date === '2026-12-30',
+    r23.out && r23.out.ok ? JSON.stringify([r23.out.record.studentId, r23.out.record.round]) : (r23.out && r23.out.reply));
+  var r23b = processText('/wd 중1-1 김하은 | 한 줄 소속 줄임 나눔');
+  check('/wd 중1-1 김하은 | … → S01', r23b.out && r23b.out.ok && r23b.out.record.studentId === 'S01' && r23b.out.record.content === '한 줄 소속 줄임 나눔', r23b.out && r23b.out.ok ? r23b.out.record.studentId : (r23b.out && r23b.out.reply));
+  var r23c = processText('/wd 중1 1부 김하은 | 기존 한 줄 유지');
+  check('/wd 중1 1부 김하은 | … 기존 방식 유지', r23c.out && r23c.out.ok && r23c.out.record.studentId === 'S01', r23c.out && r23c.out.ok ? r23c.out.record.studentId : (r23c.out && r23c.out.reply));
+  var r23d = processText('/말씀데이트\n🔸이름: 김하은\n🔸소속: 중1-1\n🔸교사: 한지민\n🔸내용: 소속 줄임 표기 짧은 양식');
+  check('짧은 🔸 양식(소속: 중1-1) → S01 · 교사 한지민', r23d.out && r23d.out.ok && r23d.out.record.studentId === 'S01' && r23d.out.record.teacherId === 'M07', r23d.out && r23d.out.ok ? r23d.out.record.studentId : (r23d.out && r23d.out.reply));
+
+  /* 24. 4번 달성여부만 있고 2번이 비었을 때 · 표시 변형 · 현단계 이름 생략 */
+  var onlyAch = LONG_EX.replace('2. 학습목표\n- 죄로 인해 사람이 죽게 됨을 깨닫고, 예수님께서 죄의 해결책임을 이해한다.\n- 하나님께서 모든 사람을 구원하기 위해 6천년이 걸릴 수 밖에 없음을 이해한다.\n', '2. 학습목표\n');
+  var r24 = processText(onlyAch);
+  check('long: 2번 비고 4번만 → 4번 문구에서 goals 추출 (⭕️/❌)',
+    r24.out && r24.out.ok && r24.out.record.report.goals.length === 2 && r24.out.record.report.goals[0].done === true
+    && r24.out.record.report.goals[1].done === false && r24.out.record.report.goals[0].text.indexOf('죄로 인해') === 0,
+    r24.out && r24.out.ok ? JSON.stringify(r24.out.record.report.goals) : (r24.out && r24.out.reply));
+  var markForm = ['🪴말씀데이트🪴', '🔸이름: 김하은', '🔸소속: 중1-1', '🔸만남일: 2026.12.29', '🔸현단계: 0단계',
+    '1) 교사와 연락이 된다.(O)', '2) 자신의 이야기를 솔직하게 이야기 한다.(X)', '3) 교사의 말씀데이트 제안에 응해준다.(✅)',
+    '3. 내용(간단히)', '표시 변형 테스트'].join('\n');
+  var r25 = processText(markForm);
+  check('marks: (O)/(X)/(✅) · 현단계 이름 없으면 STAGE_DEFS 제목 자동',
+    r25.out && r25.out.ok && r25.out.record.report.stage_items.length === 3 && r25.out.record.report.stage_items[0].checked === true
+    && r25.out.record.report.stage_items[1].checked === false && r25.out.record.report.stage_items[2].checked === true
+    && r25.out.record.report.stage_title === '교사에게 마음열기',
+    r25.out && r25.out.ok ? JSON.stringify([r25.out.record.report.stage_items, r25.out.record.report.stage_title]) : (r25.out && r25.out.reply));
+
+  /* 25. /양식 텍스트 — 🪴말씀데이트🪴 양식이 그대로 파싱되고, 그대로 보내면 내용 없음으로 안전하게 막힘 */
+  var formTxt = tgFormText_();
+  var dForm = tgDetectCommand_(formTxt, 'worddatework_bot');
+  check('/양식 template: 🪴말씀데이트🪴 시작 · 🔸소속: 중1-1 · 🔸교사 · /wd 중1-1 안내 1줄',
+    formTxt.indexOf('🪴말씀데이트🪴') === 0 && dForm.kind === 'worddate' && formTxt.indexOf('🔸소속: 중1-1') >= 0
+    && formTxt.indexOf('🔸교사:') >= 0 && formTxt.indexOf('/wd 중1-1') >= 0, formTxt.slice(0, 80));
+  var rf = tgParseWordDateFields_(formTxt, grades);
+  check('/양식 template 자체가 긴 양식으로 파싱됨 (김하은 · 중1 · 1부 · 한지민 · 단계 3 · 이해도 중 · 내용 빈칸)',
+    rf.source === 'long' && rf.student === '김하은' && rf.grade === '중1' && rf.department === '1부' && rf.teacher === '한지민'
+    && (rf.stageItems || []).length === 3 && rf.understanding === '중' && rf.content === '',
+    JSON.stringify({ student: rf.student, grade: rf.grade, dept: rf.department, items: (rf.stageItems || []).length, content: rf.content }));
+  var rForm = processText(formTxt);
+  check('/양식 template 그대로 보내면 missing_content (엉뚱한 기록 방지)', !rForm.out.ok && rForm.out.code === 'missing_content', rForm.out && rForm.out.code);
 
   var passed = results.filter(function (x) { return x.ok; }).length;
   var failed = results.filter(function (x) { return !x.ok; });
