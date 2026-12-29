@@ -4949,7 +4949,11 @@ const ICONS = {
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
-  sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>'
+  sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
+  menu: '<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
 };
 
 function icon(name, size = 18, cls = '') {
@@ -5272,7 +5276,13 @@ const state = {
   /* 캘린더 검색·필터 (과장 이상은 기본 보기에서 내 일정+전체 공지만 보여 주고, 필터 시 전 학년 조회) */
   calFilter: { grade: '', dept: '', teacher: '', q: '' },
   /* 보고서 기간 퀵 탭: 'week' | 'month' | 'quarter' | 'year' */
-  calRepPeriod: 'week'
+  calRepPeriod: 'week',
+  /* v9: ☰ 왼쪽 슬라이드 드로어 · 상단 글로벌 학생 검색 · 홈 대시보드 */
+  drawerOpen: false,
+  globalSearchQ: '',
+  homeDept: '',            /* 홈 부서 필터 (과장 이상: '' 전체 | 부서명) */
+  homeWeekAnchor: '',      /* 홈 주간 기준일 ('' 이면 최근 기록 주로 자동) */
+  homeTrendPeriod: '8w'    /* 출석률 추이: '8w' 최근 8주 | '12m' 최근 12개월 | 'quarter' 분기별 1Q~4Q */
 };
 
 /* =========================================================
@@ -8720,6 +8730,11 @@ function applyAuth(data) {
   state.cultureModal = null;
   state.calFilter = { grade: '', dept: '', teacher: '', q: '' };
   state.calRepPeriod = 'week';
+  state.drawerOpen = false;
+  state.globalSearchQ = '';
+  state.homeDept = '';
+  state.homeWeekAnchor = '';
+  state.homeTrendPeriod = '8w';
   invalidateAttIndex(); invalidateStageIndex();
 }
 function applyDataPayload(data) {
@@ -8760,6 +8775,7 @@ function enterApp(data) {
 function routeFromHash() {
   if (!isGatePassed()) { showGate(); return; } /* 게이트 통과 전에는 어떤 해시(#/admin 등)도 무시하고 게이트 화면만 */
   if (!state.token) { showLogin(); return; }
+  if (state.drawerOpen) closeDrawer();
   const { parts } = parseHash();
   const p0 = parts[0] || 'home';
   if (p0 === 'home') {
@@ -9180,19 +9196,207 @@ function applyOrgChartScale() {
   }
 }
 
-/* 통합 내비게이션 모델 (v7) — 고정 내비 5개 이하:
-   홈 · 나의 페이지 · 출결·회비 · 일정·보고 · 관리(서무 전용).
-   기존 해시 라우트(#/org, #/students, #/dues, #/stages, #/rooms, #/culture, #/approvals, #/report, #/calendar, #/admin 등)는 그대로 진입 가능. */
-function navModel() {
+/* v9: ☰ 왼쪽 슬라이드 드로어 메뉴 모델 — 기존 대/중/소 메뉴 구조와 직책별 권한을 100% 반영한다.
+   · 홈(종합 현황) · 나의 페이지
+   · 조직 · 학생 / 출결 · 회비 / 일정 · 보고 / 협조 · 룸(권한자만) / 관리(서무 전용) */
+function drawerMenuModel() {
   const me = state.me;
-  const items = [
-    { id: 'home', label: '홈', short: '홈', icon: 'home', href: '#/home', active: state.view === 'home' },
-    { id: 'my', label: '나의 페이지', short: '나의 페이지', icon: 'star', href: '#/my', active: state.view === 'my' },
-    { id: 'attendance', label: '출결·회비', short: '출결·회비', icon: 'checkSquare', href: '#/attendance', active: ['attendance', 'dues'].includes(state.view) },
-    { id: 'calendar', label: '일정·보고', short: '일정·보고', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' }
-  ];
-  if (isAdmin(me)) items.push({ id: 'admin', label: '관리', short: '관리', icon: 'admin', href: '#/admin', active: state.view === 'admin', admin: true });
-  return items;
+  const ap = approvalPendingCounts();
+  const inReport = state.view === 'calendar' && state.calMode === 'report';
+  const groups = [];
+  groups.push({
+    title: '기본', id: 'base', items: [
+      { id: 'home', label: '종합 현황', icon: 'home', href: '#/home', active: state.view === 'home' },
+      { id: 'my', label: '나의 페이지', icon: 'star', href: '#/my', active: state.view === 'my' }
+    ]
+  });
+  groups.push({
+    title: '조직 · 학생', id: 'orgstudents', items: [
+      { id: 'org', label: '조직도', icon: 'org', href: '#/org', active: state.view === 'org' },
+      { id: 'students', label: '학생 관리', icon: 'students', href: '#/students', active: state.view === 'list' || state.view === 'profile' },
+      { id: 'stages', label: '성장 현황', icon: 'trendUp', href: '#/stages', active: state.view === 'stages' }
+    ]
+  });
+  groups.push({
+    title: '출결 · 회비', id: 'attdues', items: [
+      { id: 'attendance', label: '예배 출결', icon: 'checkSquare', href: '#/attendance', active: state.view === 'attendance' },
+      { id: 'dues', label: '회비', icon: 'wallet', href: '#/dues', active: state.view === 'dues' }
+    ]
+  });
+  groups.push({
+    title: '일정 · 보고', id: 'calrep', items: [
+      { id: 'calendar', label: '캘린더', icon: 'calendar', href: '#/calendar', active: state.view === 'calendar' && !inReport },
+      { id: 'report', label: '보고서', icon: 'listCheck', href: '#/report', active: state.view === 'calendar' && inReport }
+    ]
+  });
+  const collabItems = [];
+  if (canViewRoomsMenu(me)) collabItems.push({ id: 'rooms', label: '룸 신청', icon: 'door', href: '#/rooms', active: state.view === 'rooms' });
+  collabItems.push({ id: 'culture', label: '문화부 협조', icon: 'megaphone', href: '#/culture', active: state.view === 'culture' });
+  if (canAccessApprovals(me)) collabItems.push({ id: 'approvals', label: '승인 관리', icon: 'shield', href: '#/approvals', active: state.view === 'approvals', badge: ap.total });
+  if (collabItems.length) groups.push({ title: '협조 · 룸', id: 'collab', items: collabItems });
+  if (isAdmin(me)) {
+    groups.push({
+      title: '관리', id: 'admin', adminOnly: true, items: [
+        { id: 'admin-org', label: '학년 · 부서 · 동아리 · 직책', icon: 'admin', href: '#/admin/org', active: state.view === 'admin' && state.adminTab === 'org' },
+        { id: 'admin-staff', label: '조직 인원 · 권한', icon: 'org', href: '#/admin/staff', active: state.view === 'admin' && state.adminTab === 'staff' },
+        { id: 'admin-placement', label: '조직 배치', icon: 'students', href: '#/admin/placement', active: state.view === 'admin' && state.adminTab === 'placement' },
+        { id: 'admin-sheet', label: '시스템', icon: 'shield', href: '#/admin/sheet', active: state.view === 'admin' && state.adminTab === 'sheet' }
+      ]
+    });
+  }
+  return groups;
+}
+function staffScopeSuffix(me) {
+  if (!me) return '';
+  if (isLeadTeacherRole(me.role)) return me.grade ? ` · ${me.grade}` : '';
+  if (isTeacherRole(me.role)) {
+    const parts = [];
+    if (me.grade) parts.push(me.grade);
+    if (me.department) parts.push(me.department);
+    if (me.club) parts.push(me.club);
+    return parts.length ? ` · ${parts.join(' ')}` : '';
+  }
+  return '';
+}
+function nameInitial(name) {
+  const t = String(name === null || name === undefined ? '' : name).trim();
+  return t ? Array.from(t)[0] : '?';
+}
+function renderDrawer() {
+  const me = state.me;
+  const mode = state.mode;
+  const groups = drawerMenuModel();
+  const open = state.drawerOpen === true;
+  const groupsHtml = groups.map(g => `
+    <div class="drawer-group ${g.adminOnly ? 'is-admin' : ''}" data-drawer-group="${g.id}">
+      <div class="drawer-group-title"><span>${esc(g.title)}</span>${g.adminOnly ? '<span class="drawer-group-tag">서무 전용</span>' : ''}</div>
+      ${g.items.map(it => `<a class="drawer-item ${it.active ? 'active' : ''}" href="${it.href}" data-action="drawer-nav" data-drawer-item="${it.id}" data-testid="drawer-item-${it.id}"${it.active ? ' aria-current="page"' : ''}>
+        ${icon(it.icon, 19)}<span class="drawer-item-label">${esc(it.label)}</span>${it.badge ? `<span class="drawer-item-badge" data-testid="drawer-badge-${it.id}">${it.badge}</span>` : ''}
+      </a>`).join('')}
+    </div>`).join('');
+  return `
+  <div class="drawer-backdrop ${open ? 'open' : ''}" id="drawer-backdrop" data-action="drawer-close" data-testid="drawer-backdrop" aria-hidden="true"></div>
+  <aside class="drawer ${open ? 'open' : ''}" id="app-drawer" data-testid="app-drawer" aria-label="메인 메뉴" aria-hidden="${open ? 'false' : 'true'}"${open ? '' : ' inert'}>
+    <div class="drawer-head">
+      <div class="drawer-head-top">
+        <a class="drawer-brand" href="#/home" data-action="drawer-nav" data-testid="drawer-brand" aria-label="조직 인사데이터 홈">
+          <span class="brand-mark drawer-mark">${icon('org', 18)}</span>
+          <span class="drawer-brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
+        </a>
+        <button type="button" class="drawer-close" data-action="drawer-close" data-testid="drawer-close" aria-label="메뉴 닫기">${icon('x', 20)}</button>
+      </div>
+      <div class="drawer-user" data-testid="drawer-user">
+        <span class="drawer-avatar" aria-hidden="true">${esc(nameInitial(me.name))}</span>
+        <span class="drawer-user-text"><b data-testid="drawer-user-name">${esc(me.name)}</b><small data-testid="drawer-user-role">${esc(me.role)}${esc(staffScopeSuffix(me))}</small></span>
+      </div>
+    </div>
+    <nav class="drawer-nav" aria-label="전체 메뉴">${groupsHtml}</nav>
+    <div class="drawer-foot">
+      <button type="button" class="mode-badge drawer-mode ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span>${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span></button>
+      <div class="drawer-foot-actions">
+        <button type="button" class="drawer-foot-btn" data-action="lock-gate" data-testid="lock-gate">${icon('lock', 15)} 잠금</button>
+        <button type="button" class="drawer-foot-btn" data-action="logout" data-testid="logout">${icon('logout', 15)} 로그아웃</button>
+      </div>
+    </div>
+  </aside>`;
+}
+function setDrawerOpenDom(open) {
+  const d = document.getElementById('app-drawer');
+  const bd = document.getElementById('drawer-backdrop');
+  if (d) {
+    d.classList.toggle('open', open);
+    d.setAttribute('aria-hidden', open ? 'false' : 'true');
+    try { d.inert = !open; } catch (e) {}
+  }
+  if (bd) bd.classList.toggle('open', open);
+  const hb = document.querySelector('[data-testid="drawer-open"]');
+  if (hb) hb.setAttribute('aria-expanded', open ? 'true' : 'false');
+  document.body.classList.toggle('drawer-open', !!open);
+}
+function openDrawer() {
+  state.drawerOpen = true;
+  setDrawerOpenDom(true);
+  const c = document.querySelector('[data-testid="drawer-close"]');
+  if (c) { try { c.focus({ preventScroll: true }); } catch (e) {} }
+}
+function closeDrawer() {
+  state.drawerOpen = false;
+  setDrawerOpenDom(false);
+}
+
+/* ---------- 상단 바: 알림(승인 대기 / 내 이번 주 미진행 일정) · 글로벌 학생 검색 ---------- */
+function topbarBellInfo() {
+  const me = state.me;
+  if (!me) return { count: 0, target: '#/home', kind: 'none', label: '알림' };
+  if (canAccessApprovals(me)) {
+    const ap = approvalPendingCounts();
+    return { count: ap.total, target: '#/approvals', kind: 'approvals', label: ap.total > 0 ? `승인 대기 ${ap.total}건 — 승인 관리로 이동` : '승인 관리' };
+  }
+  const wk = calWeekRange(todayYmd());
+  const n = (state.calendar || []).filter(ev => ev && ev.teacher_id === me.id && ev.status !== CAL_STATUS_DONE && ev.date >= wk.start && ev.date <= wk.end).length;
+  return { count: n, target: '#/my', kind: 'my-week', label: n > 0 ? `이번 주 미진행 일정 ${n}건 — 나의 페이지로 이동` : '나의 페이지로 이동' };
+}
+function renderGlobalSearchBox() {
+  return `<div class="global-search" data-testid="global-search">
+      ${icon('search', 17, 'global-search-ico')}
+      <input id="global-search-input" class="global-search-input" type="search" placeholder="학생 검색" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escAttr(state.globalSearchQ || '')}" data-testid="global-search-input" aria-label="학생 검색" role="combobox" aria-expanded="false" aria-controls="global-search-drop">
+      <div class="global-search-drop" id="global-search-drop" data-testid="global-search-drop" role="listbox" aria-label="학생 검색 결과" hidden></div>
+    </div>`;
+}
+/* 글로벌 학생 검색 결과 — 권한 범위(canViewStudent) 안에서만: 교사=담당 부서(+동아리), 주교사=담당 학년, 과장 이상=전 학년 */
+function globalSearchResults(q) {
+  const t = String(q || '').trim().toLowerCase();
+  if (!t) return [];
+  const me = state.me;
+  const scored = [];
+  (state.students || []).forEach(s => {
+    if (!s || !canViewStudent(me, s)) return;
+    const name = String(s.name || '').toLowerCase();
+    const hay = `${s.name || ''} ${s.grade || ''} ${s.department || ''} ${s.club || ''}`.toLowerCase();
+    if (!hay.includes(t)) return;
+    let score = 3;
+    if (name === t) score = 0;
+    else if (name.startsWith(t)) score = 1;
+    else if (name.includes(t)) score = 2;
+    scored.push({ s, score });
+  });
+  scored.sort((a, b) => a.score - b.score || compareGradeNames(a.s.grade, b.s.grade) || compareDeptNames(a.s.department, b.s.department) || String(a.s.name).localeCompare(String(b.s.name), 'ko'));
+  return scored.slice(0, 8).map(x => x.s);
+}
+function updateGlobalSearchDrop() {
+  const input = document.getElementById('global-search-input');
+  const drop = document.getElementById('global-search-drop');
+  if (!input || !drop) return;
+  const q = String(input.value || '');
+  state.globalSearchQ = q;
+  const t = q.trim();
+  if (!t) { drop.hidden = true; drop.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); return; }
+  const results = globalSearchResults(t);
+  const scopeNote = isManagerUp(state.me) ? '전 학년에서 검색' : '내 조회 범위에서 검색';
+  if (!results.length) {
+    drop.innerHTML = `<div class="global-search-empty" data-testid="global-search-empty">${icon('search', 16)}<span>'${esc(t)}' 검색 결과가 없습니다. <small>${esc(scopeNote)}</small></span></div>`;
+  } else {
+    drop.innerHTML = `<div class="global-search-head"><span>학생 <b>${results.length}</b>건</span><small>${esc(scopeNote)}</small></div>` + results.map(s => `<button type="button" class="global-search-item" role="option" data-action="global-search-pick" data-id="${escAttr(s.id)}" data-testid="global-search-item-${escAttr(s.id)}">
+        <span class="gs-avatar" aria-hidden="true">${esc(nameInitial(s.name))}</span>
+        <span class="gs-text"><b>${esc(s.name)}</b><small>${esc(s.grade)} · ${esc(s.department)}${s.club ? ` · ${esc(s.club)}` : ''}</small></span>
+        ${icon('chevron', 15, 'gs-chev')}
+      </button>`).join('');
+  }
+  drop.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+}
+function hideGlobalSearchDrop() {
+  const drop = document.getElementById('global-search-drop');
+  const input = document.getElementById('global-search-input');
+  if (drop) { drop.hidden = true; drop.innerHTML = ''; }
+  if (input) input.setAttribute('aria-expanded', 'false');
+}
+function globalSearchPick(id) {
+  const s = (state.students || []).find(x => x.id === id);
+  if (!s || !canViewStudent(state.me, s)) { toast('해당 학생은 조회 범위 밖입니다.', 'error'); return; }
+  state.globalSearchQ = '';
+  hideGlobalSearchDrop();
+  navigate('#/student/' + encodeURIComponent(id));
 }
 
 /* 통합 탭 안의 상단 서브탭(조직도↔학생↔성장 · 출결↔회비 · 룸↔문화부↔승인 관리) */
@@ -9232,8 +9436,6 @@ function renderSectionSubtabs(kind) {
 function renderShell() {
   const me = state.me;
   const mode = state.mode;
-  const navItems = navModel();
-  const navBadge = (n, testid) => n > 0 ? `<span class="nav-badge" data-testid="${testid}">${n}</span>` : '';
   const viewHtml =
     state.view === 'home' ? renderHomeView() :
     state.view === 'my' ? renderMyPageView() :
@@ -9251,31 +9453,31 @@ function renderShell() {
     state.view === 'deptProfile' ? renderScopeProfileView('dept', state.currentDept) :
     state.view === 'gradeProfile' ? renderScopeProfileView('grade', state.currentGrade) :
     state.view === 'admin' ? renderAdminView() : '';
-  const scopeLabel = isLeadTeacherRole(me.role) ? ` · ${esc(me.grade)}` : isTeacherRole(me.role) ? ` · ${esc(me.grade ? `${me.grade} ` : '')}${esc(me.department)}` : '';
+  const scopeLabel = staffScopeSuffix(me);
+  const bell = topbarBellInfo();
   return `
-  <header class="topbar">
+  ${renderDrawer()}
+  <header class="topbar v9-topbar" data-testid="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/home" aria-label="조직 인사데이터 홈">
+      <button type="button" class="hamburger-btn" data-action="drawer-open" data-testid="drawer-open" aria-label="메뉴 열기" aria-controls="app-drawer" aria-expanded="${state.drawerOpen ? 'true' : 'false'}">${icon('menu', 22)}</button>
+      <a class="brand topbar-brand" href="#/home" aria-label="조직 인사데이터 홈" data-testid="topbar-brand">
         <span class="brand-mark">${icon('org', 19)}</span>
         <span class="brand-text"><b>조직 인사데이터</b><small>Organization HR</small></span>
       </a>
-      <nav class="topnav" aria-label="주요 메뉴">
-        ${navItems.map(n => `<a class="topnav-item ${n.admin ? 'topnav-admin' : ''} ${n.active ? 'active' : ''}" href="${n.href}" data-nav="${n.id}"${n.admin ? ' data-testid="nav-admin"' : ` data-testid="nav-${n.id}"`}>${icon(n.icon, 17)}<span>${n.label}</span>${navBadge(n.badge || 0, `nav-badge-${n.id}`)}</a>`).join('')}
-      </nav>
+      ${renderGlobalSearchBox()}
       <div class="topbar-right">
-        <button class="mode-badge ${mode}" data-action="open-sheet-modal" title="시트 연동 설정" data-testid="mode-badge">${icon(mode === 'sheet' ? 'link' : 'info', 14)}<span class="mode-full">${mode === 'sheet' ? '구글 시트 연동' : '데모 모드'}</span><span class="mode-short">${mode === 'sheet' ? '시트' : '데모'}</span></button>
-        <span class="user-chip" data-testid="user-chip">
-          <span class="user-chip-text"><b>${esc(me.name)}</b><span class="role-badge role-${roleClass(me.role)}">${esc(me.role)}${scopeLabel}</span></span>
-        </span>
-        <button class="icon-btn" data-action="lock-gate" title="잠금 (입구 다시 잠그기)" aria-label="입구 잠금" data-testid="lock-gate">${icon('lock', 18)}</button>
-        <button class="icon-btn" data-action="logout" title="로그아웃" aria-label="로그아웃" data-testid="logout">${icon('logout', 18)}</button>
+        <button type="button" class="topbar-icon-btn bell-btn" data-action="topbar-bell" data-testid="topbar-bell" data-count="${bell.count}" data-kind="${escAttr(bell.kind)}" title="${escAttr(bell.label)}" aria-label="${escAttr(bell.label)}">
+          ${icon('bell', 20)}
+          ${bell.count > 0 ? `<span class="bell-badge" data-testid="topbar-bell-badge">${bell.count > 99 ? '99+' : bell.count}</span>` : ''}
+        </button>
+        <button type="button" class="avatar-chip" data-action="drawer-open" data-testid="user-chip" title="${escAttr(`${me.name} · ${me.role}`)}" aria-label="메뉴 · 내 정보 (${escAttr(me.name)})">
+          <span class="avatar-circle" data-testid="user-avatar" aria-hidden="true">${esc(nameInitial(me.name))}</span>
+          <span class="avatar-chip-text" data-testid="user-chip-text"><b>${esc(me.name)}</b><span class="role-badge role-${roleClass(me.role)}">${esc(me.role)}${esc(scopeLabel)}</span></span>
+        </button>
       </div>
     </div>
   </header>
-  <main class="main" id="main">${viewHtml}</main>
-  <nav class="bottomnav" aria-label="하단 메뉴">
-    ${navItems.map(n => `<a class="bottomnav-item ${n.active ? 'active' : ''}" href="${n.href}" data-nav-m="${n.id}">${icon(n.icon, 21)}<span>${n.short}</span>${navBadge(n.badge || 0, `nav-badge-m-${n.id}`)}</a>`).join('')}
-  </nav>`;
+  <main class="main" id="main">${viewHtml}</main>`;
 }
 
 /* =========================================================
@@ -9423,26 +9625,37 @@ function renderMyReportCard(sum) {
   </section>`;
 }
 function renderMyHomeCard() {
+  const me = state.me;
   const sum = mySummaryData();
   const sunTxt = sum.sun && sum.sun.rate !== null ? fmtRate(sum.sun.rate) : '–';
   const wedTxt = sum.wed && sum.wed.rate !== null ? fmtRate(sum.wed.rate) : '–';
-  return `<section class="my-home-card" data-testid="my-home-section">
+  const info = staffScopeInfo(me);
+  const cls = roleClass(me.role);
+  const scopeTxt = [
+    isLeadTeacherRole(me.role) && me.grade ? `${me.grade} 담당` : '',
+    isTeacherRole(me.role) ? `${me.grade ? me.grade + ' ' : ''}${me.department || ''}${me.club ? `${me.department ? ' · ' : ''}${me.club}` : ''}`.trim() : '',
+    isManagerUp(me) ? (info.scope || '전체 학생 열람·관리') : ''
+  ].filter(Boolean).join(' · ') || '조직 구성원';
+  return `<section class="my-home-card v9-my-card" data-testid="my-home-section">
     <div class="my-home-top">
-      <div class="my-home-title"><span aria-hidden="true">★</span> 나의 페이지</div>
-      <a class="my-home-more" href="#/my" data-testid="my-home-link-page">전체 보기 ${icon('chevron', 14)}</a>
+      <div class="my-home-title">${icon('star', 14)} 나의 페이지</div>
+      <a class="my-home-more" href="#/my" data-testid="my-home-link-page">전체 보기 ${icon('chevron', 13)}</a>
     </div>
-    ${renderMyProfileCard()}
-    <div class="my-home-stats" data-testid="my-home-stats">
-      <span class="my-home-pill"><small>담당</small><b>${sum.count}명</b></span>
-      <span class="my-home-pill sun"><small>주일</small><b>${esc(sunTxt)}</b></span>
-      <span class="my-home-pill wed"><small>수요</small><b>${esc(wedTxt)}</b></span>
-      <span class="my-home-pill dues"><small>회비</small><b>${sum.duesRate}%</b></span>
-      <span class="my-home-pill ${sum.missed ? 'warn' : ''}"><small>두 달 미만남</small><b>${sum.missed}명</b></span>
-    </div>
-    <div class="my-home-actions">
-      <a class="btn btn-outline btn-sm" href="#/my" data-testid="my-home-action-week">${icon('clock', 14)} 이번 주 할 일 ${sum.myWeekPlanned.length}건</a>
-      <a class="btn btn-outline btn-sm" href="#/report" data-action="open-week-report" data-testid="my-home-action-report">${icon('copy', 14)} 내 보고서</a>
-      <a class="btn btn-outline btn-sm" href="#/attendance" data-testid="my-home-action-att">${icon('checkSquare', 14)} 출결·회비</a>
+    <div class="v9-my-body">
+      <a class="v9-my-profile" href="#/my" data-testid="my-home-profile-link" aria-label="나의 페이지로 이동">
+        <span class="my-avatar v9-my-avatar" aria-hidden="true">${icon('user', 18)}</span>
+        <span class="v9-my-id">
+          <span class="v9-my-name"><b>${esc(me.name)}</b><span class="role-badge role-${cls}">${esc(me.role)}</span></span>
+          <small>${esc(scopeTxt)}</small>
+        </span>
+      </a>
+      <div class="my-home-stats v9-my-stats" data-testid="my-home-stats">
+        <span class="my-home-pill"><small>담당</small><b>${sum.count}명</b></span>
+        <span class="my-home-pill sun"><small>주일</small><b>${esc(sunTxt)}</b></span>
+        <span class="my-home-pill wed"><small>수요</small><b>${esc(wedTxt)}</b></span>
+        <span class="my-home-pill dues"><small>회비</small><b>${sum.duesRate}%</b></span>
+        <span class="my-home-pill ${sum.missed ? 'warn' : ''}"><small>두 달 미만남</small><b>${sum.missed}명</b></span>
+      </div>
     </div>
   </section>`;
 }
@@ -9467,8 +9680,295 @@ function renderMyPageView() {
     ${renderMyReportCard(sum)}
   </div>`;
 }
+/* =========================================================
+   11-1-1. v9 홈 대시보드 (종합 현황) — 스파크라인 KPI 4종 · 출석률 추이 영역 그래프 · 주간 이동
+   ========================================================= */
+const HOME_ACTIVITY_TYPES = ['말씀데이트', '심방', '상담'];
+function homeWeekAnchorYmd() {
+  const a = state.homeWeekAnchor;
+  if (a && parseYmd(a)) return a;
+  /* 기본: 이번 주에 출석 기록이 있으면 오늘, 없으면 가장 최근 기록이 있는 날(최근 기록 주) */
+  const today = todayYmd();
+  const cur = calWeekRange(today);
+  const recs = state.attendance || [];
+  let maxDate = '';
+  let hasCur = false;
+  for (let i = 0; i < recs.length; i++) {
+    const d = recs[i] && recs[i].date;
+    if (!d) continue;
+    if (d > maxDate) maxDate = d;
+    if (d >= cur.start && d <= cur.end) hasCur = true;
+  }
+  if (hasCur) return today;
+  return maxDate || today;
+}
+function homeWeekRangeLabel(start, end) {
+  const s = String(start || '').replace(/-/g, '.');
+  const sameYear = String(start || '').slice(0, 4) === String(end || '').slice(0, 4);
+  const e = sameYear ? String(end || '').slice(5).replace(/-/g, '.') : String(end || '').replace(/-/g, '.');
+  return `${s} - ${e}`;
+}
+function homeScopeStudents() {
+  const me = state.me;
+  let list = myScopeStudents();
+  const dept = isManagerUp(me) ? (state.homeDept || '') : '';
+  if (dept) list = list.filter(s => s.department === dept);
+  return list;
+}
+function homeDashboardModel() {
+  const me = state.me;
+  const anchor = homeWeekAnchorYmd();
+  const range = calWeekRange(anchor);
+  const prevRange = calWeekRange(addDaysYmd(range.start, -7));
+  const students = homeScopeStudents();
+  const idSet = new Set(students.map(s => s.id));
+  const baseMonth = String(anchor).slice(0, 7);
+  /* 최근 8주 (끝 = 선택한 주) */
+  const weeks = [];
+  const dayWk = {};
+  for (let i = 7; i >= 0; i--) {
+    const start = addDaysYmd(range.start, -7 * i);
+    const end = addDaysYmd(start, 6);
+    weeks.push({ start, end, label: `${Number(end.slice(5, 7))}/${end.slice(8, 10)}` });
+  }
+  weeks.forEach((w, i) => { for (let d = 0; d < 7; d++) dayWk[addDaysYmd(w.start, d)] = i; });
+  /* 최근 12개월 (끝 = 기준월) · 회비는 그중 뒤 8개월 */
+  const months = [];
+  for (let i = 11; i >= 0; i--) months.push(shiftMonth(baseMonth, -i));
+  const monthIdx = {}; months.forEach((m, i) => { monthIdx[m] = i; });
+  const duesMonths = months.slice(4);
+  const duesIdx = {}; duesMonths.forEach((m, i) => { duesIdx[m] = i; });
+  const wStats = weeks.map(() => ({ total: 0, main: 0 }));
+  const wPresent = weeks.map(() => new Set());
+  const mStats = months.map(() => ({ total: 0, main: 0 }));
+  const qStats = [0, 1, 2, 3].map(() => ({ total: 0, main: 0 }));
+  const qYear = String(anchor).slice(0, 4);
+  (state.attendance || []).forEach(r => {
+    if (!r || r.archived === true || !idSet.has(r.student_id)) return;
+    if (!ATT_STATUSES.includes(r.status)) return;
+    const isMain = r.status === ATT_MAIN_STATUS;
+    const wi = dayWk[r.date];
+    if (wi !== undefined) {
+      wStats[wi].total += 1;
+      if (isMain) { wStats[wi].main += 1; wPresent[wi].add(r.student_id); }
+    }
+    const mi = monthIdx[String(r.date || '').slice(0, 7)];
+    if (mi !== undefined) {
+      mStats[mi].total += 1;
+      if (isMain) mStats[mi].main += 1;
+    }
+    if (String(r.date || '').slice(0, 4) === qYear) {
+      const q = Math.floor((Number(String(r.date).slice(5, 7)) - 1) / 3);
+      if (qStats[q]) { qStats[q].total += 1; if (isMain) qStats[q].main += 1; }
+    }
+  });
+  /* 회비 — 월별 완료·면제 건수 (면제 제외 대상 = 학생 수 - 면제) */
+  const dStats = duesMonths.map(() => ({ paid: 0, exempt: 0, seen: 0 }));
+  (state.dues || []).forEach(d => {
+    if (!d || !idSet.has(d.student_id)) return;
+    const di = duesIdx[d.month];
+    if (di === undefined) return;
+    dStats[di].seen += 1;
+    if (d.status === '완납') dStats[di].paid += 1;
+    else if (d.status === '면제') dStats[di].exempt += 1;
+  });
+  const duesRateOf = (i) => {
+    if (!dStats[i] || dStats[i].seen === 0) return null;
+    const target = students.length - dStats[i].exempt;
+    if (target <= 0) return null;
+    return (dStats[i].paid / target) * 100;
+  };
+  /* 말씀데이트·심방·상담 (진행 완료) — 주별 건수 */
+  const evWeeks = weeks.map(() => 0);
+  const curByType = { '말씀데이트': 0, '심방': 0, '상담': 0 };
+  (state.calendar || []).forEach(ev => {
+    if (!ev || ev.status !== CAL_STATUS_DONE) return;
+    if (!HOME_ACTIVITY_TYPES.includes(ev.type)) return;
+    const ids = Array.isArray(ev.student_ids) ? ev.student_ids : [];
+    if (!ids.some(id => idSet.has(id))) return;
+    const wi = dayWk[ev.date];
+    if (wi === undefined) return;
+    evWeeks[wi] += 1;
+    if (wi === 7 && curByType[ev.type] !== undefined) curByType[ev.type] += 1;
+  });
+  const rateOf = st => (st && st.total > 0 ? (st.main / st.total) * 100 : null);
+  const wRates = wStats.map(rateOf);
+  const mRates = mStats.map(rateOf);
+  const qRates = qStats.map(rateOf);
+  const wPresentCounts = wPresent.map(set => set.size);
+  const duesRates = duesMonths.map((_, i) => duesRateOf(i));
+  const curDuesIdx = duesMonths.length - 1;
+  const prevDuesIdx = duesMonths.length - 2;
+  const curDuesPaid = dStats[curDuesIdx] ? dStats[curDuesIdx].paid : 0;
+  const curDuesExempt = dStats[curDuesIdx] ? dStats[curDuesIdx].exempt : 0;
+  return {
+    me, anchor, range, prevRange, students, scopeCount: students.length,
+    baseMonth, weeks, months, duesMonths, qYear,
+    wStats, mStats, qStats, wRates, mRates, qRates, wPresentCounts, duesRates, evWeeks,
+    curRate: wRates[7], prevRate: wRates[6],
+    curPresent: wStats[7].total ? wPresentCounts[7] : null, prevPresent: wStats[6].total ? wPresentCounts[6] : null,
+    curEv: evWeeks[7], prevEv: evWeeks[6], curByType,
+    curDuesRate: duesRateOf(curDuesIdx), prevDuesRate: duesRateOf(prevDuesIdx),
+    curDuesPaid, curDuesExempt, curDuesTarget: students.length - curDuesExempt,
+    curRangeLabel: homeWeekRangeLabel(range.start, range.end),
+    prevRangeLabel: homeWeekRangeLabel(prevRange.start, prevRange.end)
+  };
+}
+function homeSmoothPath(pts) {
+  if (!pts || !pts.length) return '';
+  if (pts.length === 1) return `M${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  let d = `M${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  const tension = 0.85;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1.x + ((p2.x - p0.x) / 6) * tension;
+    let c1y = p1.y + ((p2.y - p0.y) / 6) * tension;
+    const c2x = p2.x - ((p3.x - p1.x) / 6) * tension;
+    let c2y = p2.y - ((p3.y - p1.y) / 6) * tension;
+    const loY = Math.min(p1.y, p2.y), hiY = Math.max(p1.y, p2.y);
+    c1y = Math.max(loY, Math.min(hiY, c1y));
+    c2y = Math.max(loY, Math.min(hiY, c2y));
+    d += ` C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+function homeSparkSvg(values, color, testid) {
+  const vals = (values || []).map(v => (v === null || v === undefined || Number.isNaN(Number(v))) ? null : Number(v));
+  const W = 104, H = 38, padX = 4, padY = 6;
+  const pts = vals.map((v, i) => ({ v, i })).filter(p => p.v !== null);
+  if (!pts.length) return `<svg class="home-spark" viewBox="0 0 ${W} ${H}" data-testid="${escAttr(testid)}" aria-hidden="true"></svg>`;
+  let minV = Math.min(...pts.map(p => p.v)), maxV = Math.max(...pts.map(p => p.v));
+  if (maxV - minV < 1e-9) { maxV += 1; minV -= 1; }
+  const xOf = i => padX + (W - padX * 2) * (vals.length <= 1 ? 0.5 : i / (vals.length - 1));
+  const yOf = v => padY + (H - padY * 2) * (1 - (v - minV) / (maxV - minV));
+  const xy = pts.map(p => ({ x: xOf(p.i), y: yOf(p.v) }));
+  const line = homeSmoothPath(xy);
+  const baseY = H - 1;
+  const area = xy.length >= 2 ? `${line} L${xy[xy.length - 1].x.toFixed(1)} ${baseY} L${xy[0].x.toFixed(1)} ${baseY} Z` : '';
+  const last = xy[xy.length - 1];
+  return `<svg class="home-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-testid="${escAttr(testid)}" aria-hidden="true">
+    ${area ? `<path d="${area}" fill="${color}" fill-opacity="0.13" stroke="none"/>` : ''}
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    ${last ? `<circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="2.6" fill="${color}"/>` : ''}
+  </svg>`;
+}
+function buildHomeTrendSvg(opts) {
+  const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
+  const labels = opts.labels || [];
+  const values = (opts.values || []).map(v => (v === null || v === undefined || Number.isNaN(Number(v))) ? null : Number(v));
+  const n = Math.max(1, labels.length);
+  const vals = values.filter(v => v !== null);
+  if (!vals.length) return `<div class="home-trend-empty" data-testid="home-trend-empty">${icon('info', 16)} 이 기간에는 출석 기록이 없습니다.</div>`;
+  const W = compact ? 360 : 640, H = compact ? 200 : 268;
+  const padL = compact ? 32 : 44, padR = compact ? 14 : 20, padT = compact ? 24 : 34, padB = compact ? 26 : 34;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const lo = Math.min(...vals, 80), hi = Math.max(...vals, 80);
+  let yMin = Math.max(0, Math.floor((lo - 2) / 10) * 10);
+  let yMax = Math.min(100, Math.ceil((hi + 2) / 10) * 10);
+  if (yMax - yMin < 15) { yMin = Math.max(0, yMin - 5); yMax = Math.min(100, yMax + 5); }
+  const span = Math.max(10, yMax - yMin);
+  const step = span <= 25 ? 5 : (span <= 50 ? 10 : 20);
+  const baseY = padT + innerH;
+  const xOf = i => (n === 1 ? padL + innerW / 2 : padL + (innerW * i) / (n - 1));
+  const yOf = v => padT + innerH * (1 - (v - yMin) / (yMax - yMin));
+  let grid = '';
+  for (let val = yMin; val <= yMax + 0.001; val += step) {
+    const y = yOf(val).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"${val === yMin ? '' : ' stroke-dasharray="3 4"'}/>`;
+    grid += `<text x="${padL - 7}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" class="home-trend-tick">${Math.round(val)}%</text>`;
+  }
+  const targetY = yOf(80).toFixed(1);
+  const target = `<line class="home-trend-target" x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="6 5" data-testid="home-trend-target"/><text x="${W - padR - 2}" y="${(Number(targetY) - 6).toFixed(1)}" text-anchor="end" class="home-trend-target-label">목표 80%</text>`;
+  let xlab = '';
+  const spacing = n > 1 ? innerW / (n - 1) : innerW;
+  const stride = spacing < (compact ? 25 : 27) ? 2 : 1;
+  labels.forEach((lb, i) => {
+    if ((n - 1 - i) % stride !== 0) return;
+    xlab += `<text x="${xOf(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" class="home-trend-xlab">${esc(lb)}</text>`;
+  });
+  const runs = [];
+  let cur = [];
+  values.forEach((v, i) => {
+    if (v === null) { if (cur.length) { runs.push(cur); cur = []; } }
+    else cur.push({ x: xOf(i), y: yOf(v), i, v });
+  });
+  if (cur.length) runs.push(cur);
+  const gid = 'homeTrendFill';
+  let area = '', lines = '', dots = '';
+  runs.forEach(run => {
+    const d = homeSmoothPath(run);
+    if (run.length >= 2) {
+      area += `<path class="home-trend-area" d="${d} L${run[run.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L${run[0].x.toFixed(1)} ${baseY.toFixed(1)} Z" fill="url(#${gid})"/>`;
+    }
+    lines += `<path class="home-trend-line" data-testid="home-trend-line" d="${d}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    run.forEach((p, k) => {
+      const isLast = (k === run.length - 1) && (run === runs[runs.length - 1]);
+      dots += isLast
+        ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10" fill="#2563eb" fill-opacity="0.16"/><circle class="home-trend-point is-last" data-testid="home-trend-point-${p.i}" data-index="${p.i}" data-value="${escAttr(p.v.toFixed(1))}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5.2" fill="#2563eb" stroke="#fff" stroke-width="2.2"><title>${esc(`${labels[p.i] || ''} · ${p.v.toFixed(1)}%`)}</title></circle>`
+        : `<circle class="home-trend-point" data-testid="home-trend-point-${p.i}" data-index="${p.i}" data-value="${escAttr(p.v.toFixed(1))}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.2" fill="#fff" stroke="#2563eb" stroke-width="2.6"><title>${esc(`${labels[p.i] || ''} · ${p.v.toFixed(1)}%`)}</title></circle>`;
+    });
+  });
+  let badge = '';
+  const lastRun = runs[runs.length - 1];
+  if (lastRun && lastRun.length) {
+    const lp = lastRun[lastRun.length - 1];
+    const txt = `${lp.v.toFixed(1)}%`;
+    const bw = Math.max(48, txt.length * 7.4 + 18), bh = compact ? 24 : 26;
+    let bx = lp.x - bw / 2;
+    bx = Math.max(4, Math.min(W - bw - 4, bx));
+    let by = lp.y - bh - 14;
+    if (by < 2) by = Math.min(H - bh - 2, lp.y + 14);
+    badge = `<g class="home-trend-badge-g" data-testid="home-trend-badge" data-value="${escAttr(lp.v.toFixed(1))}">
+      <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="${(bh / 2).toFixed(1)}" fill="#163063"/>
+      <text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + 4.4).toFixed(1)}" text-anchor="middle" class="home-trend-badge-text">${esc(txt)}</text>
+    </g>`;
+  }
+  return `<svg class="home-trend-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '출석률 추이 그래프')}" data-testid="home-trend-svg" preserveAspectRatio="xMidYMid meet">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.30"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/></linearGradient></defs>
+    ${grid}${target}${xlab}${area}${lines}${dots}${badge}
+  </svg>`;
+}
+function homeKpiCardHtml(o) {
+  return `<article class="home-kpi ${o.toneClass || ''}" data-testid="home-kpi-${o.key}" data-value="${escAttr(o.rawValue || '')}">
+    <div class="home-kpi-head">
+      <span class="home-kpi-ico">${icon(o.icon, 18)}</span>
+      <span class="home-kpi-label">${o.labelShort ? `<span class="lbl-full">${esc(o.label)}</span><span class="lbl-short">${esc(o.labelShort)}</span>` : esc(o.label)}</span>
+    </div>
+    <div class="home-kpi-body">
+      <div class="home-kpi-main">
+        <div class="home-kpi-value"><b data-testid="home-kpi-${o.key}-value">${esc(o.value)}</b>${o.unit ? `<span>${esc(o.unit)}</span>` : ''}</div>
+        <div class="home-kpi-sub" data-testid="home-kpi-${o.key}-sub">${esc(o.sub || '')}</div>
+      </div>
+      <div class="home-kpi-spark" aria-hidden="true">${o.spark}</div>
+    </div>
+    <div class="home-kpi-foot"><span class="home-kpi-cmp">${esc(o.compareLabel)}</span><span data-testid="home-kpi-${o.key}-delta">${o.deltaHtml}</span></div>
+  </article>`;
+}
+const HOME_QUICK_TYPES = [
+  { type: '말씀데이트', cls: 'worddate', icon: 'book', desc: '말씀 나눔 · 작성 양식 포함' },
+  { type: '심방', cls: 'visit', icon: 'home', desc: '가정·학생 방문 기록' },
+  { type: '상담', cls: 'counsel', icon: 'message', desc: '학생 상담 내용 기록' }
+];
+function openHomeQuickAddModal() {
+  modalOpen(`
+    <div class="modal-head"><h2>${icon('plus', 18)} 기록 추가</h2><button type="button" class="icon-btn" data-action="modal-close" aria-label="닫기" data-testid="home-quick-close">${icon('x', 18)}</button></div>
+    <p class="modal-message">어떤 기록을 추가할까요? 유형을 선택하면 일정 등록 창이 열립니다.</p>
+    <div class="quick-add-grid" data-testid="home-quick-add-modal">
+      ${HOME_QUICK_TYPES.map(t => `<button type="button" class="quick-add-card q-${t.cls}" data-action="home-quick-type" data-type="${escAttr(t.type)}" data-testid="home-quick-type-${escAttr(t.type)}">
+        <span class="quick-add-ico">${icon(t.icon, 22)}</span>
+        <b>${esc(t.type)}</b>
+        <small>${esc(t.desc)}</small>
+      </button>`).join('')}
+    </div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-close" data-testid="home-quick-cancel">닫기</button></div>`);
+}
+
 function renderHomeView() {
   const me = state.me;
+  const mode = state.mode;
   const canRooms = canViewRoomsMenu(me);
   const canAp = canAccessApprovals(me);
   const ap = approvalPendingCounts();
@@ -9515,14 +10015,104 @@ function renderHomeView() {
         </a>`).join('')}
       </div>
     </section>`).join('');
-  return `<div class="page home-page" data-testid="home-view">
-    <div class="page-head home-head">
-      <div>
-        <h1>${esc(me.name)} 님, 안녕하세요</h1>
-        <p>자주 쓰는 메뉴를 대분류별로 모았습니다. 눌러서 바로 이동하세요.</p>
+
+  /* ---------- v9 대시보드 데이터 ---------- */
+  const m = homeDashboardModel();
+  const isMgr = isManagerUp(me);
+  const depts = (state.org && state.org.departments) || [];
+  const deptSel = isMgr && state.homeDept && depts.includes(state.homeDept) ? state.homeDept : '';
+  const scopeTxt = isMgr
+    ? (deptSel ? `${deptSel} · ${m.scopeCount}명` : `전체 학생 ${m.scopeCount}명`)
+    : `${staffScopeInfo(me).scope || me.role} · ${m.scopeCount}명`;
+  const scopeControl = isMgr
+    ? `<label class="home-scope-select-wrap">${icon('org', 15)}<select id="home-dept-filter" class="home-scope-select" data-testid="home-dept-filter" aria-label="부서 필터"><option value="">전체 부서</option>${depts.map(d => `<option value="${escAttr(d)}" ${deptSel === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>`
+    : `<span class="home-scope-chip" data-testid="home-scope-chip">${icon('lock', 12)} ${esc(staffScopeInfo(me).scope || me.role)}</span>`;
+  const kpiStudents = homeKpiCardHtml({
+    key: 'students', toneClass: 'tone-blue', icon: 'students',
+    label: isMgr ? (deptSel ? `${deptSel} 학생` : '전체 학생') : '담당 학생',
+    value: String(m.scopeCount), unit: '명', rawValue: String(m.scopeCount),
+    sub: m.curPresent === null ? '이번 주 출석 기록 없음' : `본예배 출석 ${m.curPresent}명`,
+    spark: homeSparkSvg(m.wPresentCounts, '#2563eb', 'home-kpi-spark-students'),
+    compareLabel: '지난주 대비',
+    deltaHtml: repDeltaHtml(m.curPresent, m.prevPresent, '명')
+  });
+  const kpiAtt = homeKpiCardHtml({
+    key: 'attendance', toneClass: 'tone-sky', icon: 'checkSquare',
+    label: '주간 출석률',
+    value: m.curRate === null ? '–' : fmtRate(m.curRate), unit: '', rawValue: m.curRate === null ? '' : m.curRate.toFixed(1),
+    sub: m.wStats[7].total ? `본예배 ${m.wStats[7].main} / ${m.wStats[7].total}건` : '이번 주 기록 없음',
+    spark: homeSparkSvg(m.wRates, '#0284c7', 'home-kpi-spark-attendance'),
+    compareLabel: '지난주 대비',
+    deltaHtml: repDeltaHtml(m.curRate, m.prevRate, '%p')
+  });
+  const kpiDues = homeKpiCardHtml({
+    key: 'dues', toneClass: 'tone-indigo', icon: 'wallet',
+    label: '회비 납부율',
+    value: m.curDuesRate === null ? '–' : fmtRate(m.curDuesRate), unit: '', rawValue: m.curDuesRate === null ? '' : m.curDuesRate.toFixed(1),
+    sub: `${Number(m.baseMonth.slice(5, 7))}월 · 완납 ${m.curDuesPaid}/${m.curDuesTarget}`,
+    spark: homeSparkSvg(m.duesRates, '#4f46e5', 'home-kpi-spark-dues'),
+    compareLabel: '지난달 대비',
+    deltaHtml: repDeltaHtml(m.curDuesRate, m.prevDuesRate, '%p')
+  });
+  const kpiAct = homeKpiCardHtml({
+    key: 'activity', toneClass: 'tone-amber', icon: 'message',
+    label: '말씀데이트·심방·상담', labelShort: '말씀·심방·상담',
+    value: String(m.curEv), unit: '건', rawValue: String(m.curEv),
+    sub: `말씀 ${m.curByType['말씀데이트']} · 심방 ${m.curByType['심방']} · 상담 ${m.curByType['상담']}`,
+    spark: homeSparkSvg(m.evWeeks, '#ea580c', 'home-kpi-spark-activity'),
+    compareLabel: '지난주 대비',
+    deltaHtml: repDeltaHtml(m.curEv, m.prevEv, '건')
+  });
+  const period = ['8w', '12m', 'quarter'].includes(state.homeTrendPeriod) ? state.homeTrendPeriod : '8w';
+  let tLabels, tVals, tLabel, tLegend;
+  if (period === '12m') {
+    tLabels = m.months.map(x => `${Number(x.slice(5, 7))}월`); tVals = m.mRates;
+    tLabel = '최근 12개월 월간 출석률'; tLegend = '월간 출석률';
+  } else if (period === 'quarter') {
+    tLabels = ['1Q', '2Q', '3Q', '4Q']; tVals = m.qRates;
+    tLabel = `${m.qYear}년 분기별 1Q~4Q`; tLegend = '분기 출석률';
+  } else {
+    tLabels = m.weeks.map(w => w.label); tVals = m.wRates;
+    tLabel = '최근 8주 주간 출석률'; tLegend = '주간 출석률';
+  }
+  const trendSvg = buildHomeTrendSvg({ labels: tLabels, values: tVals, label: `출석률 추이 — ${tLabel}` });
+  return `<div class="page home-page v9-home" data-testid="home-view">
+    <div class="home-top" data-testid="home-top">
+      <div class="home-top-title">
+        <h1 data-testid="home-title">종합 현황</h1>
+        <span class="home-mode-pill ${mode}" data-testid="home-mode-pill">${mode === 'sheet' ? '시트 연동' : '데모'}</span>
+        <p class="home-greeting" data-testid="home-greeting">${esc(me.name)} 님, 안녕하세요</p>
       </div>
+      <button type="button" class="btn btn-primary home-add-btn" data-action="home-quick-add" data-testid="home-quick-add">${icon('plus', 17)} 기록 추가</button>
     </div>
     ${renderMyHomeCard()}
+    <div class="home-scope-bar" data-testid="home-scope-bar">
+      <div class="home-scope-left">${scopeControl}</div>
+      <div class="home-week-nav" data-testid="home-week-nav">
+        <button type="button" class="home-week-btn" data-action="home-week-prev" data-testid="home-week-prev" aria-label="이전 주">${icon('back', 17)}</button>
+        <button type="button" class="home-week-label" data-action="home-week-now" data-testid="home-week-label" title="최근 기록 주로 이동">${esc(m.curRangeLabel)}</button>
+        <button type="button" class="home-week-btn" data-action="home-week-next" data-testid="home-week-next" aria-label="다음 주">${icon('chevron', 17)}</button>
+      </div>
+    </div>
+    <div class="home-kpi-grid" data-testid="home-kpi-grid" data-week="${escAttr(m.range.start)}~${escAttr(m.range.end)}">${kpiStudents}${kpiAtt}${kpiDues}${kpiAct}</div>
+    <section class="home-trend-card" data-testid="home-trend-card">
+      <header class="home-trend-head">
+        <div class="home-trend-title">
+          <h2>${icon('trendUp', 17)} 출석률 추이</h2>
+          <p data-testid="home-trend-sub">${esc(scopeTxt)} · ${esc(tLabel)}</p>
+        </div>
+        <select id="home-trend-select" class="home-trend-select" data-testid="home-trend-select" aria-label="출석률 추이 기간">
+          <option value="8w" ${period === '8w' ? 'selected' : ''}>최근 8주</option>
+          <option value="12m" ${period === '12m' ? 'selected' : ''}>최근 12개월</option>
+          <option value="quarter" ${period === 'quarter' ? 'selected' : ''}>분기별 1Q~4Q</option>
+        </select>
+      </header>
+      <div class="home-trend-legend" data-testid="home-trend-legend">
+        <span class="home-trend-legend-item"><i class="line" style="background:#2563eb"></i>${esc(tLegend)}</span>
+        <span class="home-trend-legend-item"><i class="dash"></i>목표 80%</span>
+      </div>
+      <div class="home-trend-chart" data-testid="home-trend-chart">${trendSvg}</div>
+    </section>
     <div class="home-menu-list" data-testid="home-menu">${sectionsHtml}</div>
   </div>`;
 }
@@ -10695,7 +11285,7 @@ function renderRoleAdmin() {
     </li>`;
   }).join('');
   return `
-  <section class="role-admin" data-testid="role-admin">
+  <section class="role-admin-panel" data-testid="role-admin">
     <header class="grade-dept-head">
       <div>
         <h2>${icon('shield', 16)} 직책 관리 <span class="count-badge" data-testid="role-count">${defs.length}</span></h2>
@@ -13743,10 +14333,19 @@ function repNiceMax(v) {
   for (let i = 0; i < steps.length; i++) if (v <= steps[i]) return steps[i];
   return Math.ceil(v / 1000) * 1000;
 }
+/* 끝점 말풍선 알약 폭 추정 (v9 — 글자 수에 맞춰 밀린 픽셀 없이 들어가게) */
+function repEndPillWidth(txt) {
+  let w = 0;
+  for (const ch of String(txt || '')) {
+    const code = ch.codePointAt(0) || 0;
+    w += ch === '%' ? 8.4 : ch === '.' ? 3.2 : ch === ',' ? 3.0 : (ch === '-' || ch === '–') ? 4.6 : ch === '+' ? 6.4 : code > 0x2E80 ? 10.2 : 5.9;
+  }
+  return Math.max(30, Math.ceil(w + 12));
+}
 function buildRepLineSvg(opts) {
   const compact = typeof window !== 'undefined' && (window.innerWidth || 1280) <= 640;
-  /* 오른쪽 여백(padR)은 끝점 수치 라벨 전용 공간: 라벨을 마지막 점 오른쪽에 배치하고 세로 충돌을 피해 분산 */
-  const W = compact ? 360 : 560, H = compact ? 216 : 236, padL = compact ? 34 : 44, padR = compact ? 50 : 58, padT = compact ? 26 : 30, padB = compact ? 36 : 42;
+  /* 오른쪽 여백(padR)은 끝점 수치 말풍선 전용 공간: 말풍선을 마지막 점 오른쪽에 배치하고 세로 충돌을 피해 분산 */
+  const W = compact ? 360 : 560, H = compact ? 216 : 236, padL = compact ? 34 : 44, padR = compact ? 62 : 68, padT = compact ? 26 : 30, padB = compact ? 36 : 42;
   const labels = opts.labels || [];
   const series = opts.series || [];
   const n = Math.max(1, labels.length);
@@ -13774,7 +14373,7 @@ function buildRepLineSvg(opts) {
     const py = yOf(v);
     endLabels.push({ key: s.key, color: s.color, text: valOf(s, v), pointY: py, cy: py });
   });
-  const minGap = compact ? 16 : 15;
+  const minGap = compact ? 19 : 19;
   const topLim = padT - 8, botLim = H - padB + 1;
   endLabels.sort((a, b) => a.cy - b.cy);
   for (let i = 1; i < endLabels.length; i++) {
@@ -13797,15 +14396,31 @@ function buildRepLineSvg(opts) {
   }
   let lines = '';
   let dots = '';
+  let defs = '';
+  let areas = '';
+  const baseY = padT + innerH;
   series.forEach(s => {
     const segs = [];
+    const runs = [];
+    let run = [];
     let open = false;
     s.values.forEach((v, i) => {
-      if (v === null || v === undefined || Number.isNaN(v)) { open = false; return; }
+      if (v === null || v === undefined || Number.isNaN(v)) { open = false; if (run.length) { runs.push(run); run = []; } return; }
       const x = xOf(i), y = yOf(v);
       segs.push(`${open ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`);
+      run.push({ x, y });
       open = true;
     });
+    if (run.length) runs.push(run);
+    if (s.area && runs.length) {
+      const gid = `repArea-${String(opts.testid || 'line').replace(/[^a-zA-Z0-9_-]/g, '')}-${String(s.key || 's').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.color}" stop-opacity="0.24"/><stop offset="100%" stop-color="${s.color}" stop-opacity="0.02"/></linearGradient>`;
+      runs.forEach(r => {
+        if (r.length < 2) return;
+        const d = r.map((p, k) => `${k ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+        areas += `<path class="rep-line-area" d="${d} L${r[r.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L${r[0].x.toFixed(1)} ${baseY.toFixed(1)} Z" fill="url(#${gid})" stroke="none" data-testid="rep-line-area-${escAttr(s.key)}"/>`;
+      });
+    }
     if (segs.length) lines += `<path d="${segs.join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"${s.dash ? ' stroke-dasharray="5 4"' : ''} data-testid="rep-line-path-${escAttr(s.key)}"/>`;
     s.values.forEach((v, i) => {
       if (v === null || v === undefined) return;
@@ -13816,14 +14431,21 @@ function buildRepLineSvg(opts) {
   });
   let endLayer = '';
   endLabels.forEach(e => {
-    const lx = n > 1 ? xEnd + 9 : xEnd;
     const cy = Math.max(8, e.cy);
+    const pw = repEndPillWidth(e.text);
+    const ph = 17;
+    let px;
+    if (n > 1) px = Math.min(W - 2 - pw, xEnd + 6);
+    else px = Math.max(2, Math.min(W - 2 - pw, xEnd - pw / 2));
+    if (px < 2) px = 2;
+    const cx = n > 1 ? px + pw / 2 : px + pw / 2;
     if (n > 1 && Math.abs(cy - e.pointY) > 2.5) {
-      endLayer += `<line x1="${(xEnd + 4.2).toFixed(1)}" y1="${e.pointY.toFixed(1)}" x2="${(xEnd + 8).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${e.color}" stroke-width="1.1" stroke-opacity="0.5" stroke-linecap="round" data-testid="rep-end-leader-${escAttr(e.key)}"/>`;
+      endLayer += `<line x1="${(xEnd + 4.2).toFixed(1)}" y1="${e.pointY.toFixed(1)}" x2="${(xEnd + 5.8).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${e.color}" stroke-width="1.1" stroke-opacity="0.5" stroke-linecap="round" data-testid="rep-end-leader-${escAttr(e.key)}"/>`;
     }
-    endLayer += `<text x="${lx.toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" text-anchor="${n > 1 ? 'start' : 'middle'}" class="rep-svg-last" fill="${e.color}" data-series="${escAttr(e.key)}" data-cy="${cy.toFixed(1)}">${esc(e.text)}</text>`;
+    endLayer += `<rect class="rep-svg-pill" x="${px.toFixed(1)}" y="${(cy - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="${(ph / 2).toFixed(1)}" fill="${e.color}" data-series="${escAttr(e.key)}"/>`;
+    endLayer += `<text x="${cx.toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" text-anchor="middle" class="rep-svg-last" fill="#ffffff" data-series="${escAttr(e.key)}" data-cy="${cy.toFixed(1)}">${esc(e.text)}</text>`;
   });
-  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${lines}${dots}${endLayer}</svg>`;
+  return `<svg class="rep-svg${compact ? ' is-compact' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escAttr(opts.label || '기간 추이 꺾은선 그래프')}" data-testid="${escAttr(opts.testid || 'rep-line-svg')}" preserveAspectRatio="xMidYMid meet">${defs ? `<defs>${defs}</defs>` : ''}${grid}${xlab}${areas}${lines}${dots}${endLayer}</svg>`;
 }
 /* 그룹 세로 막대그래프 (건수·항목 비교용, SVG 직접 구현 · 외부 CDN 없음)
    - 값 라벨은 세로 회전(겹침 방지) · 그룹이 많으면 가로 스크롤 컨테이너(.rep-chart-scroll)로 감싼다 */
@@ -14030,7 +14652,7 @@ function repChartsSectionHtml(period, anchor, cache, cur, prev, prevRange) {
   const isYear = period === 'year';
   const yr = String(anchor).slice(0, 4);
   const attSeries = [
-    { key: 'sun', name: '주일 출석률', color: '#2563eb', values: sunVals, fmt: v => `${v.toFixed(1)}%` },
+    { key: 'sun', name: '주일 출석률', color: '#2563eb', values: sunVals, fmt: v => `${v.toFixed(1)}%`, area: true },
     { key: 'wed', name: '수요 출석률', color: '#0d9488', values: wedVals, fmt: v => `${v.toFixed(1)}%` }
   ];
   const actColors = { '말씀데이트': '#7c3aed', '심방': '#ea580c', '상담': '#0891b2' };
@@ -16344,6 +16966,8 @@ async function handleStaffPermToggle(staffId, perm, checked) {
    16. 이벤트 위임
    ========================================================= */
 document.addEventListener('click', (e) => {
+  /* 상단 글로벌 검색: 검색 영역 바깥을 누르면 드롭다운을 닫는다 */
+  if (!(e.target && e.target.closest && e.target.closest('.global-search'))) hideGlobalSearchDrop();
   const el = e.target.closest ? e.target.closest('[data-action]') : null;
   if (el) {
     const action = el.dataset.action;
@@ -16351,6 +16975,22 @@ document.addEventListener('click', (e) => {
       case 'quick-login': handleQuickLogin(el.dataset.id); break;
       case 'logout': handleLogout(); break;
       case 'lock-gate': handleLockGate(); break;
+      /* v9: ☰ 드로어 · 상단 알림 · 글로벌 검색 · 홈 대시보드 */
+      case 'drawer-open': openDrawer(); break;
+      case 'drawer-close': closeDrawer(); break;
+      case 'drawer-nav': closeDrawer(); break;
+      case 'topbar-bell': {
+        const info = topbarBellInfo();
+        if (info.kind === 'approvals' && !canAccessApprovals(state.me)) break;
+        navigate(info.target);
+        break;
+      }
+      case 'global-search-pick': globalSearchPick(el.dataset.id); break;
+      case 'home-quick-add': openHomeQuickAddModal(); break;
+      case 'home-quick-type': openCalendarModal(null, { date: todayYmd(), type: el.dataset.type || '말씀데이트' }); break;
+      case 'home-week-prev': state.homeWeekAnchor = addDaysYmd(homeWeekAnchorYmd(), -7); rerenderKeepScroll(); break;
+      case 'home-week-next': state.homeWeekAnchor = addDaysYmd(homeWeekAnchorYmd(), 7); rerenderKeepScroll(); break;
+      case 'home-week-now': state.homeWeekAnchor = ''; rerenderKeepScroll(); break;
       case 'open-sheet-modal':
         /* 로그인 후에는 시트 연동 설정을 서무만 변경할 수 있음 (로그인 화면에서는 모드 설정을 위해 열어 줌) */
         if (state.token && state.me && !isAdmin(state.me)) { toast('시트 연동 설정은 서무만 변경할 수 있습니다.', 'info'); break; }
@@ -16591,7 +17231,9 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('input', (e) => {
-  if (e.target && e.target.id === 'search-input') {
+  if (e.target && e.target.id === 'global-search-input') {
+    updateGlobalSearchDrop();
+  } else if (e.target && e.target.id === 'search-input') {
     state.filters.q = e.target.value;
     updateListGrid();
   }
@@ -16681,7 +17323,9 @@ function refreshPlacementDeptSelects() {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (!t) return;
-  if (t.id === 'filter-grade') {
+  if (t.id === 'home-dept-filter') { state.homeDept = t.value || ''; rerenderKeepScroll(); }
+  else if (t.id === 'home-trend-select') { state.homeTrendPeriod = ['8w', '12m', 'quarter'].includes(t.value) ? t.value : '8w'; rerenderKeepScroll(); }
+  else if (t.id === 'filter-grade') {
     state.filters.grade = t.value;
     if (!gradeHasDept(state.filters.grade, state.filters.dept)) state.filters.dept = '';
     state.listPage = 1;
@@ -16847,7 +17491,15 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && modalState.open) closeModal();
+  if (e.key === 'Escape') {
+    if (modalState.open) closeModal();
+    else if (state.drawerOpen) closeDrawer();
+    else hideGlobalSearchDrop();
+  }
+  if (e.key === 'Enter' && e.target && e.target.id === 'global-search-input') {
+    const results = globalSearchResults(e.target.value || '');
+    if (results.length) { e.preventDefault(); globalSearchPick(results[0].id); }
+  }
   if (e.key === 'Enter' && state.orgEditing && e.target && e.target.id === 'org-rename-input') {
     e.preventDefault();
     if (state.orgEditing.type === 'role') handleRoleRename(state.orgEditing.name);
@@ -16865,6 +17517,8 @@ document.addEventListener('toggle', (e) => {
 }, true);
 
 window.addEventListener('hashchange', () => {
+  if (state.drawerOpen) closeDrawer();
+  hideGlobalSearchDrop();
   if (!isGatePassed()) { showGate(); return; }
   if (state.token) routeFromHash();
   else showLogin();
