@@ -206,8 +206,15 @@ function tgNowKstLabel_() {
   return tgYmdKst_(now) + ' ' + tgHmKst_(now) + ' KST';
 }
 
+/* 텔레그램 복붙 과정에서 끼어드는 보이지 않는 문자 제거 (ZWSP·ZWNJ·ZWJ·word joiner·BOM·soft hyphen, NBSP→공백) */
+function tgCleanInvisible_(raw) {
+  return String(raw === null || raw === undefined ? '' : raw)
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\u00A0/g, ' ');
+}
+
 function tgNorm_(v) {
-  return String(v === null || v === undefined ? '' : v).replace(/\s+/g, '').toUpperCase();
+  return tgCleanInvisible_(v).replace(/\s+/g, '').toUpperCase();
 }
 
 /** 텔레그램 보낸 사람 → { display: 표시 이름, candidates: staff 이름 매칭에 차례로 써 볼 후보들 } */
@@ -651,7 +658,7 @@ function tgFromKey_(from) {
  *  · '확인해보겠습니다' · '오늘 수고하셨어요' 같은 일반 잡담은 절대 true 가 되지 않는다.
  */
 function tgLooksLikeWordDateContinuation_(raw) {
-  var text = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').trim();
+  var text = tgCleanInvisible_(raw).replace(/\r\n?/g, '\n').trim();
   if (!text) return false;
   var lines = text.split('\n');
   var first = '';
@@ -813,7 +820,7 @@ function tgHandleUpdate_(update, allowed, botUsername, getEnv) {
 
 /** 메시지가 명령어인지 판별. → { kind: 'worddate'|'form'|'help'|'ping'|'', body, mentioned, command } */
 function tgDetectCommand_(text, botUsername) {
-  var raw = String(text === null || text === undefined ? '' : text).replace(/\r\n?/g, '\n').trim();
+  var raw = tgCleanInvisible_(text).replace(/\r\n?/g, '\n').trim();
   var res = { kind: '', body: '', mentioned: false, command: '' };
   if (!raw) return res;
   var bu = String(botUsername || TG_DEFAULT_USERNAME).toLowerCase();
@@ -868,7 +875,7 @@ function tgDetectCommand_(text, botUsername) {
 
 /* 장식 이모지·기호를 벗겨 헤더 문구만 남긴다 (헤더 줄 인식용) */
 function tgStripDecorLine_(s) {
-  return String(s === null || s === undefined ? '' : s)
+  return tgCleanInvisible_(s)
     .replace(/[\uFE0E\uFE0F]/g, '')
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}]/gu, ' ')
     .replace(/[\[\]\(\)\{\}<>〈〉《》「」『』【】"'`~^*_|•·\-–—+=#:：]/g, ' ')
@@ -907,28 +914,41 @@ function tgExtractRound_(raw) {
 }
 
 /**
- * 🔸소속 줄임 표기 → { grade, department }
- *  중1-1 · 중1-1부 · 중1/1 · 중1 1부 · 중1-1반 · 중1 1반 · 중1 1 · 중1/1부 → 중1 / 1부
+ * 🔸소속·학년·부서 줄임 표기 → { grade, department }
+ *  모든 유니코드 대시(‐ ‑ ‒ – — ― − －) · 구분자(~ / ／ · ・ . , : _ 공백) · 보이지 않는 문자(ZWSP·BOM·NBSP) 허용
+ *  중1-1 · 중1-1부 · 중1-1 부 · 중1 1부 · 중1 1 · 중1/1 · 중1/1부 · 중1·1 · 중1-1반 · 중1 1반 · 중1-1팀 · 중1.1 · 중1:1 · 중1_1 · 중1~1 → 중1 / 1부
  *  고2B-3 · 고2b-3부 · 고2B 3부 · 고3A-10 · 고3a-10부 → 고2B / 3부 · 고3A / 10부
- *  grades 목록이 있으면 대소문자·표기를 목록 원문에 맞춘다.
+ *  1학년 1부 → 1학년 / 1부 · 중 1 - 1 부 → 중1 / 1부 · '중1-1부 김하은' 꼬리(이름)가 붙어도 분리
+ *  grades 목록이 있으면 대소문자·공백을 무시하고 목록 원문에 맞춘다.
  */
 function tgSplitAffiliation_(raw, grades) {
-  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\u00A0/g, ' ').replace(/／/g, '/').replace(/\s+/g, ' ').trim();
+  var s = tgCleanInvisible_(raw)
+    .replace(/[\u2010-\u2015\u2212\uFF0D\uFE58\uFE63\u2043]/g, '-')
+    .replace(/[\uFF0F\u2044]/g, '/')
+    .replace(/[\u00B7\u30FB\u2022\u2027]/g, '-')
+    .replace(/[\u301C\uFF5E\u223C\u2053]/g, '~')
+    .replace(/\u3000/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!s) return null;
   var grade = '', rest = '';
-  var m = /^((?:유|초|중|고)\s*\d+\s?[A-Za-z]?|\d+\s*학년)/.exec(s);
+  var m = /^((?:유|초|중|고)\s*\d+\s*[A-Za-z]?|\d+\s*학년)/.exec(s);
   if (m) {
     grade = m[1].replace(/\s+/g, '');
     rest = s.slice(m[0].length).trim();
   } else {
-    var list = (grades || []).map(String).sort(function (a, b) { return b.length - a.length; });
+    /* grades 목록 접두 일치 — 입력에 공백이 있어도 글자 수로 잘라 낸다 */
+    var list = (grades || []).map(function (x) { return tgCleanInvisible_(x).replace(/\s+/g, ' ').trim(); })
+      .filter(function (x) { return !!x; })
+      .sort(function (a, b) { return b.length - a.length; });
+    var su = s.replace(/\s+/g, '').toUpperCase();
     for (var i = 0; i < list.length; i++) {
       var g = list[i].replace(/\s+/g, '');
-      if (g && s.toUpperCase().indexOf(g.toUpperCase()) === 0) { grade = list[i]; rest = s.slice(g.length).trim(); break; }
+      if (g && su.indexOf(g.toUpperCase()) === 0) { grade = list[i]; rest = tgSliceAfterNonSpace_(s, g.length).trim(); break; }
     }
   }
   if (!grade) {
-    var dm = /^(\d{1,2})\s*(?:부|반)?$/.exec(s);
+    var dm = /^(\d{1,2})(?!\d)\s*(?:부|반|팀)?(?:\s|$)/.exec(s);
     if (dm) return { grade: '', department: Number(dm[1]) + '부' };
     return null;
   }
@@ -936,27 +956,117 @@ function tgSplitAffiliation_(raw, grades) {
   var gu = grade.replace(/\s+/g, '').toUpperCase();
   var gl = grades || [];
   for (var j = 0; j < gl.length; j++) {
-    if (String(gl[j]).replace(/\s+/g, '').toUpperCase() === gu) { gFinal = String(gl[j]); break; }
+    if (tgCleanInvisible_(gl[j]).replace(/\s+/g, '').toUpperCase() === gu) { gFinal = String(gl[j]).trim(); break; }
   }
-  rest = rest.replace(/^[\-\/·,.:_]+/, '').trim();
+  /* 학년 뒤 구분자(대시·슬래시·가운뎃점·마침표·쉼표·콜론·밑줄·물결·공백)를 모두 벗긴다 */
+  rest = rest.replace(/^[\s\-\/~.,:;_]+/, '').trim();
   var dept = '';
   if (rest) {
-    var r = rest.replace(/\s+/g, '');
-    var dm2 = /^(\d{1,2})(?:부|반)?$/.exec(r);
-    if (dm2) dept = Number(dm2[1]) + '부';
-    else if (/^\d{1,2}부$/.test(r)) dept = r;
-    else if (/(부|반)$/.test(r) && r.length <= 12) dept = r.replace(/반$/, '부');
+    var numM = /^(\d{1,2})(?!\d)\s*(?:부|반|팀)?/.exec(rest);
+    if (numM) {
+      dept = Number(numM[1]) + '부';
+    } else {
+      /* 숫자 없이 '새벽부' 같은 부서 이름(+ 꼬리) */
+      var tok = rest.split(' ')[0].replace(/^[\-\/~.,:;_]+/, '');
+      if (tok && /(부|반|팀)$/.test(tok) && tok.length <= 12) dept = tok.replace(/(?:반|팀)$/, '부');
+    }
   }
   return { grade: gFinal, department: dept };
 }
 
-/* '1' · '1반' · '1부' → '1부' (그 밖의 부서 이름은 그대로) */
+/* 문자열 s 에서 공백이 아닌 글자 n개를 지난 직후부터 잘라 돌려준다 ('중 1 B-3' 처럼 띄어 쓴 학년 접두 처리용) */
+function tgSliceAfterNonSpace_(s, n) {
+  var count = 0, i = 0;
+  for (; i < s.length && count < n; i++) {
+    if (!/\s/.test(s.charAt(i))) count++;
+  }
+  return s.slice(i);
+}
+
+/* '1' · '1반' · '1팀' · '1부' → '1부' (그 밖의 부서 이름은 그대로) */
 function tgNormalizeDepartment_(raw) {
-  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\s+/g, '').trim();
+  var s = tgCleanInvisible_(raw).replace(/\s+/g, '').trim();
   if (!s) return '';
-  var m = /^(\d{1,2})(?:부|반)?$/.exec(s);
+  var m = /^(\d{1,2})(?:부|반|팀)?$/.exec(s);
   if (m) return Number(m[1]) + '부';
   return s;
+}
+
+/**
+ * 학년/부서/소속 칸에 '중1-1부' 처럼 합쳐 적혀 있어도 각각 학년·부서로 나눈다 (필드 위치 무관).
+ *  · 🔸학년: 중1-1부 → grade 중1 / department 1부
+ *  · 🔸부서: 중1-1부 → grade 중1 / department 1부
+ *  · 🔸소속: 중1-1  → grade 중1 / department 1부 (원래 있던 학년·부서가 있으면 비어 있을 때만 채움)
+ */
+function tgApplyAffilSplit_(out, grades) {
+  if (!out) return out;
+  var g = String(out.grade || '').trim();
+  if (g) {
+    var gs = tgSplitAffiliation_(g, grades);
+    if (gs) {
+      if (gs.grade) out.grade = gs.grade;
+      if (gs.department) out.department = gs.department;
+    }
+  }
+  g = String(out.grade || '').trim();
+  var d = String(out.department || '').trim();
+  if (d) {
+    var ds = tgSplitAffiliation_(d, grades);
+    if (ds) {
+      if (ds.grade && !g) out.grade = ds.grade;
+      if (ds.department && (!ds.grade || !g || tgNorm_(ds.grade) === tgNorm_(g))) out.department = ds.department;
+    }
+  }
+  if (out.affil) {
+    var af = tgSplitAffiliation_(out.affil, grades);
+    if (af) {
+      if (af.grade && !out.grade) out.grade = af.grade;
+      if (af.department && !out.department) out.department = af.department;
+    }
+  }
+  return out;
+}
+
+/**
+ * tgProcessWordDate_ 최종 안전망 — 학년·부서·소속이 어떤 칸에 어떻게 적혔든
+ * 다시 나눠 볼 수 있는 (학년, 부서) 후보 목록을 우선순위대로 돌려준다.
+ */
+function tgScopeCandidates_(gradeRaw, deptRaw, affilRaw, grades) {
+  var out = [];
+  function add(g, d) {
+    g = String(g || '').trim(); d = String(d || '').trim();
+    if (!g && !d) return;
+    var key = tgNorm_(g) + '|' + tgNorm_(d);
+    for (var i = 0; i < out.length; i++) if (out[i].key === key) return;
+    out.push({ grade: g, department: d, key: key });
+  }
+  var g0 = tgNormalizeGrade_(gradeRaw, grades);
+  var d0 = tgNormalizeDepartment_(deptRaw);
+  add(g0, d0);
+  var gs = tgSplitAffiliation_(gradeRaw, grades);
+  if (gs) {
+    if (gs.grade && gs.department) add(gs.grade, gs.department);
+    if (gs.grade) add(gs.grade, d0);
+    if (gs.department) add(g0, gs.department);
+  }
+  var ds = tgSplitAffiliation_(deptRaw, grades);
+  if (ds) {
+    if (ds.grade && ds.department) add(ds.grade, ds.department);
+    if (ds.department) add(g0, ds.department);
+    if (ds.grade && !d0) add(ds.grade, '');
+  }
+  var comb = [String(gradeRaw || '').trim(), String(deptRaw || '').trim()].filter(Boolean).join(' ');
+  var cs = tgSplitAffiliation_(comb, grades);
+  if (cs) {
+    if (cs.grade) add(cs.grade, cs.department || d0);
+    if (cs.department) add(cs.grade || g0, cs.department);
+  }
+  var af = tgSplitAffiliation_(affilRaw, grades);
+  if (af) {
+    if (!g0 && af.grade) add(af.grade, af.department || d0);
+    else if (!d0 && af.department) add(af.grade || g0, af.department);
+  }
+  return out;
 }
 
 /* 이해도 → '상' | '중' | '하' (app.js WORD_DATE_UNDERSTANDING) */
@@ -1171,7 +1281,7 @@ function tgApplyStageHeader_(L, value) {
 
 /* 🪴말씀데이트🪴 긴 양식(8개 항목 전체) 파서 → 필드 객체 L */
 function tgParseWordDateLong_(raw, grades) {
-  var lines = String(raw === null || raw === undefined ? '' : raw).replace(/\r\n?/g, '\n').split('\n');
+  var lines = tgCleanInvisible_(raw).replace(/\r\n?/g, '\n').split('\n');
   var L = {
     name: '', affil: '', grade: '', department: '', teacher: '', dateRaw: '', round: 0,
     place: '', situation: '', stage: 0, stageTitle: '', stageItems: [],
@@ -1344,7 +1454,7 @@ function tgShrinkWordDateReport_(rep) {
 }
 
 function tgKeyToken_(k) {
-  return String(k === null || k === undefined ? '' : k).toLowerCase().replace(/[^가-힣a-z0-9]/g, '');
+  return tgCleanInvisible_(k).toLowerCase().replace(/[^가-힣a-z0-9]/g, '');
 }
 
 /** "19:00~20:00" · "19시 30분" 같은 시간 표기 → { start:'HH:MM', end:'HH:MM'|'' } 또는 null */
@@ -1379,7 +1489,7 @@ function tgValidYmd_(y, m, d) {
  * 지원: 2026-12-29 · 2026.12.29 · 2026/12/29 · 2026년 12월 29일 · 12/29 · 12월 29일 · 오늘 · 어제
  */
 function tgParseDate_(raw, messageUnix) {
-  var s = String(raw === null || raw === undefined ? '' : raw).trim();
+  var s = tgCleanInvisible_(raw).trim();
   if (!s) return tgYmdKst_(messageUnix);
   s = s.replace(/\s+/g, '');
   /* '2026.12.20(일)' · '2026.12.28 (월)' 처럼 끝에 붙은 요일 괄호는 떼고 읽는다 */
@@ -1401,11 +1511,11 @@ function tgParseDate_(raw, messageUnix) {
 }
 
 function tgNormalizeGrade_(raw, grades) {
-  var s = String(raw === null || raw === undefined ? '' : raw).replace(/\s+/g, '').toUpperCase();
+  var s = tgCleanInvisible_(raw).replace(/\s+/g, '').toUpperCase();
   if (!s) return '';
   var list = grades || [];
   for (var i = 0; i < list.length; i++) {
-    if (String(list[i]).replace(/\s+/g, '').toUpperCase() === s) return String(list[i]);
+    if (tgCleanInvisible_(list[i]).replace(/\s+/g, '').toUpperCase() === s) return String(list[i]).trim();
   }
   return s;
 }
@@ -1436,7 +1546,7 @@ function tgStripTrailingParen_(s) {
  *  · 한 줄 형식 : `[날짜] 학년 부서 학생 | 내용 (교사)` · `학년 부서 학생 내용` · `학생 | 내용`
  */
 function tgParseWordDateFields_(body, grades) {
-  var raw = String(body === null || body === undefined ? '' : body).replace(/\r\n?/g, '\n').trim();
+  var raw = tgCleanInvisible_(body).replace(/\r\n?/g, '\n').trim();
   var out = {
     dateRaw: '', grade: '', department: '', student: '', teacher: '', content: '',
     startTime: '', endTime: '', teacherCandidate: '', source: 'line', affil: ''
@@ -1456,6 +1566,7 @@ function tgParseWordDateFields_(body, grades) {
       }
     }
     out.source = 'long';
+    out.affil = String(L.affil || '').trim();
     out.student = String(L.name || '').trim();
     out.grade = lgrade;
     out.department = ldept;
@@ -1477,6 +1588,7 @@ function tgParseWordDateFields_(body, grades) {
     out.reaction = L.reaction;
     out.nextDateRaw = L.nextDateRaw;
     out.notes = L.notes;
+    tgApplyAffilSplit_(out, grades);
     return out;
   }
 
@@ -1533,6 +1645,7 @@ function tgParseWordDateFields_(body, grades) {
     out.content = contentParts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     if (!out.content && loose.length) out.content = loose.join('\n').trim();
     resolveAffil();
+    tgApplyAffilSplit_(out, grades);
     return out;
   }
 
@@ -1589,6 +1702,7 @@ function tgParseWordDateFields_(body, grades) {
   }
   if (restText) content = [content, restText].filter(Boolean).join('\n');
   out.content = content.trim();
+  tgApplyAffilSplit_(out, grades);
   var pm = tgTrailingParenRegex_().exec(out.content);
   if (pm) out.teacherCandidate = pm[1];
   return out;
@@ -1684,8 +1798,9 @@ function tgProcessWordDate_(body, env) {
   var staff = env.staff || [];
   var grades = env.grades || [];
   var fields = tgParseWordDateFields_(body, grades);
+  tgApplyAffilSplit_(fields, grades);
 
-  var studentName = String(fields.student || '').trim();
+  var studentName = tgCleanInvisible_(fields.student || '').replace(/\s+/g, ' ').trim();
   if (!studentName) {
     return {
       ok: false, code: 'missing_student', name: studentName,
@@ -1705,6 +1820,17 @@ function tgProcessWordDate_(body, env) {
   var g = tgNormalizeGrade_(fields.grade, grades);
   var d = tgNormalizeDepartment_(fields.department);
   var matches = tgFindStudents_(students, g, d, studentName);
+  /* 최종 안전망 — 학년·부서·소속이 어떤 칸에 어떻게 적혔든 다시 나눠 재검색 (0건일 때만) */
+  if (!matches.length) {
+    var cands = tgScopeCandidates_(fields.grade, fields.department, fields.affil, grades);
+    for (var ci = 0; ci < cands.length; ci++) {
+      var cg = tgNormalizeGrade_(cands[ci].grade, grades);
+      var cd = tgNormalizeDepartment_(cands[ci].department);
+      if (tgNorm_(cg) === tgNorm_(g) && tgNorm_(cd) === tgNorm_(d)) continue;
+      var cm = tgFindStudents_(students, cg, cd, studentName);
+      if (cm.length) { g = cg; d = cd; matches = cm; break; }
+    }
+  }
   var scopeText = [g, d].filter(Boolean).join(' ');
 
   if (matches.length > 1) {
@@ -1718,7 +1844,7 @@ function tgProcessWordDate_(body, env) {
     return { ok: false, code: 'ambiguous_name', name: studentName, reply: tgAmbiguousNameReply_(scopeText, studentName, matches) };
   }
   if (!matches.length) {
-    var byName = (students || []).filter(function (s) { return s && String(s.name || '').trim() === studentName; });
+    var byName = (students || []).filter(function (s) { return s && tgNorm_(s.name) === tgNorm_(studentName); });
     if (byName.length >= 2) {
       return { ok: false, code: 'ambiguous_name', name: studentName, reply: tgAmbiguousNameReply_(scopeText, studentName, byName) };
     }
@@ -2796,6 +2922,136 @@ function testParseWordDateMessage_() {
   } finally {
     try { if (__origCtx === null || __origCtx === undefined) tgWriteWdCtx_([]); else __props.setProperty(TG_PROP_WD_CTX, String(__origCtx)); } catch (e) {}
   }
+
+  /* ===== 27. v3s1 — 소속·학년·부서 분리 강화 (유니코드 대시·구분자·보이지 않는 문자) + 필드 위치 무관 매칭 ===== */
+  var affCases2 = [
+    ['중1-1', '중1', '1부'], ['중1-1부', '중1', '1부'], ['중1-1 부', '중1', '1부'], ['중1 1부', '중1', '1부'],
+    ['중1 1', '중1', '1부'], ['중1/1', '중1', '1부'], ['중1/1부', '중1', '1부'], ['중1·1', '중1', '1부'],
+    ['중1-1반', '중1', '1부'], ['중1 1반', '중1', '1부'], ['중1-1팀', '중1', '1부'], ['중1.1', '중1', '1부'],
+    ['중1:1', '중1', '1부'], ['중1_1', '중1', '1부'], ['중1~1부', '중1', '1부'], ['중1,1', '중1', '1부'],
+    ['중1\u20131부', '중1', '1부'], ['중1\u20141부', '중1', '1부'], ['중1\uff0d1부', '중1', '1부'], ['중1\u22121부', '중1', '1부'],
+    ['중1\u20101부', '중1', '1부'], ['중1\u20111부', '중1', '1부'],
+    ['중1\u200b-1부', '중1', '1부'], ['중1\ufeff-1부', '중1', '1부'], ['중1\u00a0-1부', '중1', '1부'], ['중1\u2060-1부', '중1', '1부'],
+    ['고2B-3부', '고2B', '3부'], ['고2b-3부', '고2B', '3부'], ['고2B 3부', '고2B', '3부'], ['고2B-3', '고2B', '3부'],
+    ['고3A-10', '고3A', '10부'], ['고3A-10부', '고3A', '10부'],
+    ['1학년 1부', '1학년', '1부'], ['중 1 - 1 부', '중1', '1부'], ['중1-1부 김하은', '중1', '1부']
+  ];
+  affCases2.forEach(function (c) {
+    var a = tgSplitAffiliation_(c[0], grades);
+    check('소속 분리 [' + c[0].replace(/[\u200b\ufeff\u2060\u00a0]/g, '·') + '] → ' + c[1] + ' / ' + c[2],
+      !!a && a.grade === c[1] && a.department === c[2], JSON.stringify(a));
+  });
+
+  /* 27-1. 긴 양식 — 학년/부서 칸에 합쳐 적어도 성공 (🔸소속 줄을 바꿔 넣어 검증) */
+  function longWithAffil(line) { return LONG_EX.replace('🔸소속: 중1-1', line); }
+  var longFieldCases = [
+    ['🔸학년: 중1-1부', '학년 칸에 중1-1부'],
+    ['🔸학년: 중1-1', '학년 칸에 중1-1'],
+    ['🔸학년: 중1 1부', '학년 칸에 중1 1부'],
+    ['🔸학년: 중1\u20131부', '학년 칸에 en-dash 중1–1부'],
+    ['🔸부서: 중1-1부', '부서 칸에 중1-1부'],
+    ['🔸부서: 중1-1', '부서 칸에 중1-1'],
+    ['🔸소속: 중1\u20131부', '소속 칸에 en-dash 중1–1부'],
+    ['🔸소속: 중1\u200b-1부', '소속 칸에 ZWSP 중1\u200b-1부']
+  ];
+  longFieldCases.forEach(function (c) {
+    var rr = processText(longWithAffil(c[0]));
+    check('long ' + c[1] + ' → 김하은 S01 (중1 1부) ready',
+      rr.out && rr.out.ok && rr.out.record.studentId === 'S01' && rr.out.record.studentGrade === '중1' && rr.out.record.studentDepartment === '1부'
+      && rr.out.record.teacherId === 'M07',
+      rr.out && rr.out.ok ? JSON.stringify([rr.out.record.studentId, rr.out.record.studentGrade, rr.out.record.studentDepartment]) : (rr.out && rr.out.reply));
+  });
+  var rLfName = processText(LONG_EX.replace('🔸이름: 김하은', '🔸이름: 김하은\u200b').replace('🔸소속: 중1-1', '🔸학년: 중1-1부'));
+  check('long 이름에 ZWSP(김하은\u200b) + 학년 중1-1부 → 김하은 S01 ready',
+    rLfName.out && rLfName.out.ok && rLfName.out.record.studentId === 'S01' && rLfName.out.record.studentName === '김하은',
+    rLfName.out && rLfName.out.ok ? rLfName.out.record.studentId : (rLfName.out && rLfName.out.reply));
+
+  /* 27-2. 짧은 여러 줄 양식 · 한 줄형에서도 학년/부서 칸 분리 */
+  var rShort1 = processText('/말씀데이트\n🔸이름: 김하은\n🔸학년: 중1-1부\n🔸교사: 한지민\n🔸내용: 짧은 양식 학년 칸 분리');
+  check('짧은 🔸 양식(학년: 중1-1부) → 김하은 S01 · 교사 한지민 M07',
+    rShort1.out && rShort1.out.ok && rShort1.out.record.studentId === 'S01' && rShort1.out.record.teacherId === 'M07',
+    rShort1.out && rShort1.out.ok ? rShort1.out.record.studentId : (rShort1.out && rShort1.out.reply));
+  var rShort2 = processText('/wd\n학년: 중1-1부\n학생: 김하은\n내용: 여러 줄 양식 학년 칸 분리');
+  check('여러 줄 양식(학년: 중1-1부 / 학생: 김하은) → 김하은 S01',
+    rShort2.out && rShort2.out.ok && rShort2.out.record.studentId === 'S01' && rShort2.out.record.studentDepartment === '1부',
+    rShort2.out && rShort2.out.ok ? rShort2.out.record.studentId : (rShort2.out && rShort2.out.reply));
+  var rShort3 = processText('/wd\n부서: 중1-1부\n학생: 김하은\n내용: 여러 줄 양식 부서 칸 분리');
+  check('여러 줄 양식(부서: 중1-1부 / 학생: 김하은) → 김하은 S01',
+    rShort3.out && rShort3.out.ok && rShort3.out.record.studentId === 'S01' && rShort3.out.record.studentGrade === '중1',
+    rShort3.out && rShort3.out.ok ? rShort3.out.record.studentId : (rShort3.out && rShort3.out.reply));
+  var rLine1 = processText('/wd 중1-1부 김하은 | 한 줄 학년부서 분리');
+  check('한 줄형 /wd 중1-1부 김하은 | … → 김하은 S01',
+    rLine1.out && rLine1.out.ok && rLine1.out.record.studentId === 'S01' && rLine1.out.record.content === '한 줄 학년부서 분리',
+    rLine1.out && rLine1.out.ok ? rLine1.out.record.studentId : (rLine1.out && rLine1.out.reply));
+  var rLine2 = processText('/wd 중1\u20131부 김하은 | 한 줄 en-dash 분리');
+  check('한 줄형 /wd 중1–1부 김하은 | … (en-dash) → 김하은 S01',
+    rLine2.out && rLine2.out.ok && rLine2.out.record.studentId === 'S01',
+    rLine2.out && rLine2.out.ok ? rLine2.out.record.studentId : (rLine2.out && rLine2.out.reply));
+
+  /* 27-3. 회귀 — 진짜 다른 학년/부서를 적은 경우 오기록 금지 · "같은 이름은 중1 1부에 있어요" 안내 유지 */
+  var rNegLong = processText(LONG_EX.replace('🔸소속: 중1-1', '🔸학년: 중2\n🔸부서: 1부'));
+  check('회귀 long: 🔸학년: 중2 / 🔸부서: 1부 김하은 → 오기록 금지 · "같은 이름은 중1 1부에 있어요" 안내',
+    rNegLong.out && !rNegLong.out.ok && rNegLong.out.code === 'not_found'
+    && rNegLong.out.reply.indexOf('같은 이름은 중1 1부에 있어요') >= 0 && rNegLong.out.reply.indexOf('중2 1부에서') >= 0,
+    rNegLong.out && rNegLong.out.reply);
+  var rNegLine = processText('/wd 중2 1부 김하은 | 다른 부서로 적음');
+  check('회귀 한 줄: /wd 중2 1부 김하은 → 오기록 금지 · "같은 이름은 중1 1부에 있어요" 안내',
+    rNegLine.out && !rNegLine.out.ok && rNegLine.out.code === 'not_found' && rNegLine.out.reply.indexOf('같은 이름은 중1 1부에 있어요') >= 0,
+    rNegLine.out && rNegLine.out.reply);
+  check('회귀: tgSplitAffiliation_("중2 1부") → 중2 / 1부 (통째로 grade 로 반환하지 않음)',
+    (function () { var a = tgSplitAffiliation_('중2 1부', grades); return !!a && a.grade === '중2' && a.department === '1부'; })());
+
+  /* 27-4. 사진 캡션(1차) + 전달 텍스트(2차) — 🔸학년: 중1-1부 양식 병합 */
+  var Z_MSG1 = [
+    '🪴말씀데이트🪴',
+    '🔸이름: 김하은',
+    '🔸학년: 중1-1부',
+    '🔸만남일: 2026.12.30(1회차)',
+    '🔸장소: 카페',
+    '🔸현상황: 학업 고민이 많음.',
+    '',
+    '🔸현단계: 0단계(교사에게 마음열기)',
+    '1) 교사와 연락이 된다.(⭕)',
+    '2) 자신의 이야기를 솔직하게 이야기 한다.(❌)',
+    '3) 교사의 말씀데이트 제안에 응해준다.(⭕)',
+    '',
+    '1. 제목(누적하여 기록)',
+    '- 1회차: 마음 열기',
+    '',
+    '2. 학습목표',
+    '1) 친구 관계를 회복한다.',
+    '2) 말씀 읽기를 시작한다.',
+    '',
+    '3. 내용(간단히)',
+    '학업 고민을 나눔.',
+    '',
+    '4. 학습목표 달성여부',
+    '1) 친구 관계를 회복한다.(⭕)',
+    '2) 말씀 읽기를 시작한다.(❌)',
+    '',
+    '5. 이해도: 상'
+  ].join('\n');
+  var Z_MSG2 = [
+    '6. 반응(달성여부와 이해도의 근거 포함)',
+    '- 주일 예배 후 카페에서 30분 나눔.',
+    '',
+    '7. 다음 만남일',
+    '- 2027.01.06(수)',
+    '',
+    '8. 특이사항',
+    '- 다음 주에는 성경을 함께 읽기로 함.'
+  ].join('\n');
+  var planZ = tgPlanBatchMerges_([capUpd(1, CAP_A, unixA, Z_MSG1, true), capUpd(2, CAP_A, unixA + 25, Z_MSG2, false)], [CAP_CHAT], 'worddatework_bot');
+  check('캡션 병합(중1-1부): 사진 캡션 1 + 뒷부분 2 → mergedCount 1 · skip[1] · 합친 본문 일치',
+    planZ.mergedCount === 1 && planZ.skip[1] === true && !planZ.skip[0] && planZ.mergedText[0] === Z_MSG1 + '\n' + Z_MSG2,
+    JSON.stringify({ merged: planZ.mergedCount, skip: planZ.skip }));
+  check('뒷부분(6. 반응~8. 특이사항) 단독 → continuation true', tgLooksLikeWordDateContinuation_(Z_MSG2) === true);
+  var rZ = processText(planZ.mergedText[0]);
+  check('사진 캡션(🔸학년: 중1-1부) + 뒷부분 병합 → 김하은 S01 ready · understanding 상 · reaction · next_date 2027-01-06 · notes',
+    rZ.out && rZ.out.ok && rZ.out.record.studentId === 'S01' && rZ.out.record.studentGrade === '중1' && rZ.out.record.studentDepartment === '1부'
+    && rZ.out.record.report.understanding === '상' && rZ.out.record.report.reaction.indexOf('주일 예배 후 카페') === 0
+    && rZ.out.record.report.next_date === '2027-01-06' && rZ.out.record.report.notes.indexOf('다음 주에는 성경을') === 0,
+    rZ.out && rZ.out.ok ? JSON.stringify([rZ.out.record.studentId, rZ.out.record.report.understanding, rZ.out.record.report.next_date]) : (rZ.out && rZ.out.reply));
 
   var passed = results.filter(function (x) { return x.ok; }).length;
   var failed = results.filter(function (x) { return !x.ok; });
