@@ -3055,10 +3055,14 @@ function testParseWordDateMessage_() {
 
   var passed = results.filter(function (x) { return x.ok; }).length;
   var failed = results.filter(function (x) { return !x.ok; });
-  var lines = ['=== 말씀데이트 파싱 미리보기 테스트 (dryRun, 시트 미사용) ==='];
+  var summary = '결과: ' + passed + '/' + results.length + ' 통과' + (failed.length ? ' · 실패 ' + failed.length + '건' : ' · 모두 통과 ✅');
+  var lines = ['=== 말씀데이트 파싱 미리보기 테스트 (dryRun, 시트 미사용) ===', summary, ''];
   results.forEach(function (x) { lines.push((x.ok ? '  [PASS] ' : '  [FAIL] ') + x.name + (x.ok ? '' : ' :: ' + x.detail)); });
   lines.push('');
-  lines.push('결과: ' + passed + '/' + results.length + ' 통과' + (failed.length ? ' · 실패 ' + failed.length + '건' : ' · 모두 통과 ✅'));
-  Logger.log(lines.join('\n'));
+  lines.push(summary);
+  /* Apps Script 로그는 한 항목이 너무 길면 뒤가 잘리므로 요약을 먼저 찍고 본문은 4000자씩 나눠서 찍는다 */
+  Logger.log(summary);
+  var logText = lines.join('\n');
+  for (var lv = 0; lv < logText.length; lv += 4000) Logger.log(logText.slice(lv, lv + 4000));
   return { passed: passed, total: results.length, failed: failed.map(function (x) { return x.name; }) };
 }
